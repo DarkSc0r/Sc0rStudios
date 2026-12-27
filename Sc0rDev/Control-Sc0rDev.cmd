@@ -27,7 +27,7 @@ if errorlevel 1 (
   popd
   exit /b 1
 )
-"%sc0rPython%" -m sc0rdev --config sc0rdev.local.json queue run --repo "%sc0rRepo%" --limit 1 --watch
+"%sc0rPython%" -m sc0rdev --config sc0rdev.local.json queue run --repo "%sc0rRepo%" --limit 1 --watch --standing
 popd & exit /b %ERRORLEVEL%
 :pause
 "%sc0rPython%" -m sc0rdev queue pause

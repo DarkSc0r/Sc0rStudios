@@ -7,7 +7,7 @@ import subprocess
 import sys
 import time
 
-from . import __version__
+from . import __version__, batch
 from .provider import Ollama
 from .roadmap import Queue, load_catalog
 from .sandbox import Docker
@@ -50,6 +50,7 @@ def main():
             command.add_argument("--evidence",required=True,help="Owner review note with test evidence")
         else:
             command.add_argument("--limit",type=int,default=1)
+            command.add_argument("--standing",action="store_true",help="Process the standing low-risk S01 batch")
             command.add_argument("--watch",action="store_true",help="Wait for future approvals between sequential runs")
             command.add_argument("--interval",type=int,default=30,help="Seconds between queue checks in watch mode")
     for name in ("status","rollback","approve"):
@@ -74,13 +75,15 @@ def main():
             previous = None
             while True:
                 with lock():
-                    result = Queue(base).advance(args.repo,cfg,args.limit)
+                    result = (batch.advance(args.repo,base,cfg) if args.standing
+                              else Queue(base).advance(args.repo,cfg,args.limit))
                 if result != previous:
                     print(json.dumps(result,indent=2,ensure_ascii=True),flush=True)
                     previous = result
                 if not args.watch or result["stop"] in {"Escalated","Complete"}:
                     return int(result["stop"] == "Escalated")
-                time.sleep(args.interval)
+                if result["stop"] not in {"Checkpointed","Task set aside"}:
+                    time.sleep(args.interval)
         if args.action == "queue" and args.queue_action == "status":
             print(json.dumps(Queue(base).status(),indent=2,ensure_ascii=True))
             return 0

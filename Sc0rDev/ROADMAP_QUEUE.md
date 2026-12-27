@@ -63,3 +63,7 @@ Two additional low-risk S01 packets are ready for a later review decision:
 - [Narrow import form layout](tasks/roadmap-s01-import-layout.json) stacks the approved-music option and Create Episode control at mobile widths.
 
 These are separate frontend scopes under S01, not new roadmap items. The persistent queue accepts one active S01 proposal at a time. The packets are drafts awaiting separate authorization after the current review and do not advance S02 through S05 or satisfy the real-media portion of S01.
+
+## Standing S01 batch
+
+Start now runs the standing batch on the isolated sc0rdev/unattended-s01 branch. The scope covers only the existing S01 navigation revision, file-picker hint and narrow import layout. It will not schedule medium/high-risk tasks, broaden scope, verify the roadmap gate, push, publish, or integrate into the source branch. Each checkpoint requires exact allowed replacements, existing Docker tests and a fresh structured local Ollama review. The navigation revision reuses its existing Ollama proposal with fresh isolated tests. Two independent follow-ups can continue if another packet is set aside. See runs/MORNING_REVIEW.md for the combined review. A browser image was not installed, so live browser checks remain pending.
