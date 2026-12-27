@@ -11,7 +11,7 @@ import uuid
 from . import repository as repo
 from . import sandbox
 from .provider import Ollama
-from .resources import check
+from .resources import ResourceDeferred, check
 
 ROLES = {
     "Sc0rLead": "Plan the smallest change that meets the acceptance checks.",
@@ -150,6 +150,8 @@ def run(root, task, settings, base, trust_baseline=False, *, isolated=False, exp
     preloaded = set()
     provider = None
     try:
+        policy, metrics = check(base,settings.get("profile","balanced"),settings.get("resources",{}))
+        stage("Planning",resources=metrics)
         engine = sandbox.Docker(settings) if isolated else None
         if engine:
             engine.probe()
@@ -185,8 +187,6 @@ def run(root, task, settings, base, trust_baseline=False, *, isolated=False, exp
                 (folder/"baseline-tests.log").write_text(result.stdout[:18000],encoding="utf-8")
                 if result.returncode:
                     raise ValueError("Baseline unit tests failed; read baseline-tests.log")
-        policy, metrics = check(base,settings.get("profile","balanced"),settings.get("resources",{}))
-        stage("Planning",resources=metrics)
         provider = Ollama(settings["endpoint"],settings["timeout_seconds"],settings["context_tokens"])
         installed = provider.models()
         choices = settings["roles"][task["role"]]
@@ -255,6 +255,8 @@ def run(root, task, settings, base, trust_baseline=False, *, isolated=False, exp
                     state["owned"] = {}
         else:
             stage("Failed",reason=failure or "No repair attempts remain")
+    except ResourceDeferred as exc:
+        stage("Deferred",reason=str(exc))
     except (ValueError, RuntimeError, OSError, __import__("subprocess").TimeoutExpired) as exc:
         stage("Blocked",reason=str(exc)[:1500])
     except KeyboardInterrupt:

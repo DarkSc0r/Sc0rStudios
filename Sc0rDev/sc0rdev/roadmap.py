@@ -194,6 +194,10 @@ class Queue:
                 result = {"state":"Blocked","reason":str(exc)[:1000]}
             outcome = result["state"]
             reason = result.get("reason","")
+            if outcome == "Deferred":
+                entry.update(state="Authorized",reason=reason,report=task["id"]+"/report.json")
+                self.save("resource_deferred",id=key)
+                return {"stop":"Waiting for resources","id":key,"reason":reason,"runs":results}
             entry.update(state="Awaiting review" if outcome in {"Awaiting approval","Completed"} else "Escalated",
                          reason=reason,report=task["id"]+"/report.json")
             self.save("proposal_ready" if entry["state"] == "Awaiting review" else "escalated",id=key,outcome=outcome)

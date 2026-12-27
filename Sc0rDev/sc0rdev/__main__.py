@@ -134,7 +134,7 @@ def main():
                     result["state"] = "Completed"
                     write_json(state,result)
         print(json.dumps(result,indent=2,ensure_ascii=True))
-        return 0 if result["state"] not in {"Failed","Blocked"} else 1
+        return 0 if result["state"] not in {"Failed","Blocked","Deferred"} else 1
     except KeyboardInterrupt:
         return 130
     except (ValueError,RuntimeError,OSError,KeyError,BadZipFile,subprocess.TimeoutExpired) as exc:

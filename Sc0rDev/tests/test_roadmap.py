@@ -100,6 +100,17 @@ class QueueTests(unittest.TestCase):
         self.assertEqual(queue.advance(self.root,{},2)["runs"],[])
 
     @patch("sc0rdev.roadmap.run")
+    def test_resource_deferral_preserves_authorization_for_retry(self, runner):
+        queue = Queue(self.state,catalog())
+        queue.verify("D01",self.root,REVISION,"Baseline tests and evidence reviewed")
+        queue.authorize("D02",self.root,task())
+        runner.side_effect = [{"state":"Deferred","reason":"Resource threshold exceeded"},
+                              {"state":"Awaiting approval"}]
+        self.assertEqual(queue.advance(self.root,{},1)["stop"],"Waiting for resources")
+        self.assertEqual(Queue(self.state).entries["D02"]["state"],"Authorized")
+        self.assertEqual(Queue(self.state).advance(self.root,{},1)["stop"],"Awaiting review")
+
+    @patch("sc0rdev.roadmap.run")
     def test_revision_change_invalidates_scope(self, runner):
         queue = Queue(self.state,catalog())
         queue.verify("D01",self.root,REVISION,"Baseline tests and evidence reviewed")

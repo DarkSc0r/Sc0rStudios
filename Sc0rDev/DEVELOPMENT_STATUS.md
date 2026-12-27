@@ -12,9 +12,17 @@ Relocation was validated from the new folder. Both launch tools found their exis
 ## Secure execution and Studio 1.0.0 queue
 
 - Imported the supplied catalog into the active private queue. It contains 86 tasks and 17 gates. A real dispatch with zero approved scopes returned no ready work. Archive scripts were not executed.
-- Implemented a Docker Linux adapter with a live isolation probe and a fixed Studio unit-test entry point. The current host printout says Docker CLI is unavailable. Windows Sandbox was not found and WSL reported its installation class was not registered. No generated code ran, container isolation remains unverified, and automatic execution is disabled until a live probe passes.
+- Implemented a Docker Linux adapter with a live isolation probe and a fixed Studio unit-test entry point. The initial host check was blocked by an unavailable Docker engine. See the later live validation below.
 - Qwen 3.5 9B Q4_K_M drafted recovery documentation locally in 11.28 seconds. Codex reviewed and corrected the draft, then implemented the command policy, queue and tests directly.
-- Verification: 12 Sc0rDev tests and 26 Studio tests passed. The tests verify controller behavior and fail-closed logic. A successful live container and generated code test are still pending.
-- Next gate: provide an approved local engine and validation image, run the live probe, then exercise one small authorized Studio code task and verify its commit. Start roadmap progress by independently reviewing the D01 evidence against the existing checkout.
+- Verification: 12 Sc0rDev tests and 26 Studio tests passed. The tests verify controller behavior and fail-closed logic. Live results are recorded below.
+- Start formal roadmap progress by independently reviewing the D01 evidence against the existing checkout.
 
 See [queue operations](ROADMAP_QUEUE.md).
+
+## Docker and Ollama pilot
+
+- Windows 11 Home x64 build 26300, firmware virtualization enabled. Enabled Virtual Machine Platform, restarted after approval, and repaired WSL with the signed Microsoft 3.0.5 MSI. Docker Desktop 4.103.0 now runs its Linux engine on WSL 2.
+- Built a local Python 3.12 validation image from the official image digest and the tracked Studio requirements. The immutable validation ID is recorded in the ignored local config. The live probe passed the privilege, filesystem, network and no-socket checks.
+- Qwen 3.5 9B Q4_K_M generated the exact scoped accessibility patch in 12.78 seconds, first attempt, with zero repairs. The Studio unit suite passed 26 tests on the baseline and patched snapshots inside Docker. The reviewed patch was committed as 64acc58. Rollback then restored the detached pilot worktree. The local run stores the approved evidence separately so rollback does not erase the proof.
+- The pilot supplies evidence for D07. No roadmap dependency or milestone was bypassed. D01–D06 and the bootstrap gate still require independent queue review before advancing the later S01 audit.
+- Start, Pause, Resume and Status are available through Control-Sc0rDev.cmd. The watcher only dispatches authorized work and waits automatically through resource pressure. Repair is capped at two attempts. Pause takes effect between tasks. After interruption, Start resumes the persisted queue and its existing repair budget. Approved patches still require human review before integration.

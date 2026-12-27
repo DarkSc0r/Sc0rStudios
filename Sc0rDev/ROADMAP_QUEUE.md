@@ -20,6 +20,19 @@ Review proposals, test logs and patches under `runs/<run-id>/`. Use `approve <ru
 ..\.venv\Scripts\python.exe -m sc0rdev queue verify <roadmap-id> --repo ../Sc0rStudios --revision <full-commit-id> --evidence "<test results and evidence references>"
 ```
 
+## Windows controls
+
+From the Sc0rDev directory run:
+
+~~~powershell
+.\Control-Sc0rDev.cmd start
+.\Control-Sc0rDev.cmd pause
+.\Control-Sc0rDev.cmd resume
+.\Control-Sc0rDev.cmd status
+~~~
+
+Start opens the foreground watcher after a live isolation check. Keep Docker Desktop and local Ollama running. For the local Ollama service, set OLLAMA_NO_CLOUD=true before launching it. Pause and Resume can be issued from a second terminal between tasks. After stopping the watcher with Ctrl+C or restarting Windows, run Start again. The queue retains approvals, completed stages and repair budgets. Gaming mode defers runs, and the other profiles defer when CPU, memory, available VRAM metrics or disk cross their thresholds. The watcher neither invents approvals nor integrates patches.
+
 ## Isolation setup
 
 Use an approved local Docker Desktop Linux engine and an already-installed Linux validation image. The image must supply `/usr/local/bin/python` and the Studio test dependencies. Build or obtain that image separately after reviewing its origin, dependencies and permissions. Copy `sc0rdev.example.json` to `sc0rdev.local.json` and enter the immutable image ID in `sandbox.image_id`. The runner uses that image without pulling or installing anything. Run `sandbox-check` and require it to pass before authorizing automatic execution.

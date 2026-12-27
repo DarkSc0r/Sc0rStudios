@@ -46,15 +46,19 @@ def windows_metrics():
             pass
     return out
 
+class ResourceDeferred(RuntimeError):
+    """Resource pressure is temporary and does not consume a repair attempt."""
+
+
 def check(root, profile, overrides):
     policy = {**DEFAULTS[profile], **overrides.get(profile, {})}
     metrics = {"disk_free_gb": round(shutil.disk_usage(root).free/1e9, 2), **windows_metrics()}
     if profile == "gaming":
-        raise RuntimeError("Gaming mode defers all local inference")
+        raise ResourceDeferred("Gaming mode defers all local inference")
     if (metrics["disk_free_gb"] < 4 or metrics.get("ram_free_gb", 999) < policy["ram_gb"]
             or metrics.get("cpu_percent", 0) > policy["cpu"]
             or metrics.get("vram_used_gb", 0) >= policy["vram_ceiling"]):
-        raise RuntimeError("Resource threshold exceeded: " + str(metrics))
+        raise ResourceDeferred("Resource threshold exceeded: " + str(metrics))
     return policy, metrics
 
 @contextmanager

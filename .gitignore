@@ -54,6 +54,7 @@
 !Sc0rDev/*.md
 !Sc0rDev/*.example.json
 !Sc0rDev/Start-Sc0rDev.cmd
+!Sc0rDev/Control-Sc0rDev.cmd
 !Sc0rDev/sc0rdev/
 !Sc0rDev/sc0rdev/*.py
 !Sc0rDev/tasks/
