@@ -1,0 +1,31 @@
+# Sc0rDev roadmap queue
+
+Run these commands in the Sc0rDev directory with the Studio Python environment. The commands below assume PowerShell and a checkout named Sc0rStudios next to Sc0rDev.
+
+```powershell
+..\.venv\Scripts\python.exe -m sc0rdev queue import <path-to-roadmap.zip>
+..\.venv\Scripts\python.exe -m sc0rdev queue status
+..\.venv\Scripts\python.exe -m sc0rdev --config sc0rdev.local.json sandbox-check
+..\.venv\Scripts\python.exe -m sc0rdev queue authorize S01 --repo ../Sc0rStudios --task <scope.json>
+..\.venv\Scripts\python.exe -m sc0rdev --config sc0rdev.local.json queue run --repo ../Sc0rStudios --limit 1 --watch
+```
+
+Replace the angle-bracket arguments with actual paths. S01 is an example ID. Check the catalog and select an eligible, dependency-ready task first. The archive supplied with the request is already imported into the active installation. Identical reimports retain decisions and history. A different backlog requires a migration. Back up the private runs folder to retain queue history and evidence.
+
+Authorization binds a reviewed task contract to its exact contents and the checkout commit. Authorize scopes after their dependencies clear, since intervening commits require renewed authorization. Start from one of the task JSON files for the contract format. Give every proposal a unique ID such as `roadmap-<lowercase-task-id>-<scope>`. Set the allowed files, acceptance checks, tests and repair count explicitly. Code scope requires the fixed `studio-unittest` check. High-risk and reviewer-assigned entries require independent review. A watcher can pick up authorized scopes in order when prerequisites clear. Stop it with Ctrl+C. Use `queue pause` and `queue resume` between runs. A revision change or exhausted repair budget stops the watcher and records the escalation.
+
+Review proposals, test logs and patches under `runs/<run-id>/`. Use `approve <run-id>` for a passed proposal, integrate it separately, then use the following command with the actual commit and a review note describing what passed. High-risk work or already-implemented work can be credited with the same review command once its dependencies have been verified. Milestone gates require their own review. Keep evidence local.
+
+```powershell
+..\.venv\Scripts\python.exe -m sc0rdev queue verify <roadmap-id> --repo ../Sc0rStudios --revision <full-commit-id> --evidence "<test results and evidence references>"
+```
+
+## Isolation setup
+
+Use an approved local Docker Desktop Linux engine and an already-installed Linux validation image. The image must supply `/usr/local/bin/python` and the Studio test dependencies. Build or obtain that image separately after reviewing its origin, dependencies and permissions. Copy `sc0rdev.example.json` to `sc0rdev.local.json` and enter the immutable image ID in `sandbox.image_id`. The runner uses that image without pulling or installing anything. Run `sandbox-check` and require it to pass before authorizing automatic execution.
+
+The runner starts a fresh bounded container, with an offline network namespace, a non-root user, reduced privileges, a read-only root and a read-only copy of selected tracked source. Test scratch space is temporary. No Git metadata, recordings, config, or credentials are mounted. Existing tests stay protected from model edits. Treat test stdout as untrusted and review the actual diff even when tests pass.
+
+## Recovery
+
+Use `queue status` to locate an escalated entry and its local proposal report. For an isolation failure, fix the runtime and rerun `sandbox-check` before approving a fresh run ID against the current checkout commit. For a code or validation failure, review the recorded attempts, diff and test logs with Codex. Authorize a revised scope or record independently verified work with the commit and evidence. If an old worktree needs cleanup, use `rollback <run-id>`. This restores Sc0rDev-owned changes only and refuses rollback if they have been changed independently.

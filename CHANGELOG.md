@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Added the Sc0rDev roadmap queue and its approval, checkpoint and escalation workflow.
+- Added fail-closed Docker Linux validation for generated patches. A successful host isolation probe is required before generated-code execution.
+
 ## 0.2.1-beta.1
 
 - Added standalone Sc0rDev 0.1.0 for scoped local-model patch proposals and validation.

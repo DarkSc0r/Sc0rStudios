@@ -9,6 +9,7 @@ import sys
 import uuid
 
 from . import repository as repo
+from . import sandbox
 from .provider import Ollama
 from .resources import check
 
@@ -116,7 +117,7 @@ def rollback(tree, folder, baseline):
     write_json(folder/"state.json",state)
 
 
-def run(root, task, settings, base, trust_baseline=False):
+def run(root, task, settings, base, trust_baseline=False, *, isolated=False, expected_revision=None):
     validate_task(task)
     root = root.resolve()
     if Path(repo.git(root,"rev-parse","--show-toplevel").strip()).resolve() != root:
@@ -131,8 +132,12 @@ def run(root, task, settings, base, trust_baseline=False):
     definition = hashlib.sha256(json.dumps(task,sort_keys=True).encode()).hexdigest()
     state = {"id":task["id"],"state":"Pending","baseline":repo.git(root,"rev-parse","HEAD").strip(),
              "task_digest":definition,"repo":str(root),"attempts":[],"owned":{}}
+    if expected_revision is not None and state["baseline"] != expected_revision:
+        raise ValueError("Repository revision changed after approval")
     if state_path.exists():
         state = json.loads(state_path.read_text(encoding="utf-8"))
+        if expected_revision is not None and state["baseline"] != expected_revision:
+            raise ValueError("Existing run has a different baseline")
         if state["task_digest"] != definition or Path(state["repo"]).resolve() != root:
             raise ValueError("Use a new task ID for a changed task or repository")
         if state["state"] in TERMINAL:
@@ -145,6 +150,11 @@ def run(root, task, settings, base, trust_baseline=False):
     preloaded = set()
     provider = None
     try:
+        engine = sandbox.Docker(settings) if isolated else None
+        if engine:
+            engine.probe()
+            if not task["required_tests"] and any(not x.endswith(".md") for x in task["allowed"]):
+                raise ValueError("Code tasks require an isolated validation check")
         if not tree.exists():
             state["source_status"] = repo.git(root,"status","--porcelain")[:2500]
             # A detached worktree leaves every local branch unchanged.
@@ -155,7 +165,7 @@ def run(root, task, settings, base, trust_baseline=False):
         if repo.git(tree,"status","--porcelain").strip():
             raise ValueError("The task worktree has changes not owned by Sc0rDev")
         if task["required_tests"]:
-            if not trust_baseline:
+            if not trust_baseline and not engine:
                 raise ValueError("Required baseline execution needs explicit trust in this repository")
             if set(task["required_tests"])-set(task["permitted_commands"]):
                 raise ValueError("Required checks need matching permitted command names")
@@ -163,6 +173,9 @@ def run(root, task, settings, base, trust_baseline=False):
             for test in task["required_tests"]:
                 if test != "studio-unittest":
                     raise ValueError("Unknown trusted baseline check: " + test)
+                if engine:
+                    engine.validate(tree,test,evidence=folder/"baseline-isolation.json")
+                    continue
                 home = folder/"baseline-home"
                 home.mkdir(exist_ok=True)
                 result = repo.command([sys.executable,"-I","-c",
@@ -184,10 +197,11 @@ def run(root, task, settings, base, trust_baseline=False):
             raise ValueError("No configured local model fits this role and resource profile")
         preloaded = {x.get("name") for x in provider.request("/api/ps").get("models",[])}
         context = repo.context(tree,task,folder)
-        failure = ""
+        failure = next((item["failure"] for item in reversed(state["attempts"]) if "failure" in item), "")
         for attempt in range(len(state["attempts"]),1+task.get("max_repairs",2)):
+            log = {"attempt":attempt+1,"model":model,"outcome":"interrupted"}
+            state["attempts"].append(log)
             stage("Implementing" if attempt == 0 else "Repairing")
-            log = {"attempt":attempt+1,"model":model}
             try:
                 prompt = (
                     ROLES[task["role"]] + "\n" + settings.get("role_instructions",{}).get(task["role"],"") +
@@ -213,18 +227,28 @@ def run(root, task, settings, base, trust_baseline=False):
                 patch = repo.git(tree,"diff","--no-ext-diff","--no-textconv")
                 if not patch or len(patch) > 60000:
                     raise ValueError("Expected a bounded nonempty diff")
+                evidence = {}
+                if engine:
+                    for test in task["required_tests"]:
+                        evidence[test] = engine.validate(tree,test,evidence=folder/f"{test}-attempt-{attempt+1}.json")
+                if repo.git(tree,"diff","--no-ext-diff","--no-textconv") != patch:
+                    raise sandbox.Blocked("The worktree changed during validation")
                 (folder/"changes.patch").write_text(patch,encoding="utf-8")
                 log["outcome"] = "passed"
-                state["attempts"].append(log)
                 stage("Reviewing")
                 stage("Awaiting approval",files=list(edits),model=model,plan=response["plan"][:1800],
                       review=response["review"][:1800],baseline_tests=task["required_tests"],
-                      validation="Acceptance checks, syntax and Git diff checks. Generated code was not executed.")
+                      isolation=evidence, patch_sha256=hashlib.sha256(patch.encode()).hexdigest(),
+                      validation="Isolated tests passed." if evidence else "Acceptance, syntax and diff checks passed. Generated code was not executed.")
                 break
+            except sandbox.Blocked:
+                if state["owned"]:
+                    rollback(tree,folder,state["baseline"])
+                    state["owned"] = {}
+                raise
             except (ValueError,RuntimeError,OSError,SyntaxError,__import__("http.client",fromlist=["HTTPException"]).HTTPException) as exc:
                 failure = str(exc)[:1500]
                 log.update(outcome="failed",failure=failure)
-                state["attempts"].append(log)
                 stage("Repairing")
                 if state["owned"]:
                     rollback(tree,folder,state["baseline"])
@@ -244,7 +268,7 @@ def run(root, task, settings, base, trust_baseline=False):
                 pass
         report = {"objective":task["objective"],"acceptance":task["acceptance"],"result":state,
                   "architecture_context":"context.json", "changes":"changes.patch if produced",
-                  "recommended_next_action":"Review the patch and validate changed code in an OS sandbox before applying."
+                  "recommended_next_action":"Review the patch and recorded validation before applying."
                   if state["state"] == "Awaiting approval" else "Review the failure and rerun with a new narrowly scoped task if needed."}
         write_json(folder/"report.json",report)
     return state

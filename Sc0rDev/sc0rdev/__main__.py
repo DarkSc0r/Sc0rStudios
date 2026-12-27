@@ -1,11 +1,16 @@
 import argparse
+import hashlib
+from zipfile import BadZipFile
 import json
 from pathlib import Path
 import subprocess
 import sys
+import time
 
 from . import __version__
 from .provider import Ollama
+from .roadmap import Queue, load_catalog
+from .sandbox import Docker
 from .repository import git
 from .resources import lock
 from .tasks import run, rollback, write_json
@@ -22,6 +27,26 @@ def main():
     work.add_argument("--repo",required=True,type=Path)
     work.add_argument("--task",required=True,type=Path)
     work.add_argument("--trust-baseline",action="store_true")
+    work.add_argument("--isolated",action="store_true",help="Require live isolation and run checks in Docker")
+    subs.add_parser("sandbox-check")
+    queue = subs.add_parser("queue").add_subparsers(dest="queue_action",required=True)
+    queue.add_parser("import").add_argument("archive",type=Path)
+    for name in ("status","pause","resume"):
+        queue.add_parser(name)
+    for name in ("authorize","verify","run"):
+        command = queue.add_parser(name)
+        command.add_argument("--repo",type=Path,required=True)
+        if name != "run":
+            command.add_argument("key")
+        if name == "authorize":
+            command.add_argument("--task",type=Path,required=True)
+        elif name == "verify":
+            command.add_argument("--revision",required=True)
+            command.add_argument("--evidence",required=True,help="Owner review note with test evidence")
+        else:
+            command.add_argument("--limit",type=int,default=1)
+            command.add_argument("--watch",action="store_true",help="Wait for future approvals between sequential runs")
+            command.add_argument("--interval",type=int,default=30,help="Seconds between queue checks in watch mode")
     for name in ("status","rollback","approve"):
         item = subs.add_parser(name)
         item.add_argument("id")
@@ -29,18 +54,53 @@ def main():
     try:
         cfg = json.loads(args.config.read_text(encoding="utf-8"))
         if not 5 <= cfg["timeout_seconds"] <= 900 or not 2048 <= cfg["context_tokens"] <= 32768:
-            raise ValueError("Timeout must be 5–900 seconds and context 2,048–32,768 tokens")
+            raise ValueError("Timeout must be 5ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“900 seconds and context 2,048ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“32,768 tokens")
         if args.action == "models":
             provider = Ollama(cfg["endpoint"],cfg["timeout_seconds"],cfg["context_tokens"])
             print(json.dumps({name:round(item["size"]/1e9,2) for name,item in provider.models().items()},indent=2))
             return 0
         base = args.state.resolve()
+        if args.action == "sandbox-check":
+            print(json.dumps(Docker(cfg).probe(),indent=2))
+            return 0
+        if args.action == "queue" and args.queue_action == "run":
+            if not 5 <= args.interval <= 300:
+                raise ValueError("Queue poll interval must be 5â€“300 seconds")
+            previous = None
+            while True:
+                with lock():
+                    result = Queue(base).advance(args.repo,cfg,args.limit)
+                if result != previous:
+                    print(json.dumps(result,indent=2,ensure_ascii=True),flush=True)
+                    previous = result
+                if not args.watch or result["stop"] in {"Escalated","Complete"}:
+                    return int(result["stop"] == "Escalated")
+                time.sleep(args.interval)
+        if args.action == "queue" and args.queue_action == "status":
+            print(json.dumps(Queue(base).status(),indent=2,ensure_ascii=True))
+            return 0
+        if args.action == "queue":
+            with lock():
+                operation = args.queue_action
+                queue = Queue(base, load_catalog(args.archive) if operation == "import" else None)
+                if operation in {"pause","resume"}:
+                    queue.state["paused"] = operation == "pause"
+                    queue.save(operation)
+                elif operation == "authorize":
+                    queue.authorize(args.key,args.repo,json.loads(args.task.read_text(encoding="utf8")))
+                elif operation == "verify":
+                    queue.verify(args.key,args.repo,args.revision,args.evidence)
+                result = queue.status()
+                result["tasks"] = sum(item["kind"] == "task" for item in result["items"])
+                result["gates"] = len(result.pop("items")) - result["tasks"]
+                print(json.dumps(result,indent=2,ensure_ascii=True))
+            return 0
         if args.action == "run":
             if base.is_relative_to(args.repo.resolve()):
                 raise ValueError("Run storage must be outside the selected repository")
             base.mkdir(parents=True,exist_ok=True)
             with lock():
-                result = run(args.repo,json.loads(args.task.read_text(encoding="utf-8")),cfg,base,args.trust_baseline)
+                result = run(args.repo,json.loads(args.task.read_text(encoding="utf-8")),cfg,base,args.trust_baseline,isolated=args.isolated)
         else:
             import re
             if not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,48}",args.id):
@@ -56,22 +116,28 @@ def main():
                     result["attempts"] = []
                     write_json(state,result)
             elif args.action == "approve":
-                if result["state"] != "Awaiting approval":
-                    raise ValueError("Task is not awaiting approval")
-                tree = folder/"worktree"
-                diff = git(tree,"diff","--no-ext-diff","--no-textconv")
-                saved = (folder/"changes.patch").read_text(encoding="utf-8")
-                if not saved.startswith("diff --git ") and "\ndiff --git " in saved:
-                    saved = "diff --git " + saved.split("\ndiff --git ",1)[1]
-                if diff != saved:
-                    raise ValueError("Worktree differs from the reviewed patch")
-                if any(not file.lower().endswith(".md") for file in result["files"]):
-                    raise ValueError("Generated code needs independent isolated execution before approval")
-                result["state"] = "Completed"
-                write_json(state,result)
+                with lock():
+                    result = json.loads(state.read_text(encoding="utf8"))
+                    if result["state"] != "Awaiting approval":
+                        raise ValueError("Task is not awaiting approval")
+                    tree = folder/"worktree"
+                    diff = git(tree,"diff","--no-ext-diff","--no-textconv")
+                    saved = (folder/"changes.patch").read_text(encoding="utf-8")
+                    if not saved.startswith("diff --git ") and "\ndiff --git " in saved:
+                        saved = "diff --git " + saved.split("\ndiff --git ",1)[1]
+                    if diff != saved:
+                        raise ValueError("Worktree differs from the reviewed patch")
+                    if any(not file.lower().endswith(".md") for file in result["files"]):
+                        if (not result.get("isolation") or
+                                result.get("patch_sha256") != hashlib.sha256(diff.encode()).hexdigest()):
+                            raise ValueError("Generated code needs passing isolation evidence for the exact patch")
+                    result["state"] = "Completed"
+                    write_json(state,result)
         print(json.dumps(result,indent=2,ensure_ascii=True))
         return 0 if result["state"] not in {"Failed","Blocked"} else 1
-    except (ValueError,RuntimeError,OSError,KeyError,subprocess.TimeoutExpired) as exc:
+    except KeyboardInterrupt:
+        return 130
+    except (ValueError,RuntimeError,OSError,KeyError,BadZipFile,subprocess.TimeoutExpired) as exc:
         print(f"Sc0rDev: {exc}",file=sys.stderr)
         return 2
 

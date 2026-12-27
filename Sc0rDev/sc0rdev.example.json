@@ -118,5 +118,10 @@
         ]
       }
     ]
+  },
+  "sandbox": {
+    "backend": "docker-linux",
+    "image_id": "",
+    "timeout_seconds": 120
   }
 }
