@@ -102,6 +102,9 @@ def rollback(tree, folder, baseline):
     state = json.loads((folder/"state.json").read_text(encoding="utf-8"))
     if repo.git(tree,"rev-parse","HEAD").strip() != baseline:
         raise ValueError("HEAD changed. Leave the worktree intact for manual review.")
+    staged = set(repo.git(tree,"diff","--cached","--name-only").splitlines())
+    if staged.intersection(state.get("owned", {})):
+        raise ValueError("Task files are staged. Leave them intact for manual review.")
     for name, values in state.get("owned", {}).items():
         target = repo.safe(tree,name,editing=True)
         if repo.digest(target) not in values:
@@ -130,7 +133,7 @@ def run(root, task, settings, base, trust_baseline=False):
              "task_digest":definition,"repo":str(root),"attempts":[],"owned":{}}
     if state_path.exists():
         state = json.loads(state_path.read_text(encoding="utf-8"))
-        if state["task_digest"] != definition or Path(state["repo"]) != root:
+        if state["task_digest"] != definition or Path(state["repo"]).resolve() != root:
             raise ValueError("Use a new task ID for a changed task or repository")
         if state["state"] in TERMINAL:
             return state
