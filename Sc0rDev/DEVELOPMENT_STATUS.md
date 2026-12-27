@@ -26,3 +26,7 @@ See [queue operations](ROADMAP_QUEUE.md).
 - Qwen 3.5 9B Q4_K_M generated the exact scoped accessibility patch in 12.78 seconds, first attempt, with zero repairs. The Studio unit suite passed 26 tests on the baseline and patched snapshots inside Docker. The reviewed patch was committed as 64acc58. Rollback then restored the detached pilot worktree. The local run stores the approved evidence separately so rollback does not erase the proof.
 - The pilot supplies evidence for D07. No roadmap dependency or milestone was bypassed. D01–D06 and the bootstrap gate still require independent queue review before advancing the later S01 audit.
 - Start, Pause, Resume and Status are available through Control-Sc0rDev.cmd. The watcher only dispatches authorized work and waits automatically through resource pressure. Repair is capped at two attempts. Pause takes effect between tasks. After interruption, Start resumes the persisted queue and its existing repair budget. Approved patches still require human review before integration.
+
+## Bootstrap review and 0.2.2 preparation
+
+See [bootstrap evidence and decisions](BOOTSTRAP_REVIEW.md). The S01 navigation scope is drafted. Full S01 acceptance still requires the real input and UI checks in the report.

@@ -1,0 +1,24 @@
+# Sc0rDev 0.2.1 bootstrap review
+
+Reviewed against the imported roadmap at Studio checkout 953c761. Current Studio version is 0.2.1-beta.1. Retain that version while the owner gate is pending. The audit below records observed evidence separately from approval and queue state.
+
+| Item | Evidence | Disposition |
+| --- | --- | --- |
+| D01 | Architecture and tool-selection record, baseline regression results, Windows setup checkpoint, clean branch and preserved history through 953c761. | Owner approved this evidence record. |
+| D02 | Local Ollama on loopback, structured response and timeout/endpoint tests. Both installed Qwen models produced the same exact result on a scoped Studio edit. Qwen 3.5 9B took 9.53 s with 5.85 GB loaded in VRAM, and Qwen 3 8B took 10.31 s with 6.30 GB. Ollama reported one active model per trial. These are resident measurements and elapsed wall times for this benchmark. The earlier real trials and D07 pilot supplement this narrow comparison. | Owner approved this evidence record. |
+| D03 | Real 86-task import, persistent pause/resume, role/config and context implementation, tests for changed scope and revisions, rejected repair limits, dependency cycles and state reopens. | Owner approved this evidence record. |
+| D04 | Live Docker probe passed for the pinned local image. Unit tests exercise excluded paths, unauthorized scopes and rollback ownership. The configured runner uses fixed validation commands. The real pilot ran in a detached worktree and rolled back cleanly after integration. | Owner approved this evidence record. |
+| D05 | Studio and Sc0rDev suites, isolated baseline and intentional isolated test failure, cached Ruff and JavaScript checks, two matching Windows packages and local logs. Sc0rDev tests cover bounded repairs, protected tests, failure persistence and review gating. | Routine validation passed. Record after D04. |
+| D06 | Start/Pause/Resume and watcher idle behavior verified on the real queue. Restarted process preserved state. Tests cover resource deferral and resuming approved work. The benchmark service enforced one loaded model and disabled cloud. | Routine validation passed. Record after D05. |
+| D07 | Qwen 3.5 made the one-line Studio navigation improvement in 12.78 s without any repairs. The 26-test baseline and patched suites passed inside Docker. The patch was manually reviewed and committed as 64acc58. Detached rollback was verified. Codex prepared the task, reviewed the result and checkpointed the evidence. | Owner approved this evidence record. |
+| GATE-0.2.1 | Release candidate remains 0.2.1-beta.1. Fresh checks cover unit suites, lint/syntax, public-tree scan, local dependency consistency, and reproducible release packaging. | Blocked by the dependency audit. The owner approved the five high-risk evidence records and did not approve this release gate. |
+
+Fresh verification on 953c761 passed 26 Studio tests on Windows and in Docker, 13 Sc0rDev tests, Ruff's CI error checks, two JavaScript syntax checks, and compatibility of 40 installed Python packages. The public-tree check passed. Package ZIPs matched at SHA256 09ad9a7c6cab51d5eb956015ce67ae776b8e8fd478edf79cfc8f2fb031c851ed. Private JSON and package evidence is under runs/bootstrap-review. Prior pilot evidence is under runs/d07-studio-navigation. The CI-equivalent pip-audit run resolved 21 dependencies and reported one vulnerability, CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9) in Pillow 13.0.0, with no fixed version listed. Keep the gate closed pending independent remediation or a separately documented owner decision. There was no production-media run for this bootstrap review.
+
+Rollback of an unintegrated task uses the Sc0rDev rollback command for its run ID. For integrated changes use a separate, reviewed Git revert on a development branch. Keep the private queue, image config and reports for recovery.
+
+## 0.2.2 staging
+
+S01 is the catalog's only low-risk entry. The first contract is tasks/roadmap-s01-current-page.json. It authorizes two existing frontend files for the current-navigation accessibility change. It requires isolated Studio unit checks and leaves the browser and broader S01 review explicit. Complete S01 only after testing keyboard and screen-reader behavior, success and failure feedback, layout responsiveness and a real large recording import. S02 and S03 remain medium-risk and dependent on earlier milestones. S04 and S05 require independent review.
+
+Use the existing Balanced profile with a 90-second inference timeout and 8,192-token context for the initial scope. Sc0rDev checks machine resources before dispatch, defers under pressure and uses a pinned Docker image with a two-CPU, 1 GiB sandbox and no network. The watcher dispatches one approved scope at a time. An approved draft stays revision-bound, and the runner never integrates it automatically. Keep Docker and the local cloud-disabled Ollama server running.

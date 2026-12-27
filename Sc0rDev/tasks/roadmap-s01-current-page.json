@@ -1,0 +1,48 @@
+{
+  "id": "roadmap-s01-current-page",
+  "objective": "Expose the current Studio section to assistive technology during keyboard navigation.",
+  "requirements": [
+    "Mark only the initially selected Dashboard button aria-current=page in web/index.html.",
+    "In nav(view), update aria-current on successful navigation next to the existing active class, and remove the attribute from inactive buttons.",
+    "Keep native button keyboard behavior, the unsaved-changes confirmation and focus behavior. Limit the patch to the sidebar navigation code."
+  ],
+  "allowed": [
+    "web/app.js",
+    "web/index.html"
+  ],
+  "forbidden": [
+    "studio/",
+    "tests/",
+    "Sc0rDev/",
+    "tools/",
+    "requirements.txt"
+  ],
+  "acceptance": [
+    {
+      "path": "web/index.html",
+      "op": "contains",
+      "text": "aria-current=\"page\""
+    },
+    {
+      "path": "web/app.js",
+      "op": "contains",
+      "text": "aria-current"
+    }
+  ],
+  "required_tests": [
+    "studio-unittest"
+  ],
+  "permitted_commands": [
+    "studio-unittest"
+  ],
+  "dependency_policy": "no changes",
+  "risk": "low",
+  "role": "Sc0rUI",
+  "max_repairs": 2,
+  "completion": [
+    "Inspect the exact scoped diff and passing isolated baseline and patch tests. Smoke-test initial Dashboard, Tab, Enter, Space, page switching and canceling navigation with unsaved changes. Record this slice as partial evidence for S01; full S01 also requires save/failure, responsive layout and real large-file picker validation."
+  ],
+  "escalation": [
+    "Stop for live isolation or validation failure after the bounded repair limit. Use independent review if the fix requires settings persistence, filesystem, recording access, or other behavior outside this scope."
+  ]
+}
