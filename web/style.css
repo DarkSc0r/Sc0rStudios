@@ -67,6 +67,6 @@ dialog::backdrop{background:#0009}
 #music-drop{margin-top:12px}
 #track-list{margin-top:12px}
 #track-list details{margin-bottom:8px}
-@media(max-width:760px){.status-line,#notice{margin-left:0;margin-right:0;padding-left:18px;padding-right:18px}
+@media(max-width:760px){.form-actions{align-items:stretch;flex-direction:column}.status-line,#notice{margin-left:0;margin-right:0;padding-left:18px;padding-right:18px}
   .segment{grid-template-columns:31px minmax(0,1fr)}.segment>.pill{grid-column:2;justify-self:start}
   .panel,.review-box{padding:15px}.dropzone{padding:20px}.top-actions{width:100%}}
