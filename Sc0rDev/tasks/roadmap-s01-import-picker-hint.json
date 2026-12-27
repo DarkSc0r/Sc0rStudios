@@ -1,0 +1,45 @@
+{
+  "id": "roadmap-s01-import-picker-hint",
+  "objective": "Make the reference-versus-copy hint available when the Choose files button receives keyboard focus.",
+  "requirements": [
+    "Give the existing Import finished files hint the ID import-reference-hint. Add aria-describedby=\"import-reference-hint\" only to its Choose files button. Preserve the hint's wording and native picker behavior."
+  ],
+  "allowed": [
+    "web/app.js"
+  ],
+  "forbidden": [
+    "studio/",
+    "tests/",
+    "Sc0rDev/",
+    "tools/",
+    "requirements.txt"
+  ],
+  "acceptance": [
+    {
+      "path": "web/app.js",
+      "op": "contains",
+      "text": "id=\"import-reference-hint\""
+    },
+    {
+      "path": "web/app.js",
+      "op": "contains",
+      "text": "aria-describedby=\"import-reference-hint\""
+    }
+  ],
+  "required_tests": [
+    "studio-unittest"
+  ],
+  "permitted_commands": [
+    "studio-unittest"
+  ],
+  "dependency_policy": "no changes",
+  "risk": "low",
+  "role": "Sc0rUI",
+  "max_repairs": 1,
+  "completion": [
+    "Review DOM and keyboard focus on Choose files. Confirm file chooser, paths and import I/O are unchanged. This is only accessibility evidence for S01; a real large-file import still needs separate validation."
+  ],
+  "escalation": [
+    "Stop if validation requires changes to backend behavior or files outside the named frontend scope."
+  ]
+}

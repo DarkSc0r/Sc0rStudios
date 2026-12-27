@@ -1,0 +1,55 @@
+{
+  "id": "roadmap-s01-current-page-r2",
+  "objective": "Expose the current Studio section to assistive technology during keyboard navigation.",
+  "requirements": [
+    "Mark only the initially selected Dashboard button aria-current=page in web/index.html.",
+    "In nav(view), update aria-current on successful navigation next to the existing active class, and remove the attribute from inactive buttons.",
+    "Keep native button keyboard behavior, the unsaved-changes confirmation and focus behavior. Limit the patch to the sidebar navigation code.",
+    "The previous proposal set aria-current without clearing inactive buttons. Replace the one existing class-toggle expression with this exact block, keeping the indentation and all other logic: document.querySelectorAll(\"#nav button\").forEach(b=>{\n    const current = b.dataset.view === view;\n    b.classList.toggle(\"active\", current);\n    if (current) b.setAttribute(\"aria-current\", \"page\");\n    else b.removeAttribute(\"aria-current\");\n  });",
+    "Set the exact initial Dashboard markup <button data-view=\"dashboard\" class=\"active\" aria-current=\"page\"> only."
+  ],
+  "allowed": [
+    "web/app.js",
+    "web/index.html"
+  ],
+  "forbidden": [
+    "studio/",
+    "tests/",
+    "Sc0rDev/",
+    "tools/",
+    "requirements.txt"
+  ],
+  "acceptance": [
+    {
+      "path": "web/index.html",
+      "op": "contains",
+      "text": "<button data-view=\"dashboard\" class=\"active\" aria-current=\"page\">"
+    },
+    {
+      "path": "web/app.js",
+      "op": "contains",
+      "text": "document.querySelectorAll(\"#nav button\").forEach(b=>{\n    const current = b.dataset.view === view;\n    b.classList.toggle(\"active\", current);\n    if (current) b.setAttribute(\"aria-current\", \"page\");\n    else b.removeAttribute(\"aria-current\");\n  });"
+    },
+    {
+      "path": "web/app.js",
+      "op": "absent",
+      "text": "forEach(b=>b.classList.toggle(\"active\",b.dataset.view===view))"
+    }
+  ],
+  "required_tests": [
+    "studio-unittest"
+  ],
+  "permitted_commands": [
+    "studio-unittest"
+  ],
+  "dependency_policy": "no changes",
+  "risk": "low",
+  "role": "Sc0rUI",
+  "max_repairs": 1,
+  "completion": [
+    "Inspect the exact scoped diff and passing isolated baseline and patch tests. Smoke-test initial Dashboard, Tab, Enter, Space, page switching and canceling navigation with unsaved changes. Record this slice as partial evidence for S01; full S01 also requires save/failure, responsive layout and real large-file picker validation."
+  ],
+  "escalation": [
+    "Stop for live isolation or validation failure after the bounded repair limit. Use independent review if the fix requires settings persistence, filesystem, recording access, or other behavior outside this scope."
+  ]
+}

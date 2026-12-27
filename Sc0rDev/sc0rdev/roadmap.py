@@ -120,12 +120,24 @@ class Queue:
             blocked.remove(gate)
         return blocked
 
-    def authorize(self, key, root, task, *, local_only=False):
+    def authorize(self, key, root, task, *, local_only=False, revision_note=None):
         root = self.attach(root)
         node = self.nodes[key]
         if node["kind"] != "task" or (node["source"]["risk"] == "high" or node["source"].get("preferred_executor") != "ollama-first"):
             raise ValueError("High-risk tasks, reviewer-assigned tasks and milestone gates require independent review")
-        if self.entries.get(key,{}).get("state") not in {None,"Authorized","Escalated"}:
+        prior = self.entries.get(key,{})
+        history = list(prior.get("review_history",[]))
+        if prior.get("state") == "Awaiting review":
+            if not local_only or not prior.get("local_gate") or not revision_note or len(revision_note.strip()) < 20:
+                raise ValueError("An awaiting local proposal needs an explicit rejection note before revision")
+            previous = prior["task"]
+            previous_id = previous["id"]
+            state = json.loads((self.base/previous_id/"state.json").read_text(encoding="utf8"))
+            if state["state"] != "Awaiting approval":
+                raise ValueError("Only an unapproved local proposal can be rejected for revision")
+            history.append({"run_id":previous_id,"report":prior["report"],
+                            "attempts":len(state["attempts"]),"reason":revision_note.strip()})
+        elif revision_note is not None or prior.get("state") not in {None,"Authorized","Escalated"}:
             raise ValueError("Resolve the existing review before changing the scope")
         validate_task(task)
         local_gate = None
@@ -149,11 +161,22 @@ class Queue:
             raise ValueError("Run ID is already reserved")
         if task.get("max_repairs",2) > node["source"]["max_local_repairs"]:
             raise ValueError("Scope exceeds the roadmap repair limit")
+        if history:
+            previous_scope = prior["task"]
+            if (not local_only or set(task["allowed"])-set(previous_scope["allowed"])
+                    or set(previous_scope["forbidden"])-set(task["forbidden"])):
+                raise ValueError("The approved local revision cannot expand the previous file scope")
+            attempt_limit = prior.get("attempt_limit",1+previous_scope.get("max_repairs",2))
+            if sum(item["attempts"] for item in history) + 1 + task.get("max_repairs",2) > attempt_limit:
+                raise ValueError("Revision exceeds the original attempt budget")
         self.entries[key] = {"state":"Authorized","task":copy.deepcopy(task),"scope":digest(task),
                              "revision":git(root,"rev-parse","HEAD").strip(),"approved_at":stamp()}
         if local_gate:
             self.entries[key]["local_gate"] = local_gate
-        self.save("local_scope_authorized" if local_gate else "scope_authorized",id=key)
+        if history:
+            self.entries[key].update(review_history=history,attempt_limit=attempt_limit)
+        event = "local_revision_authorized" if revision_note else "local_scope_authorized" if local_gate else "scope_authorized"
+        self.save(event,id=key,run_id=task["id"])
 
     def verify(self, key, root, revision, note):
         root = self.attach(root)
@@ -241,5 +264,9 @@ class Queue:
             results.append({"id":key,"state":entry["state"],"reason":reason,"report":entry["report"]})
             if entry["state"] == "Escalated" or len(results) >= limit:
                 break
-        return {"stop":"Escalated" if results and results[-1]["state"]=="Escalated" else
-                "Awaiting review" if results else "No approved dependency-ready tasks","runs":results}
+        if results and results[-1]["state"] == "Escalated":
+            return {"stop":"Escalated","runs":results}
+        awaiting = [key for key,entry in self.entries.items() if entry.get("state") == "Awaiting review"]
+        if awaiting:
+            return {"stop":"Awaiting review","review_required":awaiting,"runs":results}
+        return {"stop":"No approved dependency-ready tasks","runs":results}

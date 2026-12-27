@@ -44,6 +44,7 @@ def main():
         if name == "authorize":
             command.add_argument("--task",type=Path,required=True)
             command.add_argument("--local-only",action="store_true",help="Authorize an isolated UI proposal while a release hold is active")
+            command.add_argument("--revision-note",help="Record why the previous unapproved local proposal was rejected")
         elif name == "verify":
             command.add_argument("--revision",required=True)
             command.add_argument("--evidence",required=True,help="Owner review note with test evidence")
@@ -93,7 +94,8 @@ def main():
                 elif operation == "hold-release":
                     queue.hold_release(args.key,args.reason)
                 elif operation == "authorize":
-                    queue.authorize(args.key,args.repo,json.loads(args.task.read_text(encoding="utf8")),local_only=args.local_only)
+                    queue.authorize(args.key,args.repo,json.loads(args.task.read_text(encoding="utf8")),
+                                    local_only=args.local_only,revision_note=args.revision_note)
                 elif operation == "verify":
                     queue.verify(args.key,args.repo,args.revision,args.evidence)
                 result = queue.status()
@@ -123,6 +125,11 @@ def main():
                     write_json(state,result)
             elif args.action == "approve":
                 with lock():
+                    if (base/"roadmap-state.json").is_file():
+                        queue = Queue(base)
+                        if any(item["run_id"] == args.id for entry in queue.entries.values()
+                               for item in entry.get("review_history", [])):
+                            raise ValueError("A rejected proposal cannot be approved")
                     result = json.loads(state.read_text(encoding="utf8"))
                     if result["state"] != "Awaiting approval":
                         raise ValueError("Task is not awaiting approval")

@@ -1,0 +1,40 @@
+{
+  "id": "roadmap-s01-import-layout",
+  "objective": "Keep new-episode actions comfortably usable when the import view is narrow.",
+  "requirements": [
+    "In the existing max-width 760px rule, add .form-actions{align-items:stretch;flex-direction:column}. Preserve the desktop layout, existing focus styles and the approved-music option."
+  ],
+  "allowed": [
+    "web/style.css"
+  ],
+  "forbidden": [
+    "studio/",
+    "tests/",
+    "Sc0rDev/",
+    "tools/",
+    "requirements.txt"
+  ],
+  "acceptance": [
+    {
+      "path": "web/style.css",
+      "op": "contains",
+      "text": ".form-actions{align-items:stretch;flex-direction:column}"
+    }
+  ],
+  "required_tests": [
+    "studio-unittest"
+  ],
+  "permitted_commands": [
+    "studio-unittest"
+  ],
+  "dependency_policy": "no changes",
+  "risk": "low",
+  "role": "Sc0rUI",
+  "max_repairs": 1,
+  "completion": [
+    "Review form at 320, 375 and 760 CSS pixels and a wide desktop viewport. Confirm the checkbox and Create Episode button stay separate, reachable and in the same keyboard order."
+  ],
+  "escalation": [
+    "Stop if validation requires changes to backend behavior or files outside the named frontend scope."
+  ]
+}

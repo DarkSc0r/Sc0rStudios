@@ -46,3 +46,20 @@ Use `queue status` to locate an escalated entry and its local proposal report. F
 ## Isolated proposals during a release hold
 
 See [the Pillow release hold](PILLOW_RELEASE_HOLD.md). A reviewer records the security blocker with `queue hold-release <gate> --reason "<evidence>"`. The gate stays closed. With explicit owner approval, use `queue authorize <id> --repo <repo> --task <contract> --local-only` to queue a low-risk Studio frontend proposal under that hold. All other dependencies must be verified. This authorization allows proposal generation in the isolated runner. Formal task or milestone verification still requires the normal roadmap dependencies, and integration remains a separate human decision.
+
+## Revisions and follow-up scopes
+
+A watcher with a proposal awaiting review stays idle and reports the task requiring review. To reject a local draft and queue an explicitly authorized revision, supply a new run ID and use the original roadmap ID with the new contract. For the S01 navigation draft, the command is:
+
+~~~powershell
+..\.venv\Scripts\python.exe -m sc0rdev queue authorize S01 --repo ../Sc0rStudios --task tasks/roadmap-s01-current-page-r2.json --local-only --revision-note "The prior draft leaves aria-current on inactive navigation buttons."
+~~~
+
+Do not repeat the command after the revision has been queued. The first run's patch and logs stay available, and rejected attempts count against the original budget. The revision is still bound to an exact checkout commit and must retain or narrow the approved file scope. The watcher performs the same Docker baseline and post-change validation before it waits for review again.
+
+Two additional low-risk S01 packets are ready for a later review decision:
+
+- [Import picker hint](tasks/roadmap-s01-import-picker-hint.json) associates the existing reference-versus-copy hint with the file-picker button for keyboard and assistive technology users.
+- [Narrow import form layout](tasks/roadmap-s01-import-layout.json) stacks the approved-music option and Create Episode control at mobile widths.
+
+These are separate frontend scopes under S01, not new roadmap items. The persistent queue accepts one active S01 proposal at a time. The packets are drafts awaiting separate authorization after the current review and do not advance S02 through S05 or satisfy the real-media portion of S01.

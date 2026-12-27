@@ -143,6 +143,24 @@ class QueueTests(unittest.TestCase):
             queue.verify("S01",self.root,REVISION,"Attempt to verify the locally prepared proposal")
         self.assertNotIn("GATE-0.2.1",queue.entries)
         self.assertNotIn("GATE-0.2.2",queue.entries)
+        prior = self.state/scope["id"]
+        prior.mkdir(exist_ok=True)
+        (prior/"state.json").write_text(json.dumps({"state":"Awaiting approval","attempts":[{}]}),encoding="utf8")
+        revision = {**scope,"id":"roadmap-s01-navigation-r2"}
+        note = "Reject because inactive navigation items retain the selected state"
+        with self.assertRaisesRegex(ValueError,"explicit rejection note"):
+            queue.authorize("S01",self.root,revision,local_only=True)
+        with self.assertRaisesRegex(ValueError,"original attempt budget"):
+            queue.authorize("S01",self.root,revision,local_only=True,revision_note=note)
+        revision["max_repairs"] = 0
+        queue.authorize("S01",self.root,revision,local_only=True,revision_note=note)
+        reopened = Queue(self.state)
+        self.assertEqual(reopened.entries["S01"]["review_history"][0]["run_id"],scope["id"])
+        self.assertEqual(reopened.entries["S01"]["review_history"][0]["reason"],note)
+        self.assertEqual(reopened.advance(self.root,{},1)["review_required"],["S01"])
+        self.assertTrue((prior/"state.json").is_file())
+        self.assertEqual(reopened.blockers("S01"),["GATE-0.2.1"])
+
 
     @patch("sc0rdev.roadmap.run")
     def test_revision_change_invalidates_scope(self, runner):
