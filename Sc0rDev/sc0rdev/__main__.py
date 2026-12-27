@@ -7,7 +7,7 @@ import subprocess
 import sys
 import time
 
-from . import __version__, batch
+from . import __version__, batch, expansion
 from .provider import Ollama
 from .roadmap import Queue, load_catalog
 from .sandbox import Docker
@@ -31,6 +31,7 @@ def main():
     subs.add_parser("sandbox-check")
     queue = subs.add_parser("queue").add_subparsers(dest="queue_action",required=True)
     queue.add_parser("import").add_argument("archive",type=Path)
+    queue.add_parser("plan",help="Explain imported proposal readiness without changing the queue")
     hold = queue.add_parser("hold-release",help="Record a release blocker without changing roadmap verification")
     hold.add_argument("key")
     hold.add_argument("--reason",required=True)
@@ -84,6 +85,9 @@ def main():
                     return int(result["stop"] == "Escalated")
                 if result["stop"] not in {"Checkpointed","Task set aside"}:
                     time.sleep(args.interval)
+        if args.action == "queue" and args.queue_action == "plan":
+            print(json.dumps(expansion.preview(base),indent=2,ensure_ascii=True))
+            return 0
         if args.action == "queue" and args.queue_action == "status":
             print(json.dumps(Queue(base).status(),indent=2,ensure_ascii=True))
             return 0

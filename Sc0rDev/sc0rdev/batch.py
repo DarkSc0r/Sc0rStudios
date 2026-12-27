@@ -40,17 +40,43 @@ REVIEW = {"type":"object","required":["pass","findings"],"additionalProperties":
 ERRORS = (ValueError,RuntimeError,OSError,KeyError,subprocess.TimeoutExpired,http.client.HTTPException)
 
 
-def planned_files(tree, baseline, changes):
-    result = {}
+def bind_replacements(body, replacements, name):
+    spans = []
+    for before, after in replacements:
+        if not before or body.count(before) != 1:
+            raise ValueError("Standing scope anchor changed: " + name)
+        start = body.index(before)
+        spans.append((start, start+len(before), after))
+    spans.sort()
+    first, last = spans[0][0], spans[-1][1]
+    if last-first > 2000:
+        raise ValueError("Standing scope anchors are too far apart: " + name)
+    position = first
+    result = []
+    for start, end, after in spans:
+        if start < position:
+            raise ValueError("Standing scope anchors overlap: " + name)
+        result.extend((body[position:start],after))
+        position = end
+    before = body[first:last]
+    after = "".join(result)
+    if body.count(before) != 1 or len(after) > 9000:
+        raise ValueError("Standing scope cannot bind one unique edit: " + name)
+    return before, after
+
+
+def bind_files(tree, baseline, changes):
+    edits, expected = {}, {}
     for name, replacements in changes.items():
         body = repo.git(tree,"show",baseline+":"+name)
-        for before,after in replacements:
-            if body.count(before) != 1:
-                raise ValueError("Standing scope anchor changed: " + name)
-            body = body.replace(before,after,1)
-        result[name] = body
-    return result
+        before, after = bind_replacements(body,replacements,name)
+        edits[name] = before, after
+        expected[name] = body.replace(before,after,1)
+    return edits, expected
 
+
+def planned_files(tree, baseline, changes):
+    return bind_files(tree,baseline,changes)[1]
 
 def report(base, state):
     lines = ["# Sc0rDev morning review","",f"Branch **{BRANCH}**","",
@@ -156,7 +182,7 @@ def advance(root, base, cfg):
             continue
         try:
             check(base,cfg.get("profile","balanced"),cfg.get("resources",{}))
-            expected = planned_files(tree,head,changes)
+            edits, expected = bind_files(tree,head,changes)
             task = json.loads((Path(__file__).resolve().parents[1]/"tasks"/f"roadmap-s01-{key}.json").read_text(encoding="utf8"))
             if set(task["allowed"]) != set(changes) or task["risk"] != "low" or task["role"] != "Sc0rUI":
                 raise ValueError("Task contract is outside the standing authorization")
@@ -165,8 +191,9 @@ def advance(root, base, cfg):
                 result = json.loads((run_dir/"state.json").read_text(encoding="utf8"))
             else:
                 task.update(id="batch-s01-"+key,max_repairs=min(task["max_repairs"],2))
-                for name, replacements in changes.items():
-                    task["requirements"] += ["Use this exact replacement in "+name+": "+before+" -> "+after for before,after in replacements]
+                task["requirements"].append("Return exactly one edit per allowed file. Copy the entire before and after text verbatim.")
+                for name, (before, after) in edits.items():
+                    task["requirements"].append("Exact edit: "+json.dumps({"path":name,"before":before,"after":after}))
                 run_dir = folder/task["id"]
                 pinned = {**cfg,"roles":{**cfg["roles"],"Sc0rUI":[{"name":MODEL,"capabilities":["edit"]}]}}
                 result = run(tree,task,pinned,folder,isolated=True,expected_revision=head)

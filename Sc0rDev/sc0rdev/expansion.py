@@ -7,7 +7,7 @@ from zipfile import ZipFile
 from . import repository as repo
 from .provider import Ollama
 from .resources import ResourceDeferred, check
-from .roadmap import Queue, digest
+from .roadmap import Queue
 from .sandbox import Docker
 from .tasks import write_json
 
@@ -110,3 +110,39 @@ def draft(key, cfg, folder, tree, model):
             +facts+"\n\n## Proposed review checks\n\n"+"\n".join("- "+line for line in notes)+"\n")
     write_json(folder/(key+"-ollama.json"),metrics)
     return text
+
+
+def preview(base):
+    """Explain eligibility without mutating the standing batch or imported catalog."""
+    queue = Queue(base)
+    loaded = json.loads((base/CATALOG).read_text(encoding="utf8"))
+    if loaded["base_catalog"] != queue.state["catalog_digest"]:
+        raise ValueError("Expansion no longer matches the live parent catalog")
+    state_path = base/"unattended-s01"/"state.json"
+    standing = json.loads(state_path.read_text(encoding="utf8"))["items"] if state_path.exists() else {}
+    recorded = {"S01.01":"current-page-r2","S01.02":"import-picker-hint","S01.03":"import-layout"}
+    known = []
+    totals = {"verified_parent":0,"parent_dependencies":0,"unbound":0,"manual_review":0}
+    for row in loaded["data"]["children"]:
+        parent, ident = row["parent_id"], row["id"]
+        if queue.entries.get(parent,{}).get("state") == "Verified":
+            totals["verified_parent"] += 1
+            continue
+        dependencies = queue.blockers(parent)
+        if parent == "S01":
+            prior = row["prerequisites"]["prior_sibling_ids"]
+            item = standing.get(recorded.get(ident),{})
+            known.append({"id":ident,"title":row["title"],"parent_dependencies":dependencies,
+                          "prior_siblings_unverified":prior,"checkpoint":item.get("commit"),
+                          "disposition":("Parked; attempt budget preserved" if item.get("status") == "Set aside"
+                                         else "Local checkpoint; browser review pending" if item.get("commit")
+                                         else "Needs independently approved scope and evidence")})
+        elif dependencies:
+            totals["parent_dependencies"] += 1
+        elif row["parent_risk"] != "low" or row["preferred_routing"] != "ollama-first":
+            totals["manual_review"] += 1
+        else:
+            totals["unbound"] += 1
+    return {"release_holds":queue.state.get("release_holds",{}),"other_children":totals,"S01":known,
+            "review_packets":[{"id":key,"status":standing.get(key,{}).get("status","Pending"),
+                               "checkpoint":standing.get(key,{}).get("commit")} for key in PACKETS]}
