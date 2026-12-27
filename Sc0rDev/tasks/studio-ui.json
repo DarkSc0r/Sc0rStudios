@@ -1,0 +1,52 @@
+{
+  "id": "studio-reduced-motion",
+  "role": "Sc0rUI",
+  "risk": "low",
+  "objective": "Honor the reduced motion preference for animated progress indicators in Studio.",
+  "requirements": [
+    "Add a CSS prefers-reduced-motion media query. Inside it, disable animation and transitions only on .progress > span. Do not change layout or add external assets.",
+    "Use the literal selector .progress > span and animation:none and transition:none so static acceptance can inspect them."
+  ],
+  "allowed": [
+    "web/style.css"
+  ],
+  "forbidden": [
+    "studio/",
+    "tests/",
+    "Data/"
+  ],
+  "context": [
+    "web/index.html"
+  ],
+  "acceptance": [
+    {
+      "op": "contains",
+      "path": "web/style.css",
+      "text": "prefers-reduced-motion"
+    },
+    {
+      "op": "contains",
+      "path": "web/style.css",
+      "text": "animation:none"
+    },
+    {
+      "op": "contains",
+      "path": "web/style.css",
+      "text": "transition:none"
+    }
+  ],
+  "required_tests": [
+    "studio-unittest"
+  ],
+  "permitted_commands": [
+    "studio-unittest"
+  ],
+  "dependency_policy": "no changes",
+  "max_repairs": 2,
+  "completion": [
+    "Scoped documentation diff and passing baseline and acceptance checks."
+  ],
+  "escalation": [
+    "No exact anchor after two repairs or the baseline fails."
+  ]
+}

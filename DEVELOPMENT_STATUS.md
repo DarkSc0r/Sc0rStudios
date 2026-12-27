@@ -2,6 +2,10 @@
 
 Updated after the Maximum Automation development pass. Resume from this checkpoint and the JSON test report before repeating any media render.
 
+## 0.2.1-beta.1 infrastructure checkpoint
+
+Sc0rDev 0.1.0 is included as a separate Python toolkit. See Sc0rDev/DEVELOPMENT_STATUS.md, MODEL_BENCHMARKS.md and DEVELOPMENT_WORKFLOW.md for verified local inference, worktree rollback and next steps. This checkpoint preserves Studio functionality. The previous Short detector work remains paused with local source and sample caches retained.
+
 ## 0.2.0-beta.1 workflow expansion
 
 - The active application remained in its original location. The checked public-source copy lives in the existing Sc0rStudios checkout. The remote main history was inspected before creating local develop. Publication remains subject to approval.

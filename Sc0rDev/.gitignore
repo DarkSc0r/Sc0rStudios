@@ -1,0 +1,4 @@
+runs/
+*.local.json
+__pycache__/
+.sc0rdev.lock

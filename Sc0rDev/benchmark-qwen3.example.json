@@ -1,0 +1,122 @@
+{
+  "endpoint": "http://127.0.0.1:11434",
+  "timeout_seconds": 90,
+  "context_tokens": 8192,
+  "profile": "balanced",
+  "resources": {},
+  "role_instructions": {},
+  "roles": {
+    "Sc0rLead": [
+      {
+        "name": "qwen3.5:9b-q4_K_M",
+        "capabilities": [
+          "edit"
+        ]
+      },
+      {
+        "name": "qwen3:8b",
+        "capabilities": [
+          "edit"
+        ]
+      }
+    ],
+    "Sc0rDev": [
+      {
+        "name": "qwen3.5:9b-q4_K_M",
+        "capabilities": [
+          "edit"
+        ]
+      },
+      {
+        "name": "qwen3:8b",
+        "capabilities": [
+          "edit"
+        ]
+      }
+    ],
+    "Sc0rDebug": [
+      {
+        "name": "qwen3.5:9b-q4_K_M",
+        "capabilities": [
+          "edit"
+        ]
+      },
+      {
+        "name": "qwen3:8b",
+        "capabilities": [
+          "edit"
+        ]
+      }
+    ],
+    "Sc0rTest": [
+      {
+        "name": "qwen3.5:9b-q4_K_M",
+        "capabilities": [
+          "edit"
+        ]
+      },
+      {
+        "name": "qwen3:8b",
+        "capabilities": [
+          "edit"
+        ]
+      }
+    ],
+    "Sc0rReview": [
+      {
+        "name": "qwen3.5:9b-q4_K_M",
+        "capabilities": [
+          "edit"
+        ]
+      },
+      {
+        "name": "qwen3:8b",
+        "capabilities": [
+          "edit"
+        ]
+      }
+    ],
+    "Sc0rDocs": [
+      {
+        "name": "qwen3:8b",
+        "capabilities": [
+          "edit"
+        ]
+      },
+      {
+        "name": "qwen3.5:9b-q4_K_M",
+        "capabilities": [
+          "edit"
+        ]
+      }
+    ],
+    "Sc0rUI": [
+      {
+        "name": "qwen3.5:9b-q4_K_M",
+        "capabilities": [
+          "edit"
+        ]
+      },
+      {
+        "name": "qwen3:8b",
+        "capabilities": [
+          "edit"
+        ]
+      }
+    ],
+    "Sc0rRelease": [
+      {
+        "name": "qwen3.5:9b-q4_K_M",
+        "capabilities": [
+          "edit"
+        ]
+      },
+      {
+        "name": "qwen3:8b",
+        "capabilities": [
+          "edit"
+        ]
+      }
+    ]
+  }
+}

@@ -47,3 +47,18 @@
 **/.uv-cache/
 **/.hf-cache/
 **/dist/
+
+# Standalone tool source and safe examples only
+!Sc0rDev/
+!Sc0rDev/.gitignore
+!Sc0rDev/*.md
+!Sc0rDev/*.example.json
+!Sc0rDev/Start-Sc0rDev.cmd
+!Sc0rDev/sc0rdev/
+!Sc0rDev/sc0rdev/*.py
+!Sc0rDev/tasks/
+!Sc0rDev/tasks/*.json
+!Sc0rDev/tests/
+!Sc0rDev/tests/*.py
+Sc0rDev/runs/
+Sc0rDev/.sc0rdev.lock

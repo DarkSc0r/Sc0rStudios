@@ -9,7 +9,7 @@ PATTERNS = {
     "literal credential": r"\b(?:api[_-]?key|password|auth[_-]?token|secret)\s*[:=]\s*['\"][A-Za-z0-9_+./=-]{12,}['\"]",
     "personal machine path": r"\b[A-Za-z]:[/\\]+Users[/\\]+(?!Public(?:[/\\]|$))[^/\\\r\n]+[/\\]",
 }
-PRIVATE = {"data", "models", ".venv", "results", "tools-bin", "incoming", "voiceovers", "musicimports"}
+PRIVATE = {"data", "models", ".venv", "results", "tools-bin", "incoming", "voiceovers", "musicimports", "runs"}
 ALLOWED = {".py", ".css", ".js", ".html", ".json", ".md", ".txt", ".ps1", ".cmd", ".yml"}
 ROOT_FILES = {"VERSION", ".gitattributes", ".gitignore"}
 
@@ -38,7 +38,7 @@ def scan():
         checked.add((name, blob))
         p = PurePosixPath(name)
         banned = PRIVATE.intersection(part.lower() for part in p.parts)
-        if banned or (p.suffix.lower() not in ALLOWED and name not in ROOT_FILES):
+        if banned or (p.suffix.lower() not in ALLOWED and p.name not in ROOT_FILES):
             print(f"{origin}: {name}: excluded file type or directory", file=sys.stderr)
             failed = True
             continue

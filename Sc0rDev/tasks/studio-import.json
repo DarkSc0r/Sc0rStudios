@@ -1,0 +1,43 @@
+{
+  "id": "studio-clip-import-docs-v2",
+  "role": "Sc0rDocs",
+  "risk": "low",
+  "objective": "Document the difference between choosing source recording files and browser drag-and-drop for large imports in START_HERE.md.",
+  "requirements": [
+    "Add a short paragraph after the Produce a video workflow. Use the exact sentence: The file picker references existing recordings in place, while drag-and-drop copies files into Studio.",
+    "Keep the rest of the guide intact."
+  ],
+  "allowed": [
+    "START_HERE.md"
+  ],
+  "forbidden": [
+    "studio/",
+    "tests/",
+    "Data/"
+  ],
+  "context": [
+    "README.md",
+    "CHANGELOG.md"
+  ],
+  "acceptance": [
+    {
+      "op": "contains",
+      "path": "START_HERE.md",
+      "text": "The file picker references existing recordings in place, while drag-and-drop copies files into Studio."
+    }
+  ],
+  "required_tests": [
+    "studio-unittest"
+  ],
+  "permitted_commands": [
+    "studio-unittest"
+  ],
+  "dependency_policy": "no changes",
+  "max_repairs": 2,
+  "completion": [
+    "Scoped documentation diff and passing baseline and acceptance checks."
+  ],
+  "escalation": [
+    "No exact anchor after two repairs or the baseline fails."
+  ]
+}

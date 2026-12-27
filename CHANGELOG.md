@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1-beta.1
+
+- Added standalone Sc0rDev 0.1.0 for scoped local-model patch proposals and validation.
+- Clarified which Studio import methods copy recordings.
+- Studio production behavior is unchanged in this infrastructure checkpoint.
+
 ## 0.2.0-beta.1
 
 - Responsive form spacing, operation progress and confirmations, and warnings before leaving unsaved forms.

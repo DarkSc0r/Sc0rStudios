@@ -9,6 +9,8 @@ Open **Start-Studio.cmd**. Keep its console open while Studio processes. If the 
 3. In **Voiceover Studio**, record or import the requested blocks. Use your own wording if you prefer. Saving the last block normally queues final editing automatically. Settings can switch back to **Continue Production**.
 4. Review the video, captions and QA in **Episodes**, plus Shorts, thumbnails and publishing copy. Approve locally when satisfied and upload through your platform. The publishing files are drafts until checked.
 
+The file picker references existing recordings in place, while drag-and-drop copies files into Studio.
+
 A diagnostic preview means Studio needs stronger footage evidence before it can produce an edit. Check the recording time and marker log rather than approving the preview.
 
 ## Ollama and Whisper

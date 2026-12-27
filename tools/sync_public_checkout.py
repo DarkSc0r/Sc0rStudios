@@ -20,10 +20,13 @@ def main():
         raise SystemExit("The checkout origin differs from the expected repository")
     if git("status", "--porcelain"):
         raise SystemExit("Checkout has edits. Review them before synchronizing.")
-    if git("branch", "--show-current") != "develop":
-        raise SystemExit("Switch the checkout to develop before synchronizing")
+    if git("branch", "--show-current") not in {"develop", "feature/sc0rdev"}:
+        raise SystemExit("Switch the checkout to develop or feature/sc0rdev before synchronizing")
     sources = release_files() + [ROOT / name for name in EXTRA]
     for pattern in ("tests/*.py", "tests/fixtures/*-markers.txt", "tools/*.py", ".github/workflows/*.yml"):
+        sources.extend(ROOT.glob(pattern))
+    for pattern in ("Sc0rDev/*.md", "Sc0rDev/*.example.json", "Sc0rDev/sc0rdev/*.py",
+                    "Sc0rDev/tests/*.py", "Sc0rDev/tasks/*.json", "Sc0rDev/*.cmd", "Sc0rDev/.gitignore"):
         sources.extend(ROOT.glob(pattern))
     for source in sorted(set(sources)):
         if source.is_symlink() or not source.resolve().is_relative_to(ROOT):
