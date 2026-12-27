@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import subprocess
 
-from . import repository as repo
+from . import expansion, repository as repo
 from .provider import Ollama
 from .resources import ResourceDeferred, check
 from .roadmap import Queue
@@ -56,7 +56,11 @@ def report(base, state):
     lines = ["# Sc0rDev morning review","",f"Branch **{BRANCH}**","",
              "The Pillow release hold is still active. This branch requires human review before integration.",
              "Docker checks cover Studio unit tests. Browser interaction remains pending.",""]
-    for key in PACKAGES:
+    if (base/expansion.CATALOG).exists():
+        lines.extend(["Expansion: 392 proposals imported. No roadmap dependencies or prior approval changed.",
+                      "S01.01/.03 retain local checkpoints and need browser evidence. S01.02 is parked at its repair limit.",
+                      "S01.04 through .06 remain implementation-blocked. Their queued work is read-only preparation.",""])
+    for key in list(PACKAGES) + (list(expansion.PACKETS) if (base/expansion.CATALOG).exists() else []):
         entry = state["items"].get(key,{})
         lines.append(f"- **{key}** {entry.get('status','Pending')}. "
                      f"{entry.get('commit','')} {entry.get('note','')}")
@@ -128,11 +132,19 @@ def advance(root, base, cfg):
     if "pending" in state:
         pending = state.pop("pending")
         if head != pending["before"]:
+            if pending["key"] in PACKAGES:
+                expected = planned_files(tree,pending["before"],PACKAGES[pending["key"]])
+            else:
+                name = expansion.artifact_name(pending["key"])
+                candidate = repo.git(tree,"show",head+":"+name)
+                if hashlib.sha256(candidate.encode()).hexdigest() != pending["sha256"]:
+                    raise ValueError("Interrupted artifact differs from the validated draft")
+                expected = {name:candidate}
             if (repo.git(tree,"rev-parse","HEAD^").strip() != pending["before"]
                     or repo.git(tree,"log","-1","--format=%s").strip() != pending["message"]
                     or any(repo.git(tree,"show",head+":"+name) != content for name,content in
-                           planned_files(tree,pending["before"],PACKAGES[pending["key"]]).items())
-                    or set(repo.git(tree,"diff","--name-only",pending["before"],head).splitlines()) != set(PACKAGES[pending["key"]])):
+                           expected.items())
+                    or set(repo.git(tree,"diff","--name-only",pending["before"],head).splitlines()) != set(expected)):
                 raise ValueError("Interrupted checkpoint does not match the authorized proposal")
             state["items"][pending["key"]] = {"status":"Checkpointed","commit":head,"note":pending["note"]}
         write_json(state_file,state)
@@ -194,5 +206,65 @@ def advance(root, base, cfg):
         write_json(state_file,state)
         report(base,state)
         return {"stop":"Checkpointed","id":key,"commit":head}
+    if (base/expansion.CATALOG).exists():
+        imported = json.loads((base/expansion.CATALOG).read_text(encoding="utf8"))
+        if imported["base_catalog"] != queue.state["catalog_digest"]:
+            raise ValueError("The expansion does not match the current parent catalog")
+        result = advance_artifacts(base,folder,tree,head,state_file,state,cfg)
+        if result:
+            return result
     report(base,state)
     return {"stop":"Waiting for additional eligible work"}
+
+
+def advance_artifacts(base, folder, tree, head, state_file, state, cfg):
+    for key in expansion.PACKETS:
+        previous = state["items"].get(key,{})
+        if previous.get("status") == "Drafting":
+            state["items"][key] = {"status":"Set aside","note":"Interrupted before checkpoint; prior attempt preserved"}
+            write_json(state_file,state)
+            report(base,state)
+            return {"stop":"Task set aside","id":key}
+        if previous:
+            continue
+        try:
+            check(base,cfg.get("profile","balanced"),cfg.get("resources",{}))
+        except ResourceDeferred:
+            return {"stop":"Waiting for resources"}
+        name = expansion.artifact_name(key)
+        target = tree/name
+        state["items"][key] = {"status":"Drafting"}
+        write_json(state_file,state)
+        report(base,state)
+        try:
+            if target.exists() or target.is_symlink() or target.parent.resolve() != tree.resolve()/"Sc0rDev":
+                raise ValueError("Review artifact destination is already in use or outside its scope")
+            text = expansion.draft(key,cfg,folder,tree,MODEL)
+            if repo.git(tree,"status","--porcelain") or repo.git(tree,"rev-parse","HEAD").strip() != head:
+                raise ValueError("Isolated branch changed during local inference")
+        except ERRORS as exc:
+            state["items"][key] = {"status":"Set aside","note":" ".join(str(exc).split())[:350]}
+            write_json(state_file,state)
+            report(base,state)
+            return {"stop":"Task set aside","id":key}
+        message = "docs: draft expansion packet "+key
+        note = "Review-only Markdown. Local Ollama and isolated Studio baseline passed."
+        state["pending"] = {"before":head,"key":key,"message":message,"note":note,
+                            "sha256":hashlib.sha256(text.encode()).hexdigest()}
+        write_json(state_file,state)
+        with target.open("x",encoding="utf8",newline=chr(10)) as out:
+            out.write(text)
+        repo.git(tree,"add","--",name)
+        if (repo.git(tree,"diff","--cached","--name-only").splitlines() != [name]
+                or repo.git(tree,"show",":"+name) != text):
+            raise ValueError("Staged review artifact differs from the authorized content")
+        repo.git(tree,"diff","--cached","--check")
+        repo.git(tree,"-c","user.name=Sc0rDev","-c","user.email=sc0rdev@localhost",
+                 "-c","commit.gpgSign=false","commit","-m",message)
+        head = repo.git(tree,"rev-parse","HEAD").strip()
+        state["items"][key] = {"status":"Checkpointed","commit":head,"note":note}
+        state.pop("pending")
+        write_json(state_file,state)
+        report(base,state)
+        return {"stop":"Checkpointed","id":key,"commit":head}
+    return None
