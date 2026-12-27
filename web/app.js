@@ -98,7 +98,12 @@ function nav(view) {
   if(dirty && !confirm("Discard changes you have not saved?"))return false;
   setDirty(false);
   state.view=view;
-  document.querySelectorAll("#nav button").forEach(b=>b.classList.toggle("active",b.dataset.view===view));
+  document.querySelectorAll("#nav button").forEach(b=>{
+    const current = b.dataset.view === view;
+    b.classList.toggle("active", current);
+    if (current) b.setAttribute("aria-current", "page");
+    else b.removeAttribute("aria-current");
+  });
   $("view-title").textContent=titles[view];
   render();
 }
