@@ -1,0 +1,35 @@
+name: Studio checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python -m pip install -r requirements.txt pip-audit ruff
+      - run: python -m pip check
+      - run: pip-audit -r requirements.txt
+      - run: ruff check --select E9,F63,F7,F82 studio tests tools
+      - run: node --check web/app.js
+      - run: node --check web/workspace.js
+      - run: python -m unittest discover -s tests -v
+      - run: python tools/check_public_tree.py
+      - run: python tools/build_release.py
+  secret-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,0 +1,13 @@
+# Changelog
+
+## 0.2.0-beta.1
+
+- Responsive form spacing, operation progress and confirmations, and warnings before leaving unsaved forms.
+- Queued recording intake, cached metadata, duplicate job protection and reference-only local path import.
+- Rename, duplicate settings, archive, restore, review and remove generated cache, and explicit confirmed deletion for projects without protected media.
+- Dedicated approved music library with folder and bulk import, previews, tempo and mood estimates, license fields, ranking and usage history.
+- Standalone local Script Studio with drafts, hooks, section rewrites, revision requests, TXT/Markdown and episode attachments.
+- Configurable loopback Ollama connection, independent inference testing and a production check.
+- Windows CI and reproducible source ZIP builder. Local Studio state is outside release packages.
+
+The browser drag-and-drop routes transfer copies. Use native selection or local references to avoid copying. Explicitly approved music still needs review. Final creative and publishing decisions remain with the creator.
