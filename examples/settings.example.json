@@ -1,0 +1,8 @@
+{
+  "ollama_url": "http://127.0.0.1:11434",
+  "ollama_model": "qwen3.5:9b-q4_K_M",
+  "ollama_inference_timeout": 120,
+  "watch_directories": [],
+  "marker_directory": "",
+  "auto_prepare_completed_recordings": false
+}

@@ -1,0 +1,152 @@
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+from . import core, local_ai, media
+
+
+def plan_episode(data: dict, candidates: list[dict], should_cancel) -> dict:
+    series = core.profile_for(data["series_id"])
+    preferences = core.accepted_preferences(data["series_id"])
+    target = preferences.get("episode_duration", "short")
+    mode = data.get("detected_mode") or data.get("mode", "full_package")
+    labels = {"funny": ("funny", "fail"), "progression": ("quest", "progress", "automation", "showcase")}
+    if mode in labels:
+        filtered = [clip for clip in candidates if any(word in clip["label"].lower()
+                                                       for word in labels[mode])]
+        if not filtered:
+            raise ValueError("No matching marked footage. Import relevant markers or choose another production mode.")
+        candidates = filtered
+    if mode == "recap":
+        target = "short"
+    if mode in {"shorts", "repurpose"}:
+        marked = [clip for clip in candidates if clip["format"] == "short"]
+        if not marked:
+            raise ValueError("Studio found no strong short-form candidate. Add a Potential Short marker or import a recording with clearer commentary.")
+        candidates = marked
+    pace = preferences.get("pacing", "").casefold()
+    if any(word in pace for word in ("fast", "quick", "tight")):
+        tightened = []
+        for clip in candidates:
+            if clip.get("marker") and clip.get("format") != "short":
+                pivot = clip["marker"].get("offset")
+                if pivot is not None and clip["start"] <= pivot <= clip["end"]:
+                    clip = {**clip, "start": max(clip["start"], pivot - 9),
+                            "end": min(clip["end"], pivot + 13)}
+            tightened.append(clip)
+        candidates = tightened
+    plan = core.create_plan(data, candidates, target)
+    evidence = [item for item in plan["segments"] if item["confidence"] >= 0.55
+                and any(text.startswith("Transcript:") and len(text.split()) >= 8
+                        for text in item["evidence"])]
+    if plan["segments"]:
+        plan["story_beats"] = [{"id": item["candidate_id"],
+                                "role": "opening" if i == 0 else
+                                        "closing" if i == len(plan["segments"]) - 1 else "development",
+                                "label": item["label"]}
+                               for i, item in enumerate(plan["segments"])]
+    if not evidence or not data.get("ollama_preflight", {}).get("available", True):
+        return plan
+    if should_cancel():
+        raise media.Cancelled()
+    material = [{"id": item["candidate_id"], "label": item["label"],
+                 "evidence": item["evidence"],
+                 "target_seconds": round(item["end"] - item["start"])}
+                for item in evidence[:16]]
+    prompt = (
+        "Write first-person voiceover suggestions for a gaming video using only the supplied evidence. "
+        "Use one short line per clip and fit the available duration. Use a shorter line if evidence is weak. "
+        "Keep the footage chronological. The creator has not said these lines yet. "
+        "Marker labels are production notes and must never appear as events in the narration. "
+        "Do not add a milestone, object, place or action absent from speech. "
+        "Use the first line to establish a concrete question, connect intermediate beats when the "
+        "evidence supports the connection, and end on the current state rather than invent a resolution. "
+        "Return JSON with story (a brief evidence-based summary) and moments (an array of objects "
+        "containing id and narration). "
+        "Omit a clip if no factual line can be written. Context, style and clips follow.\n"
+        + json.dumps({"series": series.get("name"), "confirmed_context": series.get("confirmed_context"),
+                      "confirmed_history": series.get("episode_history", [])[-8:],
+                      "style": preferences.get("narration_style"),
+                      "humor": preferences.get("humor"),
+                      "pacing": preferences.get("pacing"), "clips": material}, ensure_ascii=False))
+    model = None
+    try:
+        local_ai.ensure_server()
+        model = local_ai.selected_model()
+        if not model:
+            raise RuntimeError("No suitable local model")
+        draft = local_ai.structured(prompt, ["moments", "story"], cache_kind="episode-narration",
+                                    model=model)
+        drafts = draft["moments"]
+        plan["story_summary"] = draft["story"].strip()[:600]
+        approved_ids = {item["id"] for item in material}
+        by_id = {item.get("id"): item["narration"].strip()[:400] for item in drafts
+                 if isinstance(item, dict) and isinstance(item.get("id"), str)
+                 and item["id"] in approved_ids and isinstance(item.get("narration"), str)}
+        for item in evidence:
+            line = by_id.get(item["candidate_id"])
+            words = max(4, int((item["end"] - item["start"]) * 2.4))
+            if line and len(line.split()) <= words:
+                item["narration"] = line
+        plan["narration_generated"] = any(item.get("narration") for item in evidence)
+    except (OSError, RuntimeError, ValueError) as exc:
+        plan["warnings"].append("Local narration draft unavailable: " + str(exc)[:140])
+    finally:
+        if model:
+            local_ai.unload(model)
+    return plan
+
+
+def index_clips(data: dict, candidates: list[dict]) -> None:
+    assets = {asset["id"]: asset for asset in data["assets"]}
+    path = core.DATA / "ClipIndex" / (data["id"] + ".json")
+    records = [{"id": clip["id"], "project_id": data["id"], "series_id": data["series_id"],
+                "source_path": assets[clip["asset_id"]]["path"], "start": clip["start"],
+                "end": clip["end"], "label": clip["label"], "evidence": clip["evidence"],
+                "visual_description": clip.get("visual_description", ""),
+                "confidence": clip["confidence"], "source_fingerprint": assets[clip["asset_id"]]["fingerprint"]}
+               for clip in candidates if clip["confidence"] >= 0.55]
+    core.atomic_json(path, records)
+
+
+def search_clips(query: str, series_id: str | None = None) -> list[dict]:
+    words = set(query.casefold().split())
+    matches = []
+    for path in (core.DATA / "ClipIndex").glob("*.json"):
+        for clip in core.read_json(path, []):
+            if series_id and clip["series_id"] != series_id:
+                continue
+            content = " ".join([clip["label"], *clip["evidence"], clip.get("visual_description", "")]).casefold()
+            score = sum(word in content for word in words)
+            if score and Path(clip["source_path"]).is_file():
+                matches.append((score, clip))
+    matches.sort(key=lambda match: (match[0], match[1]["confidence"]), reverse=True)
+    return [clip for _, clip in matches[:25]]
+
+
+
+def archive_clip(data: dict, segment: dict, seconds: float, used: list[dict]) -> dict | None:
+    if not core.settings().get("allow_archive_broll") or not 1 <= seconds <= 12:
+        return None
+    speech = " ".join(text.removeprefix("Transcript:") for text in segment["evidence"]
+                      if text.startswith("Transcript:"))
+    terms = set(re.findall(r"[a-z]{5,}", speech.lower())) - {
+        "there", "here", "about", "going", "thing", "think", "really", "today",
+        "these", "those", "actually", "because", "probably", "already"}
+    if len(terms) < 2:
+        return None
+    approved = {item["id"] for item in core.list_projects() if item["status"] == "approved_locally"}
+    used_keys = {(item["source_path"], item["start"]) for item in used}
+    recent = core.read_json(core.DATA / "BrollUsage.json", {})
+    ranked = search_clips(" ".join(terms), data["series_id"])
+    for clip in sorted(ranked, key=lambda item: recent.get(item["id"], 0)):
+        words = set(re.findall(r"[a-z]{5,}", " ".join(clip["evidence"]).lower()))
+        if (clip["project_id"] in approved and clip["project_id"] != data["id"]
+                and (clip["source_path"], clip["start"]) not in used_keys
+                and clip["source_path"] != segment["source_path"]
+                and len(terms & words) >= 2 and clip["end"] - clip["start"] >= seconds
+                and clip.get("source_fingerprint") == core.fingerprint(Path(clip["source_path"]))):
+            return clip
+    return None

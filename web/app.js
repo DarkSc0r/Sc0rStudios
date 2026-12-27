@@ -1,0 +1,620 @@
+const state = {view:"dashboard", projectId:null, bootstrap:null, project:null,
+               recorder:null, stream:null, voiceIndex:0, jobStates:null};
+const titles = {dashboard:"Dashboard",import:"Import Stream",queue:"Production Queue",
+  episodes:"Episodes",shorts:"Shorts",voice:"Voiceover Studio",thumbnails:"Thumbnails",
+  publishing:"Publishing",library:"Project Library",settings:"Settings",diagnostics:"Diagnostics",music:"Music Library",scripts:"Script Studio"};
+const $ = id => document.getElementById(id);
+const esc = value => String(value == null ? "" : value).replace(/[&<>"']/g,
+  char => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
+const pct = n => Math.round(Number(n || 0) * 100);
+const sec = n => {n=Math.round(Number(n||0));return Math.floor(n/60)+":"+String(n%60).padStart(2,"0")};
+
+async function api(path, options={}) {
+  const res = await fetch(path, options);
+  let data;
+  try { data = await res.json(); } catch (_) { data = {}; }
+  if (!res.ok) throw new Error(typeof data.detail==="string"?data.detail:(data.error||("Request failed ("+res.status+")")));
+  return data;
+}
+async function post(path, body) {
+  return api(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body||{})});
+}
+let noticeTimer;
+let busyCount=0;
+let dirty=false;
+const dirtyControls=new Set();
+function notice(message,error=false) {
+  clearTimeout(noticeTimer);
+  $("notice").innerHTML='<div class="notice'+(error?" error":"")+'">'+esc(message)+'</div>';
+  noticeTimer=setTimeout(()=>{$("notice").innerHTML=""},error?15000:7500);
+}
+function setDirty(value){
+  dirty=value;
+  if(!value)dirtyControls.clear();
+  const indicator=$("unsaved");
+  if(indicator)indicator.hidden=!value;
+}
+async function act(task,{preserve=false}={}) {
+  if(busyCount)return false;
+  busyCount++;
+  $("busy").hidden=false;
+  try {
+    await task();
+    if(!preserve)setDirty(false);
+    if(!preserve)await refresh();
+    return true;
+  } catch(err){notice(err.message,true);return false}
+  finally{
+    if(--busyCount===0)$("busy").hidden=true;
+  }
+}
+function activeJob() {
+  return (state.project && state.project.jobs || []).find(j =>
+    ["queued","running","waiting_for_resources","pausing","cancelling"].includes(j.state));
+}
+function mediaUrl(path) {
+  if (!path || !state.projectId) return "";
+  const parts=String(path).replaceAll("\\","/").split("/");
+  const name=parts.at(-1), folder=parts.at(-2);
+  return "/files/"+state.projectId+"/"+encodeURIComponent(folder)+"/"+encodeURIComponent(name);
+}
+function previewVideo(path, captions=""){
+  return '<video class="media" controls src="'+mediaUrl(path)+'">'+
+    (captions?'<track kind="captions" srclang="en" label="English" src="'+mediaUrl(captions)+'">':"")+
+    '</video>';
+}
+function projectOption(p) {return '<option value="'+esc(p.id)+'">'+esc(p.title)+" · "+esc(p.status)+"</option>"}
+async function refresh() {
+  state.bootstrap=await api("/api/bootstrap");
+  const projects=state.bootstrap.projects;
+  const currentJobs=new Map(state.bootstrap.jobs.map(job=>[job.id,job.state]));
+  if(state.jobStates) {
+    const sent=new Set();
+    for(const job of state.bootstrap.jobs) {
+      if(state.jobStates.get(job.id)===job.state || !["complete","failed"].includes(job.state))continue;
+      const topic=job.state==="failed"?"Operation failed":({produce:"Voiceover preparation finished",
+        import:"Files imported",script:"Script generated",music_import:"Music imported"})[job.kind]||"Production completed";
+      notice(job.message||topic,job.state==="failed");
+      const key=job.project_id+topic;
+      if(sent.has(key))continue;
+      sent.add(key);
+      const project=projects.find(item=>item.id===job.project_id);
+      if(globalThis.Notification?.permission==="granted"){
+        const notification=new Notification(topic,{body:project?.title||job.message,tag:key});
+        if(project)notification.onclick=()=>{window.focus();openProject(job.project_id)};
+      }
+    }
+  }
+  state.jobStates=currentJobs;
+  if (!state.projectId || !projects.some(p=>p.id===state.projectId)) state.projectId=projects[0]?.id||null;
+  state.project=state.projectId?await api("/api/projects/"+state.projectId):null;
+  const selector=$("project-select");
+  selector.innerHTML=projects.map(projectOption).join("")||'<option value="">No project</option>';
+  selector.value=state.projectId||"";
+  $("produce-button").disabled=!state.project || !state.project.assets.some(a=>a.kind==="video") || !!activeJob();
+  render();
+}
+function nav(view) {
+  if(dirty && !confirm("Discard changes you have not saved?"))return false;
+  setDirty(false);
+  state.view=view;
+  document.querySelectorAll("#nav button").forEach(b=>b.classList.toggle("active",b.dataset.view===view));
+  $("view-title").textContent=titles[view];
+  render();
+}
+function flow(status) {
+  const steps=["Import","Process","Record voiceovers","Finish","Review"];
+  let index=({importing:0,imported:1,awaiting_voiceover:2,ready_for_review:4,
+              approved_locally:4,needs_evidence:1})[status]||0;
+  if(activeJob())index=state.project.status==="awaiting_voiceover"?3:1;
+  return '<div class="flow">'+steps.map((s,i)=>'<span class="'+(i===index?"current":"")+'">'+s+'</span>').join("")+'</div>';
+}
+function render() {
+  const c=$("content");
+  const p=state.project;
+  if(state.view==="dashboard") return dashboard(c,p);
+  if(state.view==="import") return importView(c,p);
+  if(state.view==="queue") return queueView(c,p);
+  if(state.view==="episodes") return episodesView(c,p);
+  if(state.view==="shorts") return shortsView(c,p);
+  if(state.view==="voice") return voiceView(c,p);
+  if(state.view==="thumbnails") return thumbnailView(c,p);
+  if(state.view==="publishing") return publishingView(c,p);
+  if(state.view==="library") return manageLibraryView(c);
+  if(state.view==="settings") return settingsView(c);
+  if(state.view==="music") return musicView(c);
+  if(state.view==="scripts") return scriptView(c);
+  if(state.view==="diagnostics") return diagnosticsView(c);
+}
+function emptyProject() {
+  return '<div class="panel highlight"><h2>Start with a recording</h2><p class="muted">Create an episode, then reference your finished recording and marker files. Originals stay where they are.</p><button class="primary" onclick="nav(\'import\')">Import Stream</button></div>';
+}
+function dashboard(c,p) {
+  if(!p){c.innerHTML=emptyProject();return}
+  const job=activeJob();
+  let title="Ready to produce",detail="Your recordings are referenced. Produce Episode will analyze them and prepare one voiceover session.";
+  let button='<button class="primary" onclick="startProduce()">Produce Episode</button>';
+  if(p.status==="importing"){title="Import a recording";detail="Choose finished video files and any InfoWriter logs.";button='<button class="primary" onclick="nav(\'import\')">Import Stream</button>'}
+  if(job){title="Production is running";detail=job.message;button='<button class="secondary" onclick="nav(\'queue\')">View queue</button>'}
+  if(p.status==="needs_evidence"){title="Studio needs stronger footage evidence";
+    detail="Check that the recording start and InfoWriter log match. A diagnostic preview is available in Episodes.";
+    button='<button class="secondary" onclick="nav(\'episodes\')">Inspect diagnostic preview</button>'}
+  if(p.status==="awaiting_voiceover"){title="Record your voiceovers";detail="All narration blocks are gathered in one session.";button='<button class="primary" onclick="nav(\'voice\')">Open Voiceover Studio</button>'}
+  if(["ready_for_review","approved_locally","diagnostic_review"].includes(p.status)){title=p.status==="diagnostic_review"?"Review diagnostic export":"Review finished content";detail="Watch the export, inspect QA, thumbnails, and publishing text together.";button='<button class="primary" onclick="nav(\'episodes\')">Review episode</button>'}
+  const videos=p.assets.filter(a=>a.kind==="video").length;
+  c.innerHTML=flow(p.status)+'<div class="panel highlight"><p class="eyebrow">NEXT ACTION</p><h2>'+esc(title)+'</h2><p class="muted">'+esc(detail)+'</p>'+button+'</div>'+
+    '<div class="grid" style="margin-top:16px"><div class="panel"><p class="muted small">SOURCE VIDEOS</p><div class="metric">'+videos+'</div></div>'+
+    '<div class="panel"><p class="muted small">CANDIDATES</p><div class="metric">'+(p.candidate_count||0)+'</div></div>'+
+    '<div class="panel"><p class="muted small">STATUS</p><div class="metric" style="font-size:20px">'+esc(p.status.replaceAll("_"," "))+'</div></div></div>'+
+    (p.warnings?.length?'<div class="panel" style="margin-top:16px"><h2>Needs review</h2>'+p.warnings.map(w=>'<p class="qa-warn">'+esc(w)+'</p>').join("")+'</div>':"")+
+    ((["ready_for_review","approved_locally","diagnostic_review"].includes(p.status))?reviewPanel(p):"");
+}
+function reviewPanel(p) {
+  const segments=p.plan?.segments||[];
+  const q=p.qa||{}, issues=[...(q.episode?.technical_warnings||[])];
+  (q.shorts||[]).forEach(s=>issues.push(...s.technical_warnings));
+  if(p.final_video&&p.subtitle_status!=="Ready for review")issues.push("Subtitles: "+(p.subtitle_status||"not generated"));
+  issues.push(...(q.subtitles?.warnings||[]));
+  issues.push(...(q.creative_review||[]));
+  (q.shorts||[]).forEach(short=>issues.push(...(short.subtitles?.warnings||[])));
+  return '<div class="review-box" style="margin-top:18px"><h2>Final review</h2>'+
+    '<p class="muted">Automated checks cannot judge story truth, music rights, or pacing. Watch the exports before approval.</p>'+
+    (p.final_video?previewVideo(p.final_video,p.subtitle_file?.replace(/\.srt$/,".vtt")):"")+
+    '<p class="'+(issues.length?"qa-warn":"qa-good")+'">'+(issues.length?esc(issues.join(" · ")):"No technical warnings reported")+'</p>'+
+    (p.status==="ready_for_review"?'<div class="field"><label for="continuity-note">Confirmed milestones or unfinished goals (optional)</label><textarea id="continuity-note"></textarea></div>':"")+
+    '<div class="button-row"><button class="secondary" onclick="nav(\'publishing\')">Review publishing</button>'+
+    '<button class="secondary" onclick="nav(\'thumbnails\')">Review thumbnails</button>'+
+    '<button class="secondary" onclick="nav(\'shorts\')">Review Shorts</button>'+
+    (p.status==="ready_for_review"?'<button class="primary" onclick="approve()">Approve locally</button>':"")+'</div>'+
+    (segments.length?'<div class="field"><label for="revision-clip">Clip to revise (optional)</label><select id="revision-clip"><option value="">Whole edit</option>'+
+      segments.map((clip,index)=>'<option value="'+index+'">'+(index+1)+'. '+esc(clip.label)+'</option>').join("")+'</select></div>':"")+
+    '<div class="field"><label>Request a change</label><input id="revision-text" placeholder="Shorten the introduction"></div>'+
+    '<button class="secondary" onclick="requestRevision()">Apply revision</button> '+
+    (p.versions?.length?'<div class="field"><label for="revision-version">Restore an earlier edit</label>'+
+      '<select id="revision-version">'+p.versions.map(version=>'<option value="'+esc(version)+'">'+esc(version)+'</option>').join("")+'</select>'+
+      '<button class="secondary" onclick="restoreVersion()">Restore selected version</button></div>':"")+'</div>';
+}
+function importView(c,p) {
+  const options=state.bootstrap.profiles.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.name)+'</option>').join("");
+  let html='<div class="grid two"><div class="panel"><h2>New episode</h2>'+
+    '<div class="field"><label for="new-series">Series</label><select id="new-series">'+options+'</select></div>'+
+    '<div class="field"><label for="new-mode">Production mode</label><select id="new-mode">'+
+    [["full_package","Full production package"],["episode","Full episode"],["shorts","Shorts and TikTok"],
+     ["recap","Stream recap"],["funny","Funny moments"],["progression","Progression"],
+     ["repurpose","Repurpose a finished video"],["automatic","Automatic"]].map(([id,label])=>
+       '<option value="'+id+'">'+label+'</option>').join("")+'</select></div>'+
+    '<div class="field"><label for="new-title">Episode title</label><input id="new-title" value="New episode"></div>'+
+    '<div class="form-actions"><label class="check-row"><input id="new-music" type="checkbox"> Use music from my approved library</label>'+
+    '<button class="primary" onclick="newProject()">Create episode</button></div></div>'+
+    '<div class="panel"><h2>Import finished files</h2><p class="muted small">The file picker references originals. Drag-and-drop creates a working copy.</p>'+
+    '<div class="button-row"><button class="primary" '+(!p?"disabled":"")+' onclick="pickFiles()">Choose files</button>'+
+    '<button class="secondary" '+(!p?"disabled":"")+' onclick="importPaths()">Add paths below</button></div>'+
+    '<div class="field"><label for="path-list">Or paste one absolute file path per line</label><textarea id="path-list" placeholder="C:\\Recordings\\My stream.mkv"></textarea></div></div></div>';
+  if(p) html+='<div id="dropzone" class="dropzone" style="margin-top:16px"><strong>Drop finished files here</strong><p class="muted small">Large recordings are copied into this project. Use Choose files to avoid the copy.</p></div>'+
+    '<div class="panel" style="margin-top:16px"><h2>Imported references</h2><div class="list">'+
+    (p.assets.map(a=>'<div class="list-item"><strong>'+esc(a.name)+'</strong><div class="meta">'+
+      esc(a.kind)+' · '+(a.media?sec(a.media.duration)+" · "+a.media.width+" × "+a.media.height+" · "+a.media.video_codec:"marker or text")+
+      '<br>'+esc(a.path)+'</div>'+
+      (["video","audio"].includes(a.kind)&&["importing","imported","needs_evidence"].includes(p.status)?
+        '<div class="field"><label>Recording start, local time (for InfoWriter)</label><input id="recording-start-'+a.id+'" placeholder="YYYY-MM-DD HH:MM:SS" value="'+esc(a.recording_start_local||"")+'"></div>'+
+        '<label for="recording-role-'+a.id+'">Media role</label><select id="recording-role-'+a.id+'">'+
+        (a.kind==="video"?["gameplay","clean","vod","vertical","replay","clip"]:["audio","microphone","game_audio"]).map(role=>
+          '<option value="'+role+'" '+(a.role===role?"selected":"")+'>'+role.replaceAll("_"," ")+'</option>').join("")+'</select> '+
+        '<button class="secondary" onclick="saveRecordingStart(\''+a.id+'\')">Save recording details</button>':"")+
+      '</div>').join("")||'<p class="muted">No files yet.</p>')+'</div></div>';
+  c.innerHTML=html;
+  const zone=$("dropzone");
+  if(zone){zone.ondragover=e=>{e.preventDefault();zone.classList.add("drag")};
+    zone.ondragleave=()=>zone.classList.remove("drag");
+    zone.ondrop=async e=>{e.preventDefault();zone.classList.remove("drag");await uploadFiles(e.dataTransfer.files)}}
+}
+async function newProject(){await act(async()=>{const p=await post("/api/projects",{series_id:$("new-series").value,title:$("new-title").value,mode:$("new-mode").value,music_enabled:$("new-music").checked});state.projectId=p.id;notice("Episode created")})}
+function queued(result){if(result.job){setDirty(false);nav("queue");notice(result.job.message||"Queued")} }
+async function pickFiles(){await act(async()=>queued(await post("/api/projects/"+state.projectId+"/pick")))}
+async function importPaths(){await act(async()=>{
+  const paths=$("path-list").value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+  if(!paths.length)throw new Error("Enter at least one file path.");
+  queued(await post("/api/projects/"+state.projectId+"/import",{paths,background:true}));
+})}
+async function saveRecordingStart(id){await act(async()=>{await post("/api/projects/"+state.projectId+"/assets/"+id+"/start",{timestamp:$("recording-start-"+id).value,role:$("recording-role-"+id)?.value});notice("Recording details saved")})}
+async function uploadFiles(files){await act(async()=>queued(await uploadWithProgress("/api/projects/"+state.projectId+"/upload",files)))}
+async function startProduce(){await act(async()=>{await post("/api/projects/"+state.projectId+"/produce");nav("queue")})}
+function queueView(c,p){
+  const items=state.bootstrap.jobs||[];
+  c.innerHTML='<div class="panel"><h2>Background jobs</h2><p class="muted small">Pause takes effect after the current operation. Cancel stops active FFmpeg work safely.</p>'+
+    (items.map(j=>'<div class="list-item"><div class="row"><strong>'+esc(j.kind.toUpperCase())+' · '+esc(j.stage)+'</strong><span class="pill '+(j.state==="failed"?"warn":"")+'">'+esc(j.state)+'</span></div>'+
+      '<div class="progress"><span style="width:'+pct(j.progress)+'%"></span></div>'+
+      '<div class="row"><span class="small muted">'+esc(j.message)+'</span><span class="small">'+pct(j.progress)+'%</span></div>'+
+      (j.error?'<p class="qa-warn small">'+esc(j.error)+'</p>':"")+
+      '<div class="button-row" style="margin-top:12px">'+
+      (["running","queued","waiting_for_resources"].includes(j.state)?'<button class="secondary" onclick="controlJob(\''+j.id+'\',\'pause\')">Pause</button><button class="danger" onclick="controlJob(\''+j.id+'\',\'cancel\')">Cancel</button>':"")+
+      (["paused","failed","cancelled"].includes(j.state)?'<button class="secondary" onclick="controlJob(\''+j.id+'\',\'resume\')">Resume / retry</button>':"")+
+      (["failed","cancelled"].includes(j.state)?'<button class="danger" data-remove-job="'+esc(j.id)+'">Remove job</button>':"")+
+      '</div></div>').join("")||'<p class="muted">No jobs yet.</p>')+'</div>';
+}
+async function controlJob(id,action){await act(async()=>{await post("/api/jobs/"+id+"/"+action);notice("Job "+action+" requested")})}
+function episodesView(c,p){
+  if(!p){c.innerHTML=emptyProject();return}
+  const segs=p.plan?.segments||[];
+  c.innerHTML='<div class="grid two"><div class="panel"><h2>First cut</h2>'+
+    (p.rough_preview?'<video class="media" controls src="'+mediaUrl(p.rough_preview)+'"></video>':'<p class="muted">Produce Episode to make a preview.</p>')+
+    '</div><div class="panel"><h2>Final review export</h2>'+
+    (p.final_video?previewVideo(p.final_video,p.subtitle_file?.replace(/\.srt$/,".vtt")):'<p class="muted">Record all voiceovers, then Continue Production.</p>')+
+    (p.music_free_video?'<p><a class="ghost" href="'+mediaUrl(p.music_free_video)+'" download>Download music-free episode</a></p>':"")+
+    (p.subtitle_file?'<p><a class="ghost" href="'+mediaUrl(p.subtitle_file)+'" download>Download subtitles (SRT)</a></p>':'<p class="qa-warn small">Subtitles: '+esc(p.subtitle_status||"not generated")+'</p>')+
+    '</div></div><div class="panel" style="margin-top:16px"><h2>Selected footage</h2>'+
+    (p.plan?.story_summary?'<p class="muted">'+esc(p.plan.story_summary)+'</p>':"")+'<div class="list">'+
+    (segs.map((s,i)=>'<div class="list-item segment"><div class="number">'+String(i+1).padStart(2,"0")+'</div><div><strong>'+esc(s.label)+'</strong>'+
+      '<div class="meta">'+esc(s.source_path)+' · '+sec(s.start)+'–'+sec(s.end)+'</div>'+
+      '<div class="meta">'+esc(s.evidence.join("; "))+'</div></div><span class="pill '+(s.confidence<.5?"warn":"")+'">'+Math.round(s.confidence*100)+'% evidence</span></div>').join("")||'<p class="muted">No first cut yet.</p>')+
+    '</div></div>';
+}
+
+function voiceView(c,p){
+  if(!p?.voice_blocks?.length||p.status==="needs_evidence"){c.innerHTML='<div class="panel"><h2>No voiceover session yet</h2><p class="muted">Produce Episode first. All narration requests will appear here together.</p></div>';return}
+  const complete=p.voice_blocks.filter(b=>b.recording).length;
+  const linked=Object.entries(p.attached_scripts||{}).map(([id,title])=>
+    '<li><a href="/api/scripts/'+esc(id)+'/export/md">'+esc(title)+'</a></li>').join("");
+
+  const segs=p.plan?.segments||[];
+  c.innerHTML=(linked?'<section class="panel"><h2>Attached scripts</h2><ul>'+linked+'</ul></section>':"")+'<div class="grid two"><div class="panel"><h2>Record all voiceovers</h2>'+
+    '<p class="muted">'+complete+' of '+p.voice_blocks.length+' blocks recorded. Your microphone stays local; each take is saved to this project.</p>'+
+    '<div class="field"><label>Microphone</label><select id="mic-select"><option value="">Default microphone</option></select></div>'+
+    '<div class="button-row"><button class="secondary" onclick="loadMics()">Refresh microphones</button>'+
+    '<button class="primary" onclick="guidedVoice()">Start guided session</button></div></div>'+
+    '<div class="panel"><h2>Relevant footage</h2>'+
+    (p.rough_preview?'<video id="voice-preview" class="media" controls src="'+mediaUrl(p.rough_preview)+'"></video>':'<p class="muted">First-cut preview unavailable.</p>')+
+    '</div></div><div class="stack" style="margin-top:16px">'+
+    p.voice_blocks.map((b,i)=>'<div class="panel voice-card '+(state.voiceIndex===i?"current":"")+'" id="voice-'+i+'">'+
+      '<div class="row"><h2>'+(i+1)+'. '+esc(b.screen)+'</h2><span class="pill '+(b.recording?"":"warn")+'">'+(b.recording?"RECORDED":"NEEDS VO")+'</span></div>'+
+      '<p class="meta">Target '+sec(b.target_seconds)+' · '+esc(b.note)+'</p>'+
+      '<textarea id="script-'+i+'" aria-label="Narration text for block '+(i+1)+'">'+esc(b.suggested)+'</textarea>'+
+      '<div class="button-row" style="margin-top:12px"><button class="secondary" onclick="previewBlock('+i+')">Play footage</button>'+
+      '<button class="secondary" onclick="saveScript('+i+')">Save text</button>'+
+      '<button class="primary" id="record-'+i+'" onclick="toggleRecord('+i+')">Record / rerecord</button>'+
+      '<label class="small-button">Import WAV or audio<input type="file" accept="audio/*" style="display:none" onchange="voiceUpload('+i+',this.files[0])"></label>'+
+      (b.recording?'<audio controls src="/files/'+state.projectId+'/Voiceovers/'+encodeURIComponent(b.id+'.wav')+'"></audio>':"")+
+      '</div></div>').join("")+'</div>'+
+    '<div class="panel" style="margin-top:16px"><p class="muted small">The app places each recording over its matching footage block. Extra speech extends the footage instead of speeding up your voice.</p>'+
+    '<button class="primary" '+(complete===p.voice_blocks.length?"":"disabled")+' onclick="continueProduction()">Continue Production</button></div>';
+  loadMics(false);
+}
+async function loadMics(request=true){
+  try{
+    if(request){const stream=await navigator.mediaDevices.getUserMedia({audio:true});stream.getTracks().forEach(t=>t.stop())}
+    const devices=await navigator.mediaDevices.enumerateDevices();
+    const options=devices.filter(x=>x.kind==="audioinput").map(x=>'<option value="'+esc(x.deviceId)+'">'+esc(x.label||"Microphone")+'</option>');
+    if($("mic-select"))$("mic-select").innerHTML='<option value="">Default microphone</option>'+options.join("");
+  }catch(err){if(request)notice("Microphone access: "+err.message,true)}
+}
+function guidedVoice(){state.voiceIndex=state.project.voice_blocks.findIndex(b=>!b.recording);if(state.voiceIndex<0)state.voiceIndex=0;render();$("voice-"+state.voiceIndex)?.scrollIntoView({behavior:"smooth",block:"center"})}
+function previewBlock(index){
+  const video=$("voice-preview"),segment=state.project.plan?.segments[index];
+  if(video&&segment){video.muted=!!state.recorder;video.currentTime=segment.timeline_start||0;video.play()}
+}
+async function saveScript(index){
+  const block=state.project.voice_blocks[index];
+  await act(async()=>{await post("/api/projects/"+state.projectId+"/voice/"+block.id+"/text",{text:$("script-"+index).value});notice("Narration saved")})
+}
+async function toggleRecord(index){
+  if(state.recorder){state.recorder.stop();return}
+  const block=state.project.voice_blocks[index];
+  try{
+    const device=$("mic-select")?.value;
+    state.stream=await navigator.mediaDevices.getUserMedia({audio:device?{deviceId:{exact:device}}:true});
+    let format=MediaRecorder.isTypeSupported("audio/webm;codecs=opus")?"audio/webm;codecs=opus":"";
+    const chunks=[];
+    state.recorder=new MediaRecorder(state.stream,format?{mimeType:format}:{});
+    state.recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
+    state.recorder.onstop=async()=>{
+      const blob=new Blob(chunks,{type:state.recorder.mimeType||"audio/webm"});
+      state.stream.getTracks().forEach(t=>t.stop());
+      state.recorder=null;state.stream=null;
+      await voiceUpload(index,new File([blob],block.id+".webm",{type:blob.type}));
+    };
+    state.recorder.start();
+    $("record-"+index).textContent="Stop recording";
+    $("record-"+index).classList.add("danger");
+    previewBlock(index);
+  }catch(err){notice("Could not record: "+err.message,true)}
+}
+async function voiceUpload(index,file){
+  if(!file)return;
+  const block=state.project.voice_blocks[index];
+  await act(async()=>{
+    const form=new FormData();form.append("file",file);
+    const result=await api("/api/projects/"+state.projectId+"/voice/"+block.id+"/recording",
+      {method:"POST",body:form});
+    if(result.production_job){nav("queue");notice("Voiceovers saved. Final editing started.");return}
+    state.voiceIndex=Math.min(index+1,state.project.voice_blocks.length-1);
+    notice("Voiceover saved");
+  });
+  $("voice-"+state.voiceIndex)?.scrollIntoView({behavior:"smooth",block:"center"});
+}
+async function continueProduction(){await act(async()=>{await post("/api/projects/"+state.projectId+"/continue");nav("queue")})}
+function thumbnailView(c,p){
+  if(!p?.thumbnails?.length){c.innerHTML='<div class="panel"><h2>No thumbnails yet</h2><p class="muted">Produce Episode to extract actual gameplay frames and create three options.</p></div>';return}
+  c.innerHTML='<div class="grid">'+p.thumbnails.map((t,i)=>'<div class="panel"><h2>Option '+(i+1)+'</h2>'+
+    '<img class="thumb" src="'+mediaUrl(t.png)+'" alt="Actual gameplay thumbnail option '+(i+1)+'">'+
+    '<p class="muted small">Built from a frame in your imported recording. Editable layout data and source frame are saved in the project.</p>'+
+    '<a class="ghost" href="'+mediaUrl(t.png)+'" download>Download PNG</a></div>').join("")+'</div>';
+}
+function shortsView(c,p){
+  const shorts=p?.shorts||[];
+  c.innerHTML='<div class="panel"><h2>Vertical exports</h2>'+
+    '<p class="muted small">Only high-priority Short markers are rendered. Source audio remains muted until you confirm rights. Watch each clip before publishing.</p></div>'+
+    (shorts.length?'<div class="grid" style="margin-top:16px">'+shorts.map((s,i)=>
+      '<div class="panel"><h2>Short '+(i+1)+'</h2>'+previewVideo(s.captioned_video||s.video,s.captioned_video?"":s.caption_track)+
+      (s.captioned_video?'<a class="ghost" href="'+mediaUrl(s.captioned_video)+'" download>Download captioned Short</a> <a class="ghost" href="'+mediaUrl(s.video)+'" download>Clean video</a> ':"")+
+      (s.subtitle_file?'<a class="ghost" href="'+mediaUrl(s.subtitle_file)+'" download>Download captions</a>':"")+
+      (s.cover?'<a class="ghost" href="'+mediaUrl(s.cover)+'" download>Download cover</a>':"")+
+      '<p class="muted small">'+esc(s.status==="needs_audio"?"Needs approved audio before publishing. ":"")+esc(s.audio_note)+'<br>'+esc(s.source)+' · '+sec(s.start)+'–'+sec(s.end)+'</p></div>').join("")+'</div>':
+      '<div class="panel" style="margin-top:16px"><p class="muted">No qualifying Short was found or final production has not run yet. The app does not fill slots with weak clips.</p></div>');
+}
+function copyField(value){navigator.clipboard.writeText(value).then(()=>notice("Copied")).catch(e=>notice(e.message,true))}
+function publishingView(c,p){
+  if(!p?.publishing){c.innerHTML='<div class="panel"><h2>Publishing package pending</h2><p class="muted">Produce Episode to generate a draft, then finish voiceovers for final timings.</p></div>';return}
+  const d=p.publishing;
+  const fields=[["title","Title"],["description","Description"],["pinned_comment","Pinned comment"],
+    ["discord","Discord post"],["tiktok","TikTok caption"],["youtube_shorts","Shorts caption"]];
+  c.innerHTML='<div class="panel highlight"><h2>Manual upload package</h2><p class="muted">Drafts require final creative review. Nothing is uploaded automatically.</p>'+
+    '<span class="pill warn">'+esc(d.status)+'</span></div>'+
+    '<div class="stack" style="margin-top:16px">'+fields.map(([key,label])=>
+      '<div class="panel"><div class="row"><h2>'+label+'</h2><button class="secondary" data-copy="'+key+'">Copy</button></div>'+
+      '<textarea id="publish-'+key+'">'+esc(d[key])+'</textarea></div>').join("")+
+    '<div class="panel"><h2>Chapters</h2><p class="muted small">'+esc(d.chapters_note)+'</p><pre>'+
+    esc((d.chapters||[]).map(x=>x.time+" "+x.label).join("\n"))+'</pre><p class="muted">Tags: '+esc((d.tags||[]).join(", "))+'</p></div>'+
+    '<div class="panel"><button class="primary" onclick="savePublishing()">Save publishing edits</button></div></div>';
+  c.querySelectorAll("[data-copy]").forEach(b=>b.onclick=()=>copyField($("publish-"+b.dataset.copy).value));
+}
+async function savePublishing(){await act(async()=>{let changes={};for(const key of ["title","description","pinned_comment","discord","tiktok","youtube_shorts"])changes[key]=$("publish-"+key).value;await post("/api/projects/"+state.projectId+"/publishing",changes);notice("Publishing draft saved")})}
+function libraryView(c){
+  c.innerHTML='<div class="panel"><h2>Find gameplay clips</h2><input id="clip-query" aria-label="Search gameplay clips"> '+
+    '<button class="secondary" onclick="findClips()">Search</button><div id="clip-results"></div></div>'+
+    '<div class="panel"><h2>Projects</h2><div class="list">'+
+    (state.bootstrap.projects.map(p=>'<button class="list-item" style="text-align:left;color:inherit" onclick="openProject(\''+p.id+'\')"><strong>'+
+      esc(p.title)+'</strong><div class="meta">'+esc(p.series_id)+' · '+esc(p.status)+' · '+esc(p.created_at)+'</div></button>').join("")||
+      '<p class="muted">No projects yet.</p>')+'</div></div>';
+}
+async function findClips(){
+  try {
+    const query=$("clip-query").value.trim();
+    const clips=await api("/api/clips?q="+encodeURIComponent(query));
+    $("clip-results").innerHTML=clips.map(clip=>'<div class="list-item"><strong>'+esc(clip.label)+'</strong>'+
+      '<div class="meta">'+esc(clip.source_path)+' · '+sec(clip.start)+'–'+sec(clip.end)+'</div>'+
+      '<div class="meta">'+esc([...clip.evidence,clip.visual_description].filter(Boolean).join(" · "))+'</div></div>').join("")||'<p>No matching clips.</p>';
+  } catch(error){notice(error.message,true)}
+}
+function openProject(id){state.projectId=id;nav("dashboard");refresh()}
+function settingsView(c){
+  const s=state.bootstrap.settings, prefs=state.bootstrap.preferences;
+  c.innerHTML='<div class="grid two"><div class="panel"><h2>Processing</h2>'+
+    '<div class="field"><label>Mode</label><select id="setting-mode">'+
+    ["low_resource","fast","balanced","high_quality"].map(v=>'<option '+(s.mode===v?"selected":"")+' value="'+v+'">'+v.replaceAll("_"," ")+'</option>').join("")+
+    '</select></div><div class="field"><label>When to process</label><select id="setting-schedule">'+
+    [["anytime","Any time"],["idle","After three idle minutes"],["overnight","Overnight (11 PM–7 AM)"]].map(([id,label])=>
+      '<option value="'+id+'" '+((s.processing_schedule||"anytime")===id?"selected":"")+'>'+label+'</option>').join("")+'</select></div>'+
+    '<label><input type="checkbox" id="setting-finish-voice" '+(s.finish_after_voiceover!==false?"checked":"")+'> Finish production after the last voiceover</label><br>'+
+    '<button class="secondary" onclick="enableNotifications()">Enable desktop notifications</button>'+
+    '<div class="field"><label>CPU threads</label><input id="setting-threads" type="number" min="1" max="16" value="'+esc(s.cpu_threads)+'"></div>'+
+    '<div class="field"><label>Hardware encoder</label><select id="setting-encoder">'+
+    ["auto","cpu","amf"].map(v=>'<option '+(s.hardware_encoder===v?"selected":"")+' value="'+v+'">'+v+'</option>').join("")+'</select></div>'+
+    '<label><input id="setting-audio-rights" type="checkbox" '+(s.source_audio_rights_confirmed?"checked":"")+'> I have confirmed rights to the source audio</label><br>'+
+    '<label><input id="setting-source-audio" type="checkbox" '+(s.use_source_audio?"checked":"")+'> Mix source audio beneath narration</label></div>'+
+    '<div class="panel"><h2>Local AI</h2>'+
+    '<div class="field"><label for="setting-ollama-url">Ollama endpoint</label>'+
+    '<input id="setting-ollama-url" value="'+esc(s.ollama_url||"http://127.0.0.1:11434")+'"></div>'+
+    '<div class="field"><label for="setting-model">Installed Ollama model</label>'+
+    '<select id="setting-model"><option value="'+esc(s.ollama_model||"")+'">'+esc(s.ollama_model||"Connect to list models")+'</option></select></div>'+
+    '<div class="field"><label for="setting-inference-timeout">Inference timeout (seconds)</label>'+
+    '<input id="setting-inference-timeout" type="number" min="5" max="900" value="'+esc(s.ollama_inference_timeout||120)+'"></div>'+
+    '<div class="button-row"><button class="secondary" onclick="probeOllama(false)">Test connection</button>'+
+    '<button class="secondary" onclick="probeOllama(true)">Test inference</button></div>'+
+    '<p id="ollama-status" role="status" aria-live="polite" class="small muted"></p>'+
+    '<div class="field"><label>Context window</label><input id="setting-context" type="number" value="'+esc(s.ollama_context)+'"></div>'+
+    '<div class="field"><label>Local Whisper model folder</label><input id="setting-whisper" value="'+esc(s.whisper_model_path)+'"></div>'+
+    '<label><input id="setting-burn-captions" type="checkbox" '+(s.burn_short_captions!==false?"checked":"")+'> Render captions into an additional Short upload copy</label><br>'+
+    '<label><input id="setting-visual" type="checkbox" '+(s.visual_analysis?"checked":"")+'> Describe selected frames with an installed local vision model</label>'+
+    '<p class="muted small">No model download or paid service starts automatically.</p></div></div>'+
+    '<div class="panel" style="margin-top:16px"><h2>Completed recording folders</h2>'+
+    '<div class="field"><label>One folder per line. Optionally prefix it with a role such as clean | or microphone |.</label><textarea id="setting-watch">'+esc((s.watch_directories||[]).map(folder=>s.watch_roles?.[folder]?s.watch_roles[folder]+" | "+folder:folder).join("\n"))+'</textarea></div>'+
+    '<div class="field"><label>InfoWriter marker folder</label><input id="setting-markers" value="'+esc(s.marker_directory||"")+'"></div>'+
+    '<div class="field"><label>Wait after the file stops changing (seconds)</label><input id="setting-stable" type="number" min="30" value="'+esc(s.stable_recording_seconds||90)+'"></div>'+
+    '<label><input id="setting-auto-produce" type="checkbox" '+(s.auto_start_production!==false?"checked":"")+'> Start producing after import</label><br>'+
+    '<label><input id="setting-auto-resume" type="checkbox" '+(s.resume_interrupted_jobs?"checked":"")+'> Resume interrupted jobs when Studio opens</label><br>'+
+    '<label><input id="setting-watch-on" type="checkbox" '+(s.auto_prepare_completed_recordings?"checked":"")+'> Detect stable, finished files automatically</label></div>'+
+    '<label><input id="setting-broll" type="checkbox" '+(s.allow_archive_broll?"checked":"")+'> Allow clearly labeled B-roll from previously approved episodes</label>'+
+    '<div class="panel" style="margin-top:16px"><h2>Series profiles</h2>'+
+    '<div class="field"><label>Series</label><select id="series-select" onchange="seriesChanged()"><option value="">New series</option>'+
+    state.bootstrap.profiles.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+'</option>').join("")+'</select></div>'+
+    '<div class="field"><label>Series name</label><input id="series-name"></div>'+
+    '<div class="field"><label>Game</label><input id="series-game"></div>'+
+    '<div class="field"><label>Long-term goal</label><input id="series-goal"></div>'+
+    '<div class="field"><label>YouTube description template</label><textarea id="series-description"></textarea>'+
+    '<label class="small-button">Import TXT or Markdown<input type="file" accept=".txt,.md" style="display:none" onchange="importDescription(this.files[0])"></label></div>'+
+    '<div class="field"><label>Preferred release times</label><input id="series-release"></div>'+
+    '<div class="field"><label>Confirmed context</label><textarea id="series-context"></textarea></div>'+
+    '<div class="field"><label>Rules, one per line</label><textarea id="series-rules"></textarea></div>'+
+    '<button class="secondary" onclick="saveSeries()">Save series profile</button></div>'+
+    '<div class="panel" style="margin-top:16px"><h2>Creator preferences</h2>'+
+    ["pacing","narration_style","music","subtitles","thumbnails","episode_structure","transitions","episode_duration","humor"].map(k=>
+      '<div class="field"><label>'+k.replaceAll("_"," ")+'</label><input id="pref-'+k+'" value="'+esc(prefs[k]||"")+'"></div>').join("")+
+    '<label><input type="checkbox" id="pref-reset"> Reset previous approval and revision history when saving</label></div>'+
+    '<button class="primary" style="margin-top:16px" onclick="saveAllSettings()">Save settings</button>';
+  $("series-select").value=state.bootstrap.profiles[0]?.id||"";
+  seriesChanged();
+  probeOllama(false);
+}
+async function importDescription(file){
+  if(file)$("series-description").value=(await file.text()).slice(0,20000);
+}
+function seriesChanged(){
+  const p=state.bootstrap.profiles.find(x=>x.id===$("series-select").value)||{};
+  $("series-name").value=p.name||"";
+  $("series-game").value=p.game||"";
+  $("series-goal").value=p.long_term_goal||"";
+  $("series-context").value=p.confirmed_context||"";
+  $("series-description").value=p.description_template||"";
+  $("series-release").value=p.release_preference||"";
+  $("series-rules").value=(p.rules||[]).join("\n");
+}
+async function saveSeries(){
+  await act(async()=>{
+    const existing=state.bootstrap.profiles.find(x=>x.id===$("series-select").value)||{};
+    const payload={...existing,name:$("series-name").value,game:$("series-game").value,
+      long_term_goal:$("series-goal").value,confirmed_context:$("series-context").value,
+      rules:$("series-rules").value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean),
+      description_template:$("series-description").value,release_preference:$("series-release").value,
+      creator:existing.creator||"Dark Sc0r"};
+    const result=await post("/api/profiles",payload);
+    const profiles=state.bootstrap.profiles.filter(profile=>profile.id!==result.id);
+    state.bootstrap.profiles=[...profiles,result];
+    const selector=$("series-select");
+    if(![...selector.options].some(option=>option.value===result.id))selector.add(new Option(result.name,result.id));
+    selector.value=result.id;
+    selector.selectedOptions[0].textContent=result.name;
+    for(const key of [...dirtyControls])if(key.startsWith("series-"))dirtyControls.delete(key);
+    if(!dirtyControls.size)setDirty(false);
+    notice("Series profile saved");
+  },{preserve:true});
+}
+async function enableNotifications(){
+  if(!globalThis.Notification){notice("This browser does not offer desktop notifications",true);return}
+  const permission=await Notification.requestPermission();
+  notice(permission==="granted"?"Studio notifications enabled":"Notifications are unavailable");
+}
+async function probeOllama(inference){
+  const output=$("ollama-status"), endpoint=$("setting-ollama-url");
+  const model=$("setting-model"), timeout=$("setting-inference-timeout");
+  if(!output||!endpoint||!model||!timeout)return;
+  const value=endpoint.value.trim();
+  const selected=model.value;
+  if(inference&&(!timeout.checkValidity()||!timeout.value)){
+    output.className="small qa-warn";
+    output.textContent="Enter a timeout from 5 to 900 seconds.";
+    return;
+  }
+  const token=String(Number(output.dataset.probe||0)+1);
+  output.dataset.probe=token;
+  output.className="small muted";
+  output.textContent=inference?"Checking connection, loading the model, then testing inference…":"Checking the Ollama endpoint…";
+  try{
+    const result=await post("/api/ollama/"+(inference?"inference":"connection"),
+      {endpoint:value,model:selected,inference_timeout:Number(timeout.value)});
+    if($("ollama-status")!==output||endpoint.value.trim()!==value||output.dataset.probe!==token)return;
+    if(result.available){
+      const names=result.models||[];
+      const active=names.includes(selected)?selected:(result.selected_model||"");
+      model.innerHTML='<option value="">'+(names.length?"Choose an installed model":"No installed models")+'</option>'+
+        names.map(name=>'<option value="'+esc(name)+'">'+esc(name)+'</option>').join("");
+      model.value=active;
+      if(!inference){
+        output.textContent="Connected to "+result.endpoint+" · "+names.length+" installed model(s)."+
+          (active&&selected&&active!==selected?" Save settings to use the current selection.":"");
+        output.className="small qa-good";
+        return;
+      }
+    }
+    const phases={connection:"Connection check",model_selection:"Model selection",model_loading:"Model load",inference:"Inference"};
+    output.className=result.passed?"small qa-good":"small qa-warn";
+    output.textContent=result.passed?
+      result.model+" responded: "+result.sample+" · Load "+result.load_seconds+"s · Inference "+result.inference_seconds+"s":
+      (result.available?"Server connected. ":"")+(phases[result.phase]||"Ollama")+" failed. "+(result.reason||"");
+  }catch(error){
+    if($("ollama-status")===output&&output.dataset.probe===token){
+      output.className="small qa-warn";
+      output.textContent=error.message;
+    }
+  }
+}
+async function saveAllSettings(){
+  await act(async()=>{
+    const watchFolders=$("setting-watch").value.split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
+    const roles={};
+    const folders=watchFolders.map(line=>{
+      const parts=line.split("|").map(part=>part.trim());
+      if(parts.length===2){roles[parts[1]]=parts[0];return parts[1]}
+      return line;
+    });
+    await post("/api/settings",{changes:{mode:$("setting-mode").value,cpu_threads:Number($("setting-threads").value),
+      finish_after_voiceover:$("setting-finish-voice").checked,hardware_encoder:$("setting-encoder").value,processing_schedule:$("setting-schedule").value,
+      source_audio_rights_confirmed:$("setting-audio-rights").checked,
+      use_source_audio:$("setting-source-audio").checked,
+      ollama_url:$("setting-ollama-url").value,ollama_inference_timeout:Number($("setting-inference-timeout").value),
+      ollama_model:$("setting-model").value,ollama_context:Number($("setting-context").value),
+      whisper_model_path:$("setting-whisper").value,visual_analysis:$("setting-visual").checked,burn_short_captions:$("setting-burn-captions").checked,
+      marker_directory:$("setting-markers").value,
+      stable_recording_seconds:Number($("setting-stable").value),
+      watch_directories:folders,watch_roles:roles,allow_archive_broll:$("setting-broll").checked,
+      auto_start_production:$("setting-auto-produce").checked,resume_interrupted_jobs:$("setting-auto-resume").checked,
+      auto_prepare_completed_recordings:$("setting-watch-on").checked}});
+    const prefs={};for(const key of ["pacing","narration_style","music","subtitles","thumbnails","episode_structure","transitions","episode_duration","humor"])prefs[key]=$("pref-"+key).value;
+    prefs.reset_history=$("pref-reset").checked;
+    await post("/api/preferences",prefs);notice("Settings saved")
+  });
+}
+async function diagnosticsView(c){
+  c.innerHTML='<div class="panel"><h2>Checking local tools...</h2></div>';
+  try{
+    const d=await api("/api/diagnostics");
+    if(state.view!=="diagnostics")return;
+    c.innerHTML='<div class="grid two">'+
+      '<div class="panel"><h2>Media</h2><p>FFmpeg: <span class="'+(d.ffmpeg?"qa-good":"qa-warn")+'">'+(d.ffmpeg?"Found":"Missing")+'</span></p>'+
+      '<p>FFprobe: '+(d.ffprobe?"Found":"Missing")+'</p><p>AMD H.264: '+(d.amf_tested?.passed?"Test passed":d.amf_compiled?"Available, test required":"Unavailable")+'</p>'+
+      '<button class="secondary" onclick="testAmf()">Run 1-second hardware test</button></div>'+
+      '<div class="panel"><h2>Local AI and transcription</h2><p>Ollama: '+(d.ollama.available?"Connected":d.ollama.reachable?"Server reachable, API check failed":"Endpoint unreachable")+'</p>'+
+      '<p class="small muted">'+esc(d.ollama.endpoint||"")+'</p>'+
+      '<p class="small muted">'+esc((d.ollama.models||[]).join(", ")||d.ollama.reason||"")+'</p>'+
+      '<p>Whisper: '+(d.whisper.available&&d.whisper.local_model_exists?"Ready":"Requires local package and model")+'</p></div>'+
+      '<div class="panel"><h2>Computer</h2><p>CPU: '+esc(d.resources.cpu_percent)+'%</p>'+
+      '<p>RAM free: '+esc(d.resources.ram.available_gb)+' GB</p>'+
+      '<p>Disk free: '+esc(d.resources.disk_free_gb)+' GB</p>'+
+      '<p>VRAM used: '+esc(d.resources.vram.used_gb??"Unavailable")+' GB</p></div></div>';
+  }catch(err){notice(err.message,true)}
+}
+async function testAmf(){await act(async()=>{const r=await post("/api/diagnostics/test-amf");notice(r.passed?"AMD hardware encode passed":"AMD hardware encode failed; CPU remains available",!r.passed)})}
+async function approve(){await act(async()=>{await post("/api/projects/"+state.projectId+"/approve",{note:"Approved after local review",confirmed_continuity:$("continuity-note")?.value||""});notice("Approved locally. Publishing remains manual.")})}
+async function requestRevision(){
+  const instruction=$("revision-text")?.value.trim();
+  if(!instruction)return;
+  const index=$("revision-clip")?.value;
+  await runRevision(instruction,index===""||index==null?null:Number(index))
+}
+async function restoreVersion(){
+  const version=$("revision-version")?.value;
+  if(version)await runRevision("Restore version "+version);
+}
+async function runRevision(instruction,segment_index=null){
+  await act(async()=>{const result=await post("/api/projects/"+state.projectId+"/revise",{instruction,segment_index});notice(result.action);if(result.job)nav("queue")})
+}
+$("nav").addEventListener("click",e=>{const button=e.target.closest("button[data-view]");if(button)nav(button.dataset.view)});
+$("project-select").addEventListener("change",e=>{if(dirty&&!confirm("Discard changes you have not saved?")){e.target.value=state.projectId||"";return}setDirty(false);state.projectId=e.target.value||null;refresh()});
+$("produce-button").addEventListener("click",startProduce);
+window.addEventListener("beforeunload",event=>{if(dirty){event.preventDefault();event.returnValue=""}});
+$("content").addEventListener("input",event=>{
+  if(event.target.matches("input,select,textarea")&&event.target.type!=="file"&&
+     ["settings","scripts","music","publishing","voice"].includes(state.view)&&
+     !event.target.matches("[data-filter],#mic-select")){
+    dirtyControls.add(event.target.id||event.target.name||"editor");
+    setDirty(true);
+  }
+});
+setInterval(async()=>{
+  if(!state.bootstrap||busyCount)return;
+  if(!activeJob()&&!state.bootstrap.jobs.some(job=>["queued","running","waiting_for_resources"].includes(job.state))
+      &&!state.bootstrap.settings.auto_prepare_completed_recordings)return;
+  try{
+    if(!dirty&&!state.recorder&&!["settings","import","voice","publishing","episodes","shorts","thumbnails","scripts","music","library"].includes(state.view)
+       &&!Array.from(document.querySelectorAll("video")).some(video=>!video.paused))await refresh();
+    else{
+      const next=await api("/api/bootstrap");
+      for(const job of next.jobs){
+        const previous=state.jobStates?.get(job.id);
+        if(previous!==job.state&&["complete","failed"].includes(job.state))notice(job.message,job.state==="failed");
+      }
+      state.bootstrap.jobs=next.jobs;
+      state.jobStates=new Map(next.jobs.map(job=>[job.id,job.state]));
+    }
+  }catch(_){}
+},2500);
+refresh().catch(err=>notice(err.message,true));

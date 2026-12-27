@@ -1,0 +1,92 @@
+from __future__ import annotations
+
+import subprocess
+
+from . import core
+
+RATE = 2000
+WINDOW_SECONDS = 12
+
+
+def _sample(asset: dict, start: float, duration: float):
+    import numpy as np
+    result = subprocess.run([str(core.FFMPEG), "-hide_banner", "-loglevel", "error", "-ss",
+                             str(start), "-i", asset["path"], "-t", str(duration), "-vn",
+                             "-map", "0:a:0", "-ac", "1", "-ar", str(RATE), "-f", "s16le", "-"],
+                            capture_output=True, timeout=25)
+    if result.returncode:
+        return np.array([])
+    return np.frombuffer(result.stdout, dtype="<i2").astype("float64")
+
+
+def correlate(source: dict, target: dict, offset: float) -> dict | None:
+    """Refine a timestamp offset only when both tracks contain the same sound."""
+    try:
+        import numpy as np
+    except ImportError:
+        return None
+    source_start = max(2.0, 2.0 - offset)
+    target_start = source_start + offset - 2
+    if source_start + WINDOW_SECONDS > source["media"]["duration"]:
+        return None
+    reference = _sample(source, source_start, WINDOW_SECONDS)
+    search = _sample(target, target_start, WINDOW_SECONDS + 4)
+    n = len(reference)
+    if n < RATE * 5 or len(search) < n:
+        return None
+    reference -= reference.mean()
+    energy = np.linalg.norm(reference)
+    if energy < n ** 0.5 * 30:
+        return None
+    fft_size = 1 << (len(search) + n - 1).bit_length()
+    cross = np.fft.irfft(np.fft.rfft(search, fft_size) *
+                         np.fft.rfft(reference[::-1], fft_size), fft_size)[n-1:len(search)]
+    total = np.concatenate(([0.0], np.cumsum(search)))
+    squares = np.concatenate(([0.0], np.cumsum(search ** 2)))
+    sums = total[n:] - total[:-n]
+    variance = squares[n:] - squares[:-n] - (sums ** 2 / n)
+    scores = np.abs(cross) / (energy * np.sqrt(np.maximum(variance, 1)))
+    peak = int(scores.argmax())
+    competing = scores.copy()
+    competing[max(0, peak-RATE//10):peak+RATE//10] = 0
+    confidence = float(scores[peak])
+    if confidence < 0.45 or float(competing.max()) > confidence * .86:
+        return None
+    return {"offset": round(target_start + peak / RATE - source_start, 4),
+            "confidence": round(confidence, 3), "method": "audio correlation"}
+
+
+def build(data: dict, should_cancel) -> None:
+    from datetime import datetime
+    from .media import Cancelled
+
+    clean = [asset for asset in data["assets"] if asset.get("role") == "clean"]
+    previous = core.read_json(core.project_path(data["id"]) / "Analysis" / "sync.json", {})
+    links = {}
+    for asset in data["assets"]:
+        stamp = asset.get("recording_start_local")
+        if not stamp or asset.get("role") == "clean" or asset["kind"] not in {"video", "audio"}:
+            continue
+        start = datetime.fromisoformat(stamp)
+        matches = [(target, (start - datetime.fromisoformat(target["recording_start_local"])).total_seconds())
+                   for target in clean if target.get("recording_start_local")]
+        matches = [(target, offset) for target, offset in matches if abs(offset) <= 12]
+        if len(matches) != 1:
+            continue
+        if should_cancel():
+            raise Cancelled()
+        target, offset = matches[0]
+        key = asset["id"] + ":" + target["id"]
+        if key in previous and previous[key].get("timestamp_offset") == offset:
+            links[key] = previous[key]
+            continue
+        refined = None
+        if asset["media"]["audio_streams"] and target["media"]["audio_streams"]:
+            try:
+                refined = correlate(asset, target, offset)
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+        links[key] = {**(refined or {"offset": offset, "method": "recording timestamps"}),
+                      "timestamp_offset": offset}
+    data["audio_sync"] = links
+    core.atomic_json(core.project_path(data["id"]) / "Analysis" / "sync.json", links)

@@ -1,0 +1,3 @@
+EVENT:START RECORDING @ 2026-01-01 12:00:00
+HOTKEY:Potential Short @ 2026-01-01 12:00:07
+0:00:07 Record Time Marker
