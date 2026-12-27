@@ -105,7 +105,22 @@ class Queue:
         return [d for d in self.nodes[key]["depends_on"]
                 if self.entries.get(d,{}).get("state") != "Verified"]
 
-    def authorize(self, key, root, task):
+    def hold_release(self, key, reason):
+        if self.nodes[key]["kind"] != "gate" or len(reason.strip()) < 20:
+            raise ValueError("A release hold needs a milestone gate and a documented reason")
+        if self.entries.get(key,{}).get("state") == "Verified":
+            raise ValueError("A previously verified release requires independent incident review")
+        self.state.setdefault("release_holds",{})[key] = reason.strip()
+        self.save("release_hold",id=key,reason=reason.strip())
+
+    def dispatch_blockers(self, key, entry):
+        blocked = self.blockers(key)
+        gate = entry.get("local_gate")
+        if gate in blocked and gate in self.state.get("release_holds",{}) and not self.blockers(gate):
+            blocked.remove(gate)
+        return blocked
+
+    def authorize(self, key, root, task, *, local_only=False):
         root = self.attach(root)
         node = self.nodes[key]
         if node["kind"] != "task" or (node["source"]["risk"] == "high" or node["source"].get("preferred_executor") != "ollama-first"):
@@ -113,6 +128,19 @@ class Queue:
         if self.entries.get(key,{}).get("state") not in {None,"Authorized","Escalated"}:
             raise ValueError("Resolve the existing review before changing the scope")
         validate_task(task)
+        local_gate = None
+        if local_only:
+            if (node["source"]["risk"] != "low" or task["risk"] != "low"
+                    or task["role"] != "Sc0rUI" or task["required_tests"] != ["studio-unittest"]
+                    or task["permitted_commands"] != ["studio-unittest"]
+                    or any(not re.fullmatch(r"web/[A-Za-z0-9_-]+[.](html|css|js)",name)
+                           for name in task["allowed"])):
+                raise ValueError("Local development during a release hold is limited to low-risk Studio UI files and isolated unit tests")
+            blocked = self.blockers(key)
+            if (len(blocked) != 1 or blocked[0] not in self.state.get("release_holds",{})
+                    or self.blockers(blocked[0])):
+                raise ValueError("A documented release hold must be the only outstanding dependency")
+            local_gate = blocked[0]
         if not task["id"].startswith("roadmap-"+key.lower()+"-"):
             raise ValueError("Use a unique run ID beginning with roadmap-"+key.lower()+"-")
         if (self.base/task["id"]/"state.json").exists():
@@ -123,11 +151,16 @@ class Queue:
             raise ValueError("Scope exceeds the roadmap repair limit")
         self.entries[key] = {"state":"Authorized","task":copy.deepcopy(task),"scope":digest(task),
                              "revision":git(root,"rev-parse","HEAD").strip(),"approved_at":stamp()}
-        self.save("scope_authorized",id=key)
+        if local_gate:
+            self.entries[key]["local_gate"] = local_gate
+        self.save("local_scope_authorized" if local_gate else "scope_authorized",id=key)
 
     def verify(self, key, root, revision, note):
         root = self.attach(root)
         prior = self.entries.get(key,{})
+        hold = self.state.get("release_holds",{}).get(key)
+        if hold:
+            raise ValueError("Release hold: " + hold)
         if self.blockers(key):
             raise ValueError("Verify dependencies first: " + ", ".join(self.blockers(key)))
         if prior.get("state") in {"Running","Authorized","Verified"}:
@@ -157,7 +190,11 @@ class Queue:
         return {"paused":self.state["paused"], "last_event":self.state["events"][-1],
                 "items":[{"id":key,"kind":node["kind"],"title":node["source"].get("title",key),
                           "state":self.entries.get(key,{}).get("state","Unverified"),
-                          "blocked_by":self.blockers(key),"reason":self.entries.get(key,{}).get("reason",""),
+                          "blocked_by":self.blockers(key),
+                          "local_blocked_by":self.dispatch_blockers(key,self.entries.get(key,{})),
+                          "local_only":bool(self.entries.get(key,{}).get("local_gate")),
+                          "release_hold":self.state.get("release_holds",{}).get(key),
+                          "reason":self.entries.get(key,{}).get("reason",""),
                           "report":self.entries.get(key,{}).get("report")}
                          for key,node in self.nodes.items()]}
 
@@ -179,7 +216,7 @@ class Queue:
         revision = git(root,"rev-parse","HEAD").strip()
         for key in self.nodes:
             entry = self.entries.get(key,{})
-            if entry.get("state") not in {"Authorized","Running"} or self.blockers(key):
+            if entry.get("state") not in {"Authorized","Running"} or self.dispatch_blockers(key,entry):
                 continue
             task = entry["task"]
             if revision != entry["revision"] or digest(task) != entry["scope"]:

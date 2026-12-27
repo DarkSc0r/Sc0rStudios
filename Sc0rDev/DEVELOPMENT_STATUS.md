@@ -30,3 +30,7 @@ See [queue operations](ROADMAP_QUEUE.md).
 ## Bootstrap review and 0.2.2 preparation
 
 See [bootstrap evidence and decisions](BOOTSTRAP_REVIEW.md). The S01 navigation scope is drafted. Full S01 acceptance still requires the real input and UI checks in the report.
+
+## Pillow release hold and local development
+
+Studio's reviewed image paths do not load the affected ImageMath modules. Pillow 13.0.0 still ships them and the dependency audit still flags the package. See [reachability and mitigation](PILLOW_RELEASE_HOLD.md). The stable gate has an explicit hold and separately approved low-risk frontend work can produce isolated proposals only. Sc0rDev passed 14 tests including the hold and verification boundary.

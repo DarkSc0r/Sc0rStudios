@@ -111,6 +111,40 @@ class QueueTests(unittest.TestCase):
         self.assertEqual(Queue(self.state).advance(self.root,{},1)["stop"],"Awaiting review")
 
     @patch("sc0rdev.roadmap.run")
+    def test_release_hold_permits_only_explicit_isolated_ui_proposals(self, runner):
+        source = catalog()
+        source["tasks"].append({"id":"S01","title":"UI accessibility","approval_required":False,
+                                "risk":"low","preferred_executor":"ollama-first","max_local_repairs":1,
+                                "depends_on":["GATE-0.2.1"]})
+        source["milestones"].append({"gate_id":"GATE-0.2.2","tasks":["S01"],"requires":["GATE-0.2.1"]})
+        queue = Queue(self.state,source)
+        scope = {**task(),"id":"roadmap-s01-navigation","role":"Sc0rUI","allowed":["web/index.html"],
+                 "required_tests":["studio-unittest"],"permitted_commands":["studio-unittest"],
+                 "acceptance":[{"path":"web/index.html","op":"contains","text":"aria-current"}]}
+        queue.hold_release("GATE-0.2.1","The dependency finding awaits independent remediation")
+        with self.assertRaisesRegex(ValueError,"only outstanding dependency"):
+            queue.authorize("S01",self.root,scope,local_only=True)
+        queue.verify("D01",self.root,REVISION,"Baseline tests and evidence reviewed")
+        queue.verify("D02",self.root,REVISION,"Routine checks and evidence reviewed")
+        with self.assertRaisesRegex(ValueError,"Release hold"):
+            queue.verify("GATE-0.2.1",self.root,REVISION,"Attempt to approve the release with an active hold")
+        queue.authorize("S01",self.root,scope)
+        self.assertEqual(queue.advance(self.root,{},1)["runs"],[])
+        runner.assert_not_called()
+        with self.assertRaisesRegex(ValueError,"limited to low-risk Studio UI"):
+            queue.authorize("S01",self.root,{**scope,"allowed":["web/index.html","studio/media.py"]},local_only=True)
+        queue.authorize("S01",self.root,scope,local_only=True)
+        queue = Queue(self.state)
+        runner.return_value = {"state":"Awaiting approval"}
+        self.assertEqual(queue.advance(self.root,{},1)["stop"],"Awaiting review")
+        self.assertEqual(runner.call_args.kwargs,{"isolated":True,"expected_revision":REVISION})
+        self.assertEqual(queue.blockers("S01"),["GATE-0.2.1"])
+        with self.assertRaisesRegex(ValueError,"Verify dependencies first"):
+            queue.verify("S01",self.root,REVISION,"Attempt to verify the locally prepared proposal")
+        self.assertNotIn("GATE-0.2.1",queue.entries)
+        self.assertNotIn("GATE-0.2.2",queue.entries)
+
+    @patch("sc0rdev.roadmap.run")
     def test_revision_change_invalidates_scope(self, runner):
         queue = Queue(self.state,catalog())
         queue.verify("D01",self.root,REVISION,"Baseline tests and evidence reviewed")

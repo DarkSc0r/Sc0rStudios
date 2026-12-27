@@ -31,6 +31,9 @@ def main():
     subs.add_parser("sandbox-check")
     queue = subs.add_parser("queue").add_subparsers(dest="queue_action",required=True)
     queue.add_parser("import").add_argument("archive",type=Path)
+    hold = queue.add_parser("hold-release",help="Record a release blocker without changing roadmap verification")
+    hold.add_argument("key")
+    hold.add_argument("--reason",required=True)
     for name in ("status","pause","resume"):
         queue.add_parser(name)
     for name in ("authorize","verify","run"):
@@ -40,6 +43,7 @@ def main():
             command.add_argument("key")
         if name == "authorize":
             command.add_argument("--task",type=Path,required=True)
+            command.add_argument("--local-only",action="store_true",help="Authorize an isolated UI proposal while a release hold is active")
         elif name == "verify":
             command.add_argument("--revision",required=True)
             command.add_argument("--evidence",required=True,help="Owner review note with test evidence")
@@ -86,8 +90,10 @@ def main():
                 if operation in {"pause","resume"}:
                     queue.state["paused"] = operation == "pause"
                     queue.save(operation)
+                elif operation == "hold-release":
+                    queue.hold_release(args.key,args.reason)
                 elif operation == "authorize":
-                    queue.authorize(args.key,args.repo,json.loads(args.task.read_text(encoding="utf8")))
+                    queue.authorize(args.key,args.repo,json.loads(args.task.read_text(encoding="utf8")),local_only=args.local_only)
                 elif operation == "verify":
                     queue.verify(args.key,args.repo,args.revision,args.evidence)
                 result = queue.status()

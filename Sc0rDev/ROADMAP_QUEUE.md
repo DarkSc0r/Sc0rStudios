@@ -42,3 +42,7 @@ The runner starts a fresh bounded container, with an offline network namespace, 
 ## Recovery
 
 Use `queue status` to locate an escalated entry and its local proposal report. For an isolation failure, fix the runtime and rerun `sandbox-check` before approving a fresh run ID against the current checkout commit. For a code or validation failure, review the recorded attempts, diff and test logs with Codex. Authorize a revised scope or record independently verified work with the commit and evidence. If an old worktree needs cleanup, use `rollback <run-id>`. This restores Sc0rDev-owned changes only and refuses rollback if they have been changed independently.
+
+## Isolated proposals during a release hold
+
+See [the Pillow release hold](PILLOW_RELEASE_HOLD.md). A reviewer records the security blocker with `queue hold-release <gate> --reason "<evidence>"`. The gate stays closed. With explicit owner approval, use `queue authorize <id> --repo <repo> --task <contract> --local-only` to queue a low-risk Studio frontend proposal under that hold. All other dependencies must be verified. This authorization allows proposal generation in the isolated runner. Formal task or milestone verification still requires the normal roadmap dependencies, and integration remains a separate human decision.
