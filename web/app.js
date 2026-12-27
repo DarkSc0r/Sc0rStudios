@@ -604,17 +604,18 @@ setInterval(async()=>{
   if(!activeJob()&&!state.bootstrap.jobs.some(job=>["queued","running","waiting_for_resources"].includes(job.state))
       &&!state.bootstrap.settings.auto_prepare_completed_recordings)return;
   try{
-    if(!dirty&&!state.recorder&&!["settings","import","voice","publishing","episodes","shorts","thumbnails","scripts","music","library"].includes(state.view)
-       &&!Array.from(document.querySelectorAll("video")).some(video=>!video.paused))await refresh();
-    else{
-      const next=await api("/api/bootstrap");
-      for(const job of next.jobs){
-        const previous=state.jobStates?.get(job.id);
-        if(previous!==job.state&&["complete","failed"].includes(job.state))notice(job.message,job.state==="failed");
-      }
-      state.bootstrap.jobs=next.jobs;
-      state.jobStates=new Map(next.jobs.map(job=>[job.id,job.state]));
+    const ids=state.bootstrap.projects.map(project=>project.id).join(",");
+    const next=await api("/api/job-list?visible="+encodeURIComponent(ids));
+    const finished=next.filter(job=>state.jobStates?.get(job.id)!==job.state&&["complete","failed"].includes(job.state));
+    if(state.view==="dashboard"&&!dirty&&(finished.length||state.bootstrap.settings.auto_prepare_completed_recordings)){
+      await refresh();
+      return;
     }
+    for(const job of finished)notice(job.message,job.state==="failed");
+    state.bootstrap.jobs=next;
+    state.jobStates=new Map(next.map(job=>[job.id,job.state]));
+    if(state.project)state.project.jobs=next.filter(job=>job.project_id===state.projectId);
+    if(state.view==="queue"&&!dirty)queueView($("content"),state.project);
   }catch(_){}
 },2500);
 refresh().catch(err=>notice(err.message,true));

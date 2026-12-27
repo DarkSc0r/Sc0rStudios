@@ -119,11 +119,22 @@ def home():
     return FileResponse(core.APP_ROOT / "web" / "index.html")
 
 
+def project_summary(data):
+    return {key: data.get(key) for key in ("id", "title", "series_id", "status", "created_at",
+                                           "archived", "is_test", "mode")}
+
+
+@app.get("/api/job-list")
+def job_list(visible: str = ""):
+    identifiers = set(visible.split(","))
+    return [job for job in jobs.list_jobs() if job["project_id"] in identifiers or job["kind"] in jobs.TASKS]
+
+
 @app.get("/api/bootstrap")
 def bootstrap():
     projects = core.list_projects()
     visible = {project["id"] for project in projects}
-    return {"projects": projects, "profiles": core.profiles(),
+    return {"projects": [project_summary(project) for project in projects], "profiles": core.profiles(),
             "settings": core.settings(),
             "jobs": [job for job in jobs.list_jobs() if job["project_id"] in visible or job["kind"] in jobs.TASKS],
             "preferences": core.read_json(core.DATA / "creator_preferences.json", {}),
@@ -340,7 +351,7 @@ def attach_script(identifier: str, payload: dict):
 
 @app.get("/api/project-library")
 def project_library():
-    return core.list_projects(include_hidden=True)
+    return [project_summary(project) for project in core.list_projects(include_hidden=True)]
 
 
 @app.post("/api/projects/{project_id}/manage")
