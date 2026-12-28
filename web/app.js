@@ -199,7 +199,7 @@ function importView(c,p) {
     '<div class="panel"><h2>Import finished files</h2><p class="muted small">The file picker references originals. Drag-and-drop creates a working copy.</p>'+
     '<div class="button-row"><button class="primary" '+(!p?"disabled":"")+' onclick="pickFiles()">Choose files</button>'+
     '<button class="secondary" '+(!p?"disabled":"")+' onclick="importPaths()">Add paths below</button></div>'+
-    '<div class="field"><label for="path-list">Or paste one absolute file path per line</label><textarea id="path-list" placeholder="C:\\Recordings\\My stream.mkv"></textarea></div></div></div>';
+    '<div class="field"><label for="path-list">Or paste one absolute file path per line</label><textarea id="path-list" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="C:\\Recordings\\My stream.mkv"></textarea></div></div></div>';
   if(p) html+='<div id="dropzone" class="dropzone" style="margin-top:16px"><strong>Drop finished files here</strong><p class="muted small">Large recordings are copied into this project. Use Choose files to avoid the copy.</p></div>'+
     '<div class="panel" style="margin-top:16px"><h2>Imported references</h2><div class="list">'+
     (p.assets.map(a=>'<div class="list-item"><strong>'+esc(a.name)+'</strong><div class="meta">'+
