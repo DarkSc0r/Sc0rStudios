@@ -383,9 +383,14 @@ def make_thumbnails(data: dict, plan: dict) -> list[dict]:
 def short_candidates(candidates: list[dict], data=None) -> list[dict]:
     assets = {asset["id"]:asset for asset in data["assets"]} if data else {}
     selected = []
-    for clip in sorted(candidates, key=lambda item: -item["score"]):
-        if clip.get("format") != "short" or clip["score"] < 0.7:
-            continue
+    valid = []
+    for clip in candidates:
+        score, start, end = (clip.get(key) for key in ("score", "start", "end"))
+        if (clip.get("format") == "short" and all(type(value) in (int, float) and math.isfinite(value)
+                                                  for value in (score, start, end))
+                and score >= .7 and 0 <= start < end):
+            valid.append(clip)
+    for clip in sorted(valid, key=lambda item: -item["score"]):
         if any(core.overlapping_candidates(clip, old, assets) for old in selected):
             continue
         selected.append(clip)

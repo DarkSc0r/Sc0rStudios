@@ -47,6 +47,14 @@ class EvidenceTests(unittest.TestCase):
         data["assets"].append({**clean,"id":"ambiguous"})
         self.assertEqual(core.gameplay_for(data,prev,120),(prev,0))
 
+    def test_shorts_reject_each_invalid_candidate_before_sorting(self):
+        clip = dict(asset_id="a", start=0, end=12, score=1, format="short")
+        self.assertEqual(media.short_candidates([clip]),[clip])
+        for change in (dict(end=0),dict(start=20),dict(end=float("inf")),dict(start=float("nan")),
+                       dict(score=float("nan")),dict(score=float("inf")),dict(score=None)):
+            with self.subTest(change=change):
+                self.assertEqual(media.short_candidates([{**clip,**change}]),[])
+
     def test_away_window_uses_union_of_scene_ranges(self):
         self.assertTrue(visual.away_window(0,20,[(8,14),(1,6)]))
         self.assertFalse(visual.away_window(0,20,[(1,7),(2,8)]))

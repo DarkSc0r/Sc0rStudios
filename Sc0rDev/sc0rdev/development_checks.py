@@ -23,6 +23,9 @@ sample=dict(asset_id='clip',start=0,end=10,score=.8,format='short')
 invalid=[dict(sample,end=0),dict(sample,start=12),dict(sample,end=float('inf')),
          dict(sample,start=float('nan')),dict(sample,score=float('nan')),dict(sample,score=float('inf'))]
 good=[dict(sample,asset_id=str(i),score=.8+i*.01) for i in range(6)]
+for item in invalid:
+    assert short_candidates([item]) == [], item
+assert short_candidates([dict(sample,score=1)]) == [dict(sample,score=1)]
 assert short_candidates(invalid+good) == good[:0:-1]
 assert short_candidates([dict(sample,score=.65)]) == []
 assert short_candidates([sample,dict(sample,score=.9)]) == [dict(sample,score=.9)]
