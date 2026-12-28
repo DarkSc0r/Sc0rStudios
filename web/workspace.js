@@ -125,10 +125,12 @@ async function musicView(container){
       musicState.filter=$("track-filter").value;
       const query=musicState.query.trim().toLowerCase();
       const filter=musicState.filter;
-      $("track-list").innerHTML=tracks.filter(track=>{
+      const matching=tracks.filter(track=>{
         const match=[track.title,track.artist,track.mood,track.suggested_mood].join(" ").toLowerCase().includes(query);
         return match&&(filter==="all"||(filter==="unreviewed"?!track.approved:track[filter]));
-      }).map(track=>musicCard(track)).join("")||'<p>No matching tracks.</p>';
+      });
+      $("track-summary").textContent=matching.length+" of "+tracks.length+" tracks";
+      $("track-list").innerHTML=matching.map(track=>musicCard(track)).join("")||'<p>No matching tracks.</p>';
       $("track-list").querySelectorAll("form").forEach(form=>form.onsubmit=event=>{
         event.preventDefault();
         const values=new FormData(form);
