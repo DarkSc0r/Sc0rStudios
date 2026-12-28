@@ -196,8 +196,8 @@ function importView(c,p) {
     '<div class="field"><label for="new-title">Episode title</label><input id="new-title" value="New episode"></div>'+
     '<div class="form-actions"><label class="check-row"><input id="new-music" type="checkbox"> Use music from my approved library</label>'+
     '<button class="primary" onclick="newProject()">Create episode</button></div></div>'+
-    '<div class="panel"><h2>Import finished files</h2><p class="muted small">The file picker references originals. Drag-and-drop creates a working copy.</p>'+
-    '<div class="button-row"><button class="primary" '+(!p?"disabled":"")+' onclick="pickFiles()">Choose files</button>'+
+    '<div class="panel"><h2>Import finished files</h2><p id="import-reference-hint" class="muted small">Choose files to reference the originals. Studio imports them in the background. Drag-and-drop creates a working copy.</p>'+
+    '<div class="button-row"><button class="primary" '+(!p?"disabled":"")+' aria-describedby="import-reference-hint" onclick="pickFiles()">Choose files</button>'+
     '<button class="secondary" '+(!p?"disabled":"")+' onclick="importPaths()">Add paths below</button></div>'+
     '<div class="field"><label for="path-list">Or paste one absolute file path per line</label><textarea id="path-list" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="C:\\Recordings\\My stream.mkv"></textarea></div></div></div>';
   if(p) html+='<div id="dropzone" class="dropzone" style="margin-top:16px"><strong>Drop finished files here</strong><p class="muted small">Large recordings are copied into this project. Use Choose files to avoid the copy.</p></div>'+
@@ -363,14 +363,24 @@ function thumbnailView(c,p){
 }
 function shortsView(c,p){
   const shorts=p?.shorts||[];
+  const analysis=p?.analysis_summary;
+  const visualCounts=analysis?.visual_screen||{};
+  const summary=analysis?'<div class="panel"><h2>Candidate evidence</h2><p>'+
+    esc(analysis.shorts_candidates)+' Short candidates · '+esc(analysis.markers_matched)+' matched markers · '+
+    esc(analysis.markers_unmatched)+' unmatched markers</p><p class="muted small">'+
+    esc(analysis.audio_streams)+' audio streams · '+esc(analysis.microphone_sources)+' explicit microphone sources · '+
+    esc(analysis.transcribed_segments)+' transcript segments</p><p class="muted small">'+
+    esc(visualCounts["visual review candidates"]||0)+' visual review leads · '+
+    esc(visualCounts.static||0)+' static samples · '+esc(visualCounts["program away windows skipped"]||0)+' away windows skipped</p></div>':"";
   c.innerHTML='<div class="panel"><h2>Vertical exports</h2>'+
-    '<p class="muted small">Only high-priority Short markers are rendered. Source audio remains muted until you confirm rights. Watch each clip before publishing.</p></div>'+
+    '<p class="muted small">Candidates can come from markers, transcripts or visual transitions. Review visual leads before publishing. Source audio requires approval.</p></div>'+summary+
     (shorts.length?'<div class="grid" style="margin-top:16px">'+shorts.map((s,i)=>
       '<div class="panel"><h2>Short '+(i+1)+'</h2>'+previewVideo(s.captioned_video||s.video,s.captioned_video?"":s.caption_track)+
       (s.captioned_video?'<a class="ghost" href="'+mediaUrl(s.captioned_video)+'" download>Download captioned Short</a> <a class="ghost" href="'+mediaUrl(s.video)+'" download>Clean video</a> ':"")+
       (s.subtitle_file?'<a class="ghost" href="'+mediaUrl(s.subtitle_file)+'" download>Download captions</a>':"")+
       (s.cover?'<a class="ghost" href="'+mediaUrl(s.cover)+'" download>Download cover</a>':"")+
-      '<p class="muted small">'+esc(s.status==="needs_audio"?"Needs approved audio before publishing. ":"")+esc(s.audio_note)+'<br>'+esc(s.source)+' · '+sec(s.start)+'–'+sec(s.end)+'</p></div>').join("")+'</div>':
+      '<p class="muted small">'+(s.requires_visual_review?'Visual lead: verify the event before publishing. ':'')+
+      esc(s.status==="needs_audio"?"Needs approved audio before publishing. ":"")+esc(s.audio_note)+'<br>'+esc(s.source)+' · '+sec(s.start)+'–'+sec(s.end)+'</p></div>').join("")+'</div>':
       '<div class="panel" style="margin-top:16px"><p class="muted">No qualifying Short was found or final production has not run yet. The app does not fill slots with weak clips.</p></div>');
 }
 function copyField(value){navigator.clipboard.writeText(value).then(()=>notice("Copied")).catch(e=>notice(e.message,true))}
@@ -581,7 +591,7 @@ async function saveAllSettings(){
   });
 }
 async function diagnosticsView(c){
-  c.innerHTML='<div class="panel"><h2>Checking local tools...</h2></div>';
+  c.innerHTML='<div class="panel" role="status"><h2>Checking local tools...</h2></div>';
   try{
     const d=await api("/api/diagnostics");
     if(state.view!=="diagnostics")return;

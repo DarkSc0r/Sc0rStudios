@@ -57,7 +57,6 @@ def correlate(source: dict, target: dict, offset: float) -> dict | None:
 
 
 def build(data: dict, should_cancel) -> None:
-    from datetime import datetime
     from .media import Cancelled
 
     clean = [asset for asset in data["assets"] if asset.get("role") == "clean"]
@@ -67,17 +66,18 @@ def build(data: dict, should_cancel) -> None:
         stamp = asset.get("recording_start_local")
         if not stamp or asset.get("role") == "clean" or asset["kind"] not in {"video", "audio"}:
             continue
-        start = datetime.fromisoformat(stamp)
-        matches = [(target, (start - datetime.fromisoformat(target["recording_start_local"])).total_seconds())
-                   for target in clean if target.get("recording_start_local")]
-        matches = [(target, offset) for target, offset in matches if abs(offset) <= 12]
+        matches = [(target, offset) for target in clean
+                   if (offset := core.recording_offset(asset, target)) is not None]
         if len(matches) != 1:
             continue
         if should_cancel():
             raise Cancelled()
         target, offset = matches[0]
         key = asset["id"] + ":" + target["id"]
-        if key in previous and previous[key].get("timestamp_offset") == offset:
+        identity = [asset.get("file_stamp") or asset.get("fingerprint"),
+                    target.get("file_stamp") or target.get("fingerprint")]
+        if key in previous and previous[key].get("timestamp_offset") == offset and (
+                all(identity) and previous[key].get("sources") == identity):
             links[key] = previous[key]
             continue
         refined = None
@@ -87,6 +87,6 @@ def build(data: dict, should_cancel) -> None:
             except (OSError, subprocess.TimeoutExpired):
                 pass
         links[key] = {**(refined or {"offset": offset, "method": "recording timestamps"}),
-                      "timestamp_offset": offset}
+                      "timestamp_offset": offset, "sources": identity}
     data["audio_sync"] = links
     core.atomic_json(core.project_path(data["id"]) / "Analysis" / "sync.json", links)

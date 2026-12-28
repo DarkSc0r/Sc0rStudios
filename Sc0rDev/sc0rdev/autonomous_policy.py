@@ -1,7 +1,8 @@
 """Reviewed S01 refinements and fail-closed expansion eligibility."""
+from collections import Counter
 import json
 
-from . import expansion
+from . import discovery, expansion, rolling_policy as rolling
 from .roadmap import Queue, digest
 
 GATE = "GATE-0.2.1"
@@ -48,7 +49,13 @@ def approved(base, queue):
     return json.loads(path.read_text(encoding="utf8")).get("policy_sha256") == fingerprint(queue)
 
 
-def plan(base):
+def scope(key, folder=None):
+    if folder is not None and key.endswith("-derived"):
+        return discovery.stored_scope(folder,key)
+    return SCOPES[key] if key in SCOPES else rolling.scope(key)
+
+
+def plan(base, *, include_audit=False):
     queue, rows = catalog(base)
     folder = base/"autonomous"
     path = folder/"state.json"
@@ -90,4 +97,33 @@ def plan(base):
             priorities.append({"id":key,"version":version,"risk":risk,"blocked_by":blockers,
                                "status":"Dependencies pending" if blockers else
                                ("Policy binding required" if risk == "low" else "Independent review required")})
-    return {"authorized":authorized,"paused":queue.state["paused"],"items":result,"roadmap":priorities}
+    rolling_approved = rolling.approved(base,queue,rows,CHECKS)
+    verified_gate = queue.entries.get(GATE,{}).get("state") == "Verified"
+    scheduled = rolling.plan(items,rows,authorized=rolling_approved,
+                             local_window=local_window or verified_gate)
+    readiness = discovery.receipt(base,queue,rows,CHECKS)
+    derived = discovery.rows_for(items,rows,readiness)
+    all_items = result + scheduled + derived
+    roots = discovery.roots(queue,all_items,readiness)
+    edges = roots.pop("edges")
+    payload = {"authorized":authorized or rolling_approved or bool(readiness), "paused":queue.state["paused"],
+               "root_blockers":roots, "development_ready":bool(readiness),
+               "items":all_items, "roadmap":priorities,
+               "availability":dict(Counter(row["status"] for row in all_items)),
+               "proposals_reviewed":len(rows), "window":rolling.WINDOW}
+    if include_audit:
+        existing = {child:"Existing reviewed implementation" for child in reviewed
+                    if reviewed[child].get("status") == "Checkpointed"}
+        previous = base/"unattended-s01"/"state.json"
+        if previous.is_file():
+            old = json.loads(previous.read_text(encoding="utf8")).get("items",{})
+            for child, key in (("S01.01","current-page-r2"),("S01.02","import-picker-hint"),
+                               ("S01.03","import-layout")):
+                status = old.get(key,{}).get("status")
+                if status in {"Checkpointed","Set aside"}:
+                    existing[child] = "Existing reviewed implementation" if status == "Checkpointed" else "Parked; existing attempt record retained"
+        payload["audit"] = rolling.audit(queue,rows,scheduled+derived,existing)
+        payload["audit"]["development_graph"] = {**roots,"edges":edges,
+            "independent_slices":{key:{"interfaces":rule[3],"siblings":rule[4]}
+                                  for key,rule in discovery.CAPABILITIES.items()}}
+    return payload

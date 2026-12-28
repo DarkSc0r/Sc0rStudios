@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import math
 import os
-from datetime import datetime
 import re
 import subprocess
 import time
@@ -381,38 +380,37 @@ def make_thumbnails(data: dict, plan: dict) -> list[dict]:
     return results
 
 
-def short_candidates(candidates: list[dict]) -> list[dict]:
+def short_candidates(candidates: list[dict], data=None) -> list[dict]:
+    assets = {asset["id"]:asset for asset in data["assets"]} if data else {}
     selected = []
     for clip in sorted(candidates, key=lambda item: -item["score"]):
         if clip.get("format") != "short" or clip["score"] < 0.7:
             continue
-        if any(old["asset_id"] == clip["asset_id"] and old["start"] < clip["end"]
-               and clip["start"] < old["end"] for old in selected):
+        if any(core.overlapping_candidates(clip, old, assets) for old in selected):
             continue
         selected.append(clip)
     return selected[:5]
 
 
 def short_picture(data: dict, source: dict, start: float, duration: float) -> tuple[dict, float]:
-    source_clock = source.get("recording_start_local")
-    if not source_clock:
-        return source, start
-    start_time = datetime.fromisoformat(source_clock)
     matches = []
     for asset in data["assets"]:
-        clock = asset.get("recording_start_local")
-        if asset.get("role") != "vertical" or not clock:
+        if asset.get("role") != "vertical":
+            continue
+        offset = core.recording_offset(source, asset)
+        if offset is None:
             continue
         link = data.get("audio_sync", {}).get(asset["id"] + ":" + source["id"])
-        offset = -link["offset"] if link else (start_time - datetime.fromisoformat(clock)).total_seconds()
-        if abs(offset) <= 12 and 0 <= start + offset and start + offset + duration <= asset["media"]["duration"]:
+        if link and link.get("timestamp_offset", -offset) == -offset:
+            offset = -link["offset"]
+        if 0 <= start + offset and start + offset + duration <= asset["media"]["duration"]:
             matches.append((asset, start + offset))
     return matches[0] if len(matches) == 1 else (source, start)
 
 
 def short_covers(data: dict, candidates: list[dict], progress=lambda *_: None,
                  should_cancel=lambda: False) -> list[dict]:
-    selected = short_candidates(candidates)
+    selected = short_candidates(candidates, data)
     if not selected:
         return []
     root = core.project_path(data["id"]) / "Shorts"
@@ -497,6 +495,7 @@ def short_covers(data: dict, candidates: list[dict], progress=lambda *_: None,
                         "status": "review" if audio_allowed else "needs_audio",
                         "cover": str(cover),
                         "title": marker_title, "marker_label": c["label"],
+                        "requires_visual_review": bool(c.get("requires_visual_review")),
                         "picture_source": picture["path"],
                         "audio_note": "Source audio muted until rights are confirmed"
                         if not audio_allowed else ("Recorded narration included" if narration else "Source audio included")})

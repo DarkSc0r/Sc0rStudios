@@ -42,6 +42,8 @@ def save(payload):
         lines = payload.get("sections", [])
         if not isinstance(lines, list) or len(lines) > 40:
             raise ValueError("Use up to 40 script sections")
+        if any(not isinstance(item, dict) for item in lines):
+            raise ValueError("Each script section must contain a heading and text")
         title = str(payload.get("title", "")).strip()[:150]
         if not title:
             raise ValueError("Enter a script title")

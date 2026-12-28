@@ -56,3 +56,15 @@ Sc0rDev 0.1.0 is included as a separate Python toolkit. See Sc0rDev/DEVELOPMENT_
 
 - `.venv/Scripts/python.exe -m unittest discover -s tests -v`
 - `.venv/Scripts/python.exe -m tests.e2e_smoke --video ../../Episode_00/Selects/01_cold_open_hall.mkv --narration ../../Episode_00/Analysis/final_audio_00_15.mp3 --commentary ../../Episode_00/Analysis/final_audio_00_15.mp3 --marker tests/fixtures/episode00-review-markers.txt --recording-start "2026-01-01 12:00:00"`
+
+
+## 0.3.0 evidence development checkpoint
+
+Independent branch feature/studio-030-evidence keeps new recording analysis separate from the running autonomous branch and the stable release hold.
+
+- InfoWriter record and stream counters are parsed separately. Inactive timers stay unset, stop events close their clocks, and explicit timer values only refine corroborating source clocks.
+- Clean gameplay, commentary and vertical sources can overlap even when their starts are separated by more than 12 seconds. Ambiguous coverage remains unassigned. Audio correlation remains a refinement around the timestamp estimate. The cache now checks the identities of both source files.
+- Sparse video screening reads at most 48 small grayscale frames per analysis pass. It flags sustained visual changes for review, rejects static samples and repeated transitions, and uses explicit away scenes for clocked VODs. Episode and Shorts selection avoid duplicate overlapping coverage from aligned clean and VOD sources. Plans retain the applied creator preferences in a versioned snapshot.
+- Real validation used a clean 18,822-second recording and its stream log. All three hotkeys matched. The Potential Short landed at clean offset 12,149 seconds, 93 seconds after converting from the stream clock. The original unclocked 16-second edit was not treated as the source recording.
+- With audio excluded, the detector found one candidate in two known gameplay excerpts. It excluded one static window and found no visual-only candidate in a 12-window pass over the 18,822- and 35,590-second originals. A second pass reused all 12 cached windows. Sparse scoring cannot establish quest semantics or reliably discover brief events in long material. Add targeted event localization and verify synchronized camera/audio pairs before advancing the corresponding roadmap gates.
+- 31 Studio regression tests passed. The stable Pillow release hold remains active.

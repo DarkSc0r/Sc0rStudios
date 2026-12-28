@@ -149,14 +149,14 @@ async function musicView(container){
 function pickMusic(picker){act(async()=>queued(await post("/api/music/import",{picker})))}
 function musicCard(track){
   const options=["title","artist","mood","license","attribution"].map(key=>
-    '<label class="field">'+esc(key[0].toUpperCase()+key.slice(1))+
+    '<label class="field">'+esc(({license:"Track license",attribution:"Required attribution"})[key]||key[0].toUpperCase()+key.slice(1))+
     '<input name="'+key+'" value="'+esc(track[key]||"")+'"></label>').join("");
   const checks=["approved","favorite","excluded"].map(key=>'<label class="check-row"><input type="checkbox" name="'+key+
     '" '+(track[key]?"checked":"")+'>'+({approved:"Approve for automatic production",favorite:"Favorite",excluded:"Exclude from selection"})[key]+'</label>').join("");
   const platforms=["youtube","tiktok","twitch","instagram"].map(key=>'<label class="check-row"><input type="checkbox" name="platforms" value="'+key+'" '+
     (track.platforms?.includes(key)?"checked":"")+'>'+key+'</label>').join("");
   return '<details class="list-item"><summary>'+esc(track.title)+' · '+esc(track.artist||"Unknown artist")+
-    ' · '+sec(track.duration)+(track.approved?" · Approved":" · Needs review")+'</summary>'+
+    ' · '+sec(track.duration)+(track.excluded?" · Excluded":track.approved?" · Approved":" · Needs review")+'</summary>'+
     '<audio controls preload="none" aria-label="Preview '+esc(track.title)+'" src="/api/music/'+esc(track.id)+'/audio"></audio>'+
     '<p class="meta">'+esc(track.path)+'</p><p>Suggested mood: '+esc(track.suggested_mood||"Unavailable")+
     ' · Energy: '+esc(track.energy||"Unknown")+' · Tempo: '+esc(track.tempo_bpm?track.tempo_bpm+" BPM":"No reliable estimate")+
@@ -237,9 +237,9 @@ async function scriptView(container){
   }catch(error){notice(error.message,true)}
 }
 function scriptEditor(draft){
-  return '<section class="panel" id="script-editor"><h2>Script editor</h2><label class="field">Title<input id="script-title" value="'+esc(draft.title)+'"></label>'+
+  return '<section class="panel" id="script-editor"><h2>Script editor</h2><label class="field">Title<input id="script-title" maxlength="150" value="'+esc(draft.title)+'"></label>'+
     '<p id="script-count" class="muted"></p>'+
-    draft.sections.map((section,index)=>'<div class="stack list-item" data-script-section><label class="field">Section name<input value="'+
+    draft.sections.map((section,index)=>'<div class="stack list-item" data-script-section><label class="field">Section name<input maxlength="160" value="'+
       esc(section.heading)+'"></label><label class="field">Script<textarea>'+esc(section.text)+'</textarea></label>'+
       '<button class="secondary" data-regenerate="'+index+'" aria-label="Regenerate section '+(index+1)+'">Regenerate section</button></div>').join("")+
     (draft.hooks?.length?'<h3>Alternative hooks</h3><ol>'+draft.hooks.map(hook=>'<li>'+esc(hook)+'</li>').join("")+'</ol>':"")+

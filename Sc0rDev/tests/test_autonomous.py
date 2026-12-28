@@ -1,3 +1,5 @@
+from contextlib import redirect_stdout
+import io
 import json
 from pathlib import Path
 import tempfile
@@ -5,6 +7,7 @@ import unittest
 from unittest.mock import Mock,patch
 
 from sc0rdev import autonomous, autonomous_policy as policy
+from sc0rdev.resources import lock
 
 
 class AutonomousPreparationTests(unittest.TestCase):
@@ -45,3 +48,29 @@ class AutonomousPreparationTests(unittest.TestCase):
                 self.prepare(folder,{"edits":[{"path":"studio/core.py","before":"before","after":"after"}],
                                      "test_focus":"Observe keyboard focus."})
             self.assertFalse(list(folder.rglob("contract.json")))
+
+
+class AutonomousLaunchLockTests(unittest.TestCase):
+    def test_second_launch_reports_existing_worker_without_starting_docker(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            printed = io.StringIO()
+            with (lock(base/"autonomous-session.lock"),
+                  patch.object(autonomous,"engine_for") as engine,
+                  redirect_stdout(printed)):
+                result = autonomous.run_loop(Path("."),base,{})
+            self.assertEqual(result["status"],"Autonomous development is already running")
+            self.assertEqual(json.loads(printed.getvalue()),result)
+            engine.assert_not_called()
+            self.assertFalse((base/"monitor-autonomous.json").exists())
+
+    def test_real_permission_failure_is_not_reported_as_an_existing_worker(self):
+        with patch.object(Path,"open",side_effect=PermissionError(13,"Permission denied","session.lock")):
+            with self.assertRaises(PermissionError):
+                autonomous.run_loop(Path("."),Path("runs"),{})
+
+    def test_lock_does_not_relabel_a_permission_failure_from_protected_work(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(PermissionError):
+                with lock(Path(tmp)/"test.lock"):
+                    raise PermissionError(13,"Permission denied","private-file")

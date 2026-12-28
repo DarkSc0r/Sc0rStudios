@@ -24,9 +24,11 @@ def main():
     subs = parser.add_subparsers(dest="action",required=True)
     subs.add_parser("models")
     auto = subs.add_parser("autonomous")
-    auto.add_argument("operation",choices=("plan","authorize-policy","start"))
+    auto.add_argument("operation",choices=("plan","authorize-policy","authorize-standing","record-readiness","start"))
     auto.add_argument("--repo",type=Path)
     auto.add_argument("--watch",action="store_true")
+    auto.add_argument("--baseline")
+    auto.add_argument("--evidence",type=Path)
     review = subs.add_parser("review-batch")
     review.add_argument("operation",choices=("prepare","authorize","run"))
     review.add_argument("--repo",type=Path,required=True)
@@ -87,6 +89,15 @@ def main():
             elif args.operation == "authorize-policy":
                 with lock():
                     result = autonomous.authorize(base)
+            elif args.operation == "authorize-standing":
+                with lock():
+                    result = autonomous.authorize_standing(base)
+            elif args.operation == "record-readiness":
+                if not (args.repo and args.baseline and args.evidence):
+                    raise ValueError("Supply the repository, integrated baseline, and S01 validation evidence")
+                with lock():
+                    result = autonomous.record_readiness(args.repo.resolve(),base,args.baseline,
+                                                         json.loads(args.evidence.read_text(encoding="utf8")))
             else:
                 if args.repo is None:
                     raise ValueError("Select the Studio Git checkout with --repo")
@@ -212,6 +223,10 @@ def main():
         return 0 if result["state"] not in {"Failed","Blocked","Deferred"} else 1
     except KeyboardInterrupt:
         return 130
+    except PermissionError as exc:
+        location = f" at {exc.filename}" if exc.filename else ""
+        print(f"Sc0rDev: Filesystem access denied{location}. Check that the current user can access the configured path.",file=sys.stderr)
+        return 2
     except (ValueError,RuntimeError,OSError,KeyError,BadZipFile,subprocess.TimeoutExpired) as exc:
         print(f"Sc0rDev: {exc}",file=sys.stderr)
         return 2

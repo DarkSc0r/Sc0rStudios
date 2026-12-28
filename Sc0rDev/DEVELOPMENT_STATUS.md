@@ -34,3 +34,23 @@ See [bootstrap evidence and decisions](BOOTSTRAP_REVIEW.md). The S01 navigation 
 ## Pillow release hold and local development
 
 Studio's reviewed image paths do not load the affected ImageMath modules. Pillow 13.0.0 still ships them and the dependency audit still flags the package. See [reachability and mitigation](PILLOW_RELEASE_HOLD.md). The stable gate has an explicit hold and separately approved low-risk frontend work can produce isolated proposals only. Sc0rDev passed 14 tests including the hold and verification boundary.
+
+
+## Sustainable autonomous development
+
+The rolling policy is installed locally. Toolkit source is on feature/sc0rdev-rolling. Application checkpoints remain on sc0rdev/autonomous-review. Control-Sc0rDev.cmd autonomous starts the watcher and uses the existing stop-between-tasks and resume controls. Local monitoring uses 127.0.0.1:8766 and the existing tailnet-only proxy.
+
+The private audit accounted for 392 proposals. Of those, 29 have verified parents but received no separate child credit, five have prior implementation records, one retained its parked attempt record, six have newly bound independent slices, 138 await formal dependencies, and 213 require independent review. The 27 slices include work across import feedback, project controls, publication fields, Music Library and Script Studio. The local lane starts with 25 ready, one reserve, and one genuine prerequisite. It keeps the formal dependency graph and Pillow hold intact.
+
+33 Sc0rDev tests passed. All 27 reviewed anchors also applied sequentially to the current autonomous baseline without conflicts. The resulting JavaScript passed Node syntax checks. Live Qwen 3.5 produced and reviewed the upload progress fix (6a73d8d), actionable transfer error (5ec713d), and recording-start label (6b227e6). All three consecutive checkpoints passed Docker Studio units and Chromium, with automatic progression between them. Three early proposals were parked after Ollama changed quoted source text. The exact-output fix restricts subsequent model edits to the authorized replacement and leaves prior failures recorded.
+
+Current state, additional checkpoints and blockers are in the installed toolkit's runs/AUTONOMOUS_REVIEW.md. The proposal audit is runs/autonomous-roadmap-audit.json. The worker replenishes from reviewed ready bindings as slots open. Proposals beyond the existing bindings need scope review. Prioritize additional measurable import and project reliability improvements once the initial window drains. Recording synchronization and footage analysis remain separate work under their roadmap acceptance requirements.
+
+
+## Development readiness and roadmap preparation
+
+The formal release graph still governs verification and stable release. The worker evaluates independent implementation scopes against verified development bootstrap evidence, approved capabilities and tested source interfaces. S01 local readiness records browser interaction results and an import of a 50.7 GB recording. The background endpoint returned in 16 ms and paired job and bootstrap requests peaked at 31 ms across eight polls. Studio kept the original file reference. The parked picker task remains in history. The formal S01 and Pillow release records remain independent.
+
+On each advance, Sc0rDev re-evaluates the imported proposals. It can prepare an exact function replacement with Ollama for a proposal whose capability and technical prerequisites match. The capability policy limits the editable function, Python operations, edit size and Docker commands. A task-specific post-change invariant runs inside Docker alongside the standard regression suite. A successful proposal still needs preliminary local review before its isolated checkpoint. Completing a slice never verifies its parent. Proposals outside a reviewed capability remain blocked or require scope review.
+
+The initial capabilities cover away-window interval measurement, frame region boundaries, transcript cue order and Short time/score validation. These use existing capture and timeline interfaces. They can be developed independently from stable release sequencing and from unrelated roadmap siblings. The private roadmap audit records every formal edge, the independent local capabilities, and collapsed release and development blockers. The phone monitor displays formal verification separately from the active prepared batch.

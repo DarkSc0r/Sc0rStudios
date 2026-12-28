@@ -12,7 +12,7 @@ import time
 
 from . import autonomous_policy
 from .monitor_status import snapshot
-from .resources import lock
+from .resources import LockBusy, lock
 from .roadmap import Queue
 
 PAGE = """<!doctype html><html lang="en"><meta charset="utf-8">
@@ -23,7 +23,12 @@ h1{color:#ff9000;margin-bottom:.3rem}h2{font-size:1.05rem;color:#63d8eb;margin-t
 main{display:grid;gap:.75rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr));margin-top:1rem}
 section{background:#292c2d;border:1px solid #4a4d4d;border-radius:.4rem;padding:.75rem;min-width:0}
 pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;margin-bottom:.3rem}
-small{color:#c7c7bc}button,select{font:inherit;padding:.6rem;margin:.3rem;border-radius:.3rem}
+small{color:#c7c7bc}button,select{font:inherit;padding:.6rem;margin:.3rem;border-radius:.3rem;max-width:100%;min-height:44px}
+progress{display:block;width:100%;height:1rem;accent-color:#63d8eb;margin:.55rem 0}
+summary{cursor:pointer;padding:.4rem 0;color:#63d8eb}
+#task-history{margin:.4rem 0;padding-inline-start:1.25rem;overflow-wrap:anywhere}
+#task-history li{padding:.4rem 0;border-top:1px solid #4a4d4d}
+@media(max-width:500px){main{display:flex;flex-direction:column}section{padding:.65rem}pre{margin-top:.5rem}}
 :focus-visible{outline:2px solid #63d8eb}.error{color:#ffac98}
 </style><h1>Sc0rDev</h1><small id="stamp" role="status">Connecting to the monitor</small>
 <div id="autonomous-launch" hidden><button type="button" id="start-autonomous">Start Autonomous Development</button><span id="launch-result" role="status"></span></div>
@@ -31,14 +36,22 @@ small{color:#c7c7bc}button,select{font:inherit;padding:.6rem;margin:.3rem;border
 <button type="button" id="resume">Resume</button><span id="action" role="status"></span></div>
 <main>
 <section><h2>Development session</h2><pre id="session"></pre></section>
-<section><h2>Current task</h2><pre id="active"></pre></section>
-<section><h2>Autonomous roadmap</h2><pre id="upcoming"></pre><pre id="policy-blocks"></pre></section>
-<section><h2>Roadmap and queue</h2><pre id="availability"></pre>
-<label for="filter">Show status</label><select id="filter"><option>All</option></select><pre id="roadmap"></pre></section>
+<section><h2>Current task</h2><pre id="active"></pre>
+<label for="queue-progress">Prepared batch progress</label><progress id="queue-progress" max="1"></progress>
+<small id="queue-counts"></small></section>
+<section><h2>Autonomous roadmap</h2><pre id="upcoming"></pre>
+<details open><summary>Root blockers</summary><pre id="policy-blocks"></pre></details></section>
+<section><h2>Overall roadmap verification</h2><pre id="availability"></pre>
+<details><summary>Browse formal roadmap</summary>
+<label for="filter">Show status</label><select id="filter"><option>All</option></select><pre id="roadmap"></pre></details></section>
 <section><h2>Resources</h2><pre id="resources"></pre></section>
 <section><h2>Local Ollama</h2><pre id="ollama"></pre></section>
 <section><h2>Recent activity</h2><pre id="activity"></pre></section>
-<section><h2>Completed and blocked work</h2><pre id="checkpoints"></pre></section>
+<section><h2>Completed and parked work</h2>
+<label for="history-filter">Task history</label><select id="history-filter">
+<option value="all">All outcomes</option><option>Checkpointed</option><option>Set aside</option></select>
+<ol id="task-history"></ol><small id="history-empty"></small>
+<details><summary>Earlier checkpoints and job failures</summary><pre id="checkpoints"></pre></details></section>
 <section><h2>Codex escalation requests</h2><pre id="escalations"></pre></section>
 </main><script src="/status.js" defer></script></html>"""
 SCRIPT = r"""
@@ -58,7 +71,23 @@ function roadmap(){
   put('roadmap',lines(latest.roadmap.filter(t=>status==='All'||t.status===status),
     t=>t.id+' · '+t.status+(t.blocked_by.length?' ← '+t.blocked_by.join(', '):''),'No items'));
 }
+function taskHistory(){
+  if(!latest)return;
+  const filter=by('history-filter').value;
+  const entries=latest.history.filter(t=>filter==='all'||t.status===filter);
+  const nodes=entries.map(t=>{
+    const item=document.createElement('li');
+    const body=document.createElement('small');
+    item.textContent=t.id+' · '+t.status;
+    body.textContent=[t.at?when(t.at):'',t.commit||''].filter(Boolean).join(' · ');
+    if(body.textContent)item.append(document.createElement('br'),body);
+    return item;
+  });
+  by('task-history').replaceChildren(...nodes);
+  put('history-empty',entries.length?'':'No matching task outcomes');
+}
 by('filter').onchange=roadmap;
+by('history-filter').onchange=taskHistory;
 async function refresh(){
   try{
     const response=await fetch('/api/status',{cache:'no-store',signal:AbortSignal.timeout(15000)});
@@ -66,7 +95,15 @@ async function refresh(){
     const s=await response.json();latest=s;last=Date.now()/1000;
     linkState('Connected · updated '+when(s.updated));
     put('session',joined([s.session.status,s.session.watcher_online?'Watcher online':'Watcher offline','Runtime '+runtime(s.session.runtime_seconds),'Last activity '+when(s.session.last_activity)]));
-    put('active',lines(s.active,t=>t.id+' · '+t.stage+' · '+t.attempts+' attempts','No active task'));
+    put('active',lines(s.active,t=>t.id+' · '+t.stage+' · '+t.attempts+' attempts',s.worker_detail||'No active task'));
+    const progress=s.queue_progress;
+    by('queue-progress').max=Math.max(progress.scoped,1);
+    by('queue-progress').value=progress.finished;
+    by('queue-progress').hidden=!progress.scoped;
+    by('queue-progress').previousElementSibling.hidden=!progress.scoped;
+    put('queue-counts',progress.scoped?progress.completed+' checkpointed · '+progress.parked+
+        ' parked · '+progress.scoped+' in this batch · '+progress.eligible+' eligible to prepare':'No bound tasks');
+    taskHistory();
     put('availability',joined([(s.counts.Verified||0)+' / '+s.roadmap.length+' roadmap entries verified',
       Object.entries(s.counts).map(([k,v])=>k+' '+v).join(' · '),
       s.ready.length+' dispatch-ready · '+s.review_remaining+' approved drafts remaining',
@@ -84,9 +121,18 @@ async function refresh(){
     const auto=s.autonomous;
     by('autonomous-launch').hidden=!s.autonomous_local;
     by('start-autonomous').disabled=pending||s.paused||auto.running||!auto.authorized;
-    put('upcoming',lines(auto.items,t=>t.id+' · '+t.title+' · '+t.status,'No approved autonomous policy'));
-    put('policy-blocks',lines(auto.roadmap.slice(0,15),t=>t.id+' · '+t.status+
-        (t.blocked_by.length?' ← '+t.blocked_by.join(', '):''),'No additional 0.2.2 or 0.3.0 blockers'));
+    const ready=auto.availability||{};
+    put('upcoming',joined([Object.entries(ready).map(([status,count])=>status+' '+count).join(' · '),
+      lines(auto.items.filter(t=>!['Checkpointed','Set aside'].includes(t.status)).slice(0,8),t=>t.id+' · '+t.title+' · '+t.status+
+        ((t.blocked_by||[]).length?' ← '+t.blocked_by.join(', '):''),'No outstanding autonomous work')]));
+    const roots=auto.root_blockers||{};
+    const release=roots.approvals?.release_hold||[];
+    put('policy-blocks',joined([
+      roots.approvals?.s01_development?'S01 development evidence accepted':'S01 development evidence pending',
+      ...release.map(id=>id+' · stable release hold'),
+      ...Object.entries(roots.development_roots||{}).map(([id,count])=>id+' · '+count+' prepared tasks waiting'),
+      ...Object.entries(roots.verification_roots||{}).filter(([id])=>!release.includes(id)).map(([id,count])=>id+' · '+count+' formal entries')
+    ]));
     by('controls').hidden=!s.controls;
     by('pause').disabled=pending||s.paused;
     by('resume').disabled=pending||!s.paused;
@@ -176,7 +222,7 @@ def serve(base, port, config, *, controls=False, config_path=None):
             try:
                 with lock(base/"autonomous-session.lock"):
                     pass
-            except OSError:
+            except LockBusy:
                 return False
             root = Path(Queue(base).state["repository"]).resolve()
             if not (root/".git").exists() or base.is_relative_to(root):
@@ -271,9 +317,9 @@ def serve(base, port, config, *, controls=False, config_path=None):
                 with cache_guard:
                     cached = None
                 self.send(json.dumps({"paused":paused}),"application/json")
-            except OSError:
+            except LockBusy:
                 self.send_error(409,"Wait for the current task boundary")
-            except (ValueError,KeyError):
+            except (OSError,ValueError,KeyError):
                 self.send_error(503,"Queue control temporarily unavailable")
 
         def log_message(self,*_):

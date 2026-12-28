@@ -107,6 +107,9 @@ with sync_playwright() as pw:
 
     if explicit_picker:
         picker = page.locator('button[onclick="pickFiles()"]')
+        if 'aria-describedby="import-reference-hint"' in script:
+            expect(picker).to_have_accessible_description(
+                "Choose files to reference the originals. Studio imports them in the background. Drag-and-drop creates a working copy.")
         with page.expect_request("**/api/projects/fixture/pick"):
             picker.click()
         expect(picker).to_have_attribute("aria-busy","true")
@@ -121,6 +124,24 @@ with sync_playwright() as pw:
             print("Picker open and restored labels passed.")
         assert picker.get_attribute("aria-busy") is None
         print("Picker pending and cancellation checks passed with the mocked native chooser.")
+
+    bootstrap["jobs"] = [{"id":"import-fixture","kind":"import","state":"waiting_for_resources",
+                          "message":"Waiting for storage","stage":"Waiting","progress":0.4}]
+    page.evaluate("refresh()")
+    nav.get_by_role("button",name="Production Queue").click()
+    expect(page.get_by_text("Waiting for storage")).to_be_visible()
+    if 'role="progressbar"' in script:
+        progress = page.get_by_role("progressbar",name="import progress")
+        expect(progress).to_have_attribute("aria-valuenow","40")
+        expect(progress).to_have_attribute("aria-valuemax","100")
+        print("Import progress bar exposes its name and numeric value.")
+    if 'esc(j.state.replaceAll' in script:
+        expect(page.get_by_text("waiting for resources",exact=True)).to_be_visible()
+        print("Multiword job status is displayed as readable text.")
+    if 'aria-label="Pause ' in script:
+        expect(page.get_by_role("button",name="Pause import job")).to_be_visible()
+        expect(page.get_by_role("button",name="Cancel import job")).to_be_visible()
+        print("Import queue actions identify the job in their accessible names.")
 
     if "Studio settings were saved, but creator preferences were not" in script:
         nav.get_by_role("button",name="Settings").click()
