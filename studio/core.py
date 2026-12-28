@@ -358,7 +358,16 @@ def add_paths(project_id: str, paths: list[str], recording_starts: dict[str, str
         existing = existing_paths.get(os.path.normcase(str(path)))
         stat = path.stat()
         stamp = [stat.st_size, stat.st_mtime_ns]
+        explicit_start = starts.get(str(path)) or starts.get(raw)
+        if explicit_start:
+            try:
+                explicit_start = datetime.strptime(explicit_start, "%Y-%m-%d %H:%M:%S").isoformat(sep=" ")
+            except ValueError as exc:
+                raise ValueError("Use YYYY-MM-DD HH:MM:SS for the recording start") from exc
         if existing and existing.get("file_stamp") == stamp:
+            if explicit_start and existing.get("recording_start_local") != explicit_start:
+                existing["recording_start_local"] = explicit_start
+                updated = True
             continue
         tag = file_metadata(path, "fingerprint", fingerprint)
         if tag in seen:
@@ -366,6 +375,8 @@ def add_paths(project_id: str, paths: list[str], recording_starts: dict[str, str
             if existing and existing["fingerprint"] == tag:
                 if not existing.get("file_stamp"):
                     existing["file_stamp"] = stamp
+                    if explicit_start:
+                        existing["recording_start_local"] = explicit_start
                     updated = True
                     continue
                 # An in-place rewrite with the same sampled bytes still needs a fresh probe.
@@ -377,7 +388,7 @@ def add_paths(project_id: str, paths: list[str], recording_starts: dict[str, str
         item = {"id": existing["id"] if existing else uuid.uuid4().hex[:12], "path": str(path), "name": path.name,
                 "file_stamp": stamp,
                 "kind": kind, "fingerprint": tag,
-                "recording_start_local": starts.get(str(path)) or inferred_start(path),
+                "recording_start_local": explicit_start or inferred_start(path),
                 "imported_at": now()}
         if kind in {"video", "audio"}:
             item["media"] = file_metadata(path, "probe", probe)
@@ -402,7 +413,8 @@ def add_paths(project_id: str, paths: list[str], recording_starts: dict[str, str
                         else "audio")
         if existing:
             item["role"] = existing.get("role", item.get("role"))
-            item["recording_start_local"] = starts.get(str(path)) or existing.get("recording_start_local")
+            item["recording_start_local"] = (explicit_start or existing.get("recording_start_local")
+                                             or item["recording_start_local"])
             data["assets"][data["assets"].index(existing)] = item
         else:
             data["assets"].append(item)
@@ -476,6 +488,7 @@ def match_markers(data: dict) -> list[dict]:
                 continue
             when = datetime.fromisoformat(event["at_local"])
             matches = []
+            usable_starts = 0
             for video in videos:
                 start_text = video.get("recording_start_local")
                 if not start_text:
@@ -484,6 +497,9 @@ def match_markers(data: dict) -> list[dict]:
                     start = datetime.fromisoformat(start_text)
                 except ValueError:
                     continue
+                if start.tzinfo is not None:
+                    continue  # InfoWriter uses local, timezone-naive clocks.
+                usable_starts += 1
                 seconds = (when - start).total_seconds()
                 recorded = event.get("recording_start_local")
                 explicit = event.get("record_seconds")
@@ -491,7 +507,7 @@ def match_markers(data: dict) -> list[dict]:
                     if abs(explicit - seconds) <= 3:
                         seconds = float(explicit)
                 duration = video["media"]["duration"]
-                if -5 <= seconds <= duration + 5:
+                if 0 <= seconds < duration:
                     matches.append((video, seconds))
             clean = [match for match in matches if match[0].get("role") == "clean"]
             if len(clean) == 1:
@@ -502,8 +518,14 @@ def match_markers(data: dict) -> list[dict]:
                                 "confidence": 0.95,
                                 "reason": "Absolute InfoWriter time matched recording start"})
             else:
+                if matches:
+                    reason = "Multiple recordings cover this marker; verify recording starts and roles"
+                elif not usable_starts:
+                    reason = "No valid recording start; set the OBS recording start in Import Stream"
+                else:
+                    reason = "Marker outside recorded ranges; verify recording start rather than stream start"
                 results.append({**event, "asset_id": None, "offset": None, "confidence": 0.0,
-                                "reason": "No unique recording time match; set recording start in Import Stream"})
+                                "reason": reason})
     return results
 
 
