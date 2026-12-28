@@ -123,7 +123,7 @@ async function musicView(container){
       if(dirty)return;
       musicState.query=$("track-search").value;
       musicState.filter=$("track-filter").value;
-      const query=musicState.query.toLowerCase();
+      const query=musicState.query.trim().toLowerCase();
       const filter=musicState.filter;
       $("track-list").innerHTML=tracks.filter(track=>{
         const match=[track.title,track.artist,track.mood,track.suggested_mood].join(" ").toLowerCase().includes(query);
