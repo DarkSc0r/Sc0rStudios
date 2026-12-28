@@ -96,7 +96,10 @@ def function_source(body, function):
 
 def validate_edit(child, before, after):
     _,function,_,_,_=CAPABILITIES[child]
-    old_tree, new_tree = ast.parse(before), ast.parse(after)
+    try:
+        old_tree, new_tree = ast.parse(before), ast.parse(after)
+    except SyntaxError as exc:
+        raise ValueError("Replacement function is not valid Python") from exc
     if len(old_tree.body)!=1 or len(new_tree.body)!=1 or not isinstance(new_tree.body[0],ast.FunctionDef):
         raise ValueError("Expected exactly one function")
     old, new = old_tree.body[0], new_tree.body[0]
