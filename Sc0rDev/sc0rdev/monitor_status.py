@@ -1,0 +1,150 @@
+"""Redacted projections of Sc0rDev state for local and private-network clients."""
+from collections import Counter
+from datetime import datetime
+import http.client
+import json
+from pathlib import Path
+import re
+import shutil
+import time
+
+from . import expansion
+from .provider import Ollama
+from .resources import windows_metrics
+from .review_batch import SCOPES
+from .roadmap import Queue
+
+STAGES = {"Pending","Planning","Implementing","Repairing","Testing","Reviewing","Deferred",
+          "Awaiting approval","Awaiting review","Completed","Checkpointed","Failed","Blocked",
+          "Set aside","Authorized","Running","Escalated","Verified","Drafting"}
+EVENTS = {"verified":"Roadmap item verified","release_hold":"Release hold recorded",
+          "local_scope_authorized":"Local scope authorized","scope_authorized":"Scope authorized",
+          "local_revision_authorized":"Local revision authorized","dispatch":"Task dispatched",
+          "proposal_ready":"Proposal ready","escalated":"Codex review requested",
+          "pause":"Development paused","resume":"Development resumed",
+          "resource_deferred":"Waiting for resources","imported":"Roadmap imported"}
+IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9.-]{0,69}")
+INFERENCE = {"Planning","Implementing","Repairing","Reviewing"}
+
+
+def identifier(value):
+    return value if isinstance(value,str) and IDENTIFIER.fullmatch(value) else None
+
+
+def read(path, base):
+    try:
+        if path.is_symlink() or not path.resolve().is_relative_to(base) or path.stat().st_size > 4_000_000:
+            return {}
+        data = json.loads(path.read_text(encoding="utf8"))
+        return data if isinstance(data,dict) else {}
+    except (FileNotFoundError,ValueError):
+        return {}
+
+
+def timestamp(value):
+    try:
+        return int(datetime.fromisoformat(value).timestamp())
+    except (ValueError,TypeError,OverflowError):
+        return 0
+
+
+def ollama_status(endpoint):
+    provider = Ollama(endpoint,5,2048)
+    connection = http.client.HTTPConnection(provider.host,provider.port,timeout=.8)
+    try:
+        connection.request("GET","/api/ps")
+        response = connection.getresponse()
+        if response.status != 200:
+            return {"state":"Unavailable","models":[]}
+        data = json.loads(response.read(65_536))
+        names = [item.get("name","") for item in data.get("models",[]) if isinstance(item,dict)]
+        return {"state":"Online","models":[name for name in names if isinstance(name,str)
+                and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,79}",name)][:8]}
+    except (OSError,ValueError,AttributeError,http.client.HTTPException):
+        return {"state":"Offline","models":[]}
+    finally:
+        connection.close()
+
+
+def snapshot(base, endpoint="http://127.0.0.1:11434"):
+    base = base.resolve()
+    queue = Queue(base)
+    now = int(time.time())
+    standing = read(base/"unattended-s01"/"state.json",base).get("items",{})
+    review = read(base/"review-v020"/"state.json",base)
+    checkpoints = []
+    for key,item in {**standing,**review.get("items",{})}.items():
+        status = item.get("status")
+        commit = item.get("commit","")
+        if identifier(key) and status in STAGES:
+            checkpoints.append({"id":key,"status":status,
+                                "commit":commit[:8] if re.fullmatch(r"[a-f0-9]{40,64}",commit) else ""})
+    sessions = [read(base/("monitor-"+mode+".json"),base) for mode in ("watcher","review")]
+    live = [s for s in sessions if s and s.get("status") != "Stopped"
+            and 0 <= now-int(s.get("heartbeat",0)) <= 25]
+    last_session = max(live or sessions,key=lambda s:s.get("heartbeat",0),default={})
+    tasks = []
+    escalations = []
+    for folder in (base,base/"unattended-s01",base/"review-v020"):
+        if not folder.is_dir():
+            continue
+        for path in folder.glob("*/state.json"):
+            state = read(path,base)
+            ident = identifier(state.get("id"))
+            if not ident:
+                continue
+            at = int(path.stat().st_mtime)
+            stage = state.get("state","")
+            if stage not in STAGES:
+                continue
+            tasks.append({"id":ident,"stage":stage,"attempts":len(state.get("attempts",[])),"updated":at})
+            if stage in {"Failed","Blocked","Escalated"}:
+                escalations.append({"id":ident,"stage":stage})
+    tasks.sort(key=lambda item:item["updated"],reverse=True)
+    active = [task for task in tasks if any(task["updated"] >= s.get("started",now) for s in live)
+              and task["stage"] in {"Planning","Implementing","Repairing","Testing","Reviewing","Deferred"}]
+    roadmap = []
+    ready = []
+    for key,node in queue.nodes.items():
+        entry = queue.entries.get(key,{})
+        blockers = queue.blockers(key)
+        state = entry.get("state")
+        if state in {"Authorized","Running"} and not queue.dispatch_blockers(key,entry):
+            ready.append(key)
+        if state == "Escalated":
+            escalations.append({"id":key,"stage":"Escalated"})
+        if key in queue.state.get("release_holds",{}):
+            status = "Release hold"
+        elif state in STAGES:
+            status = state
+        elif blockers:
+            status = "Blocked"
+        else:
+            status = "Unverified"
+        roadmap.append({"id":key,"kind":node["kind"],"status":status,"blocked_by":blockers})
+    events = [{"id":identifier(row.get("id")),"activity":EVENTS[row["event"]],"at":timestamp(row.get("at"))}
+              for row in queue.state["events"][-30:] if row.get("event") in EVENTS]
+    events.extend({"id":item["id"],"activity":item["stage"],"at":item["updated"]}
+                  for item in tasks[:12])
+    events.sort(key=lambda row:row["at"],reverse=True)
+    groups = {}
+    if (base/expansion.CATALOG).is_file():
+        plan = expansion.preview(base)
+        groups = plan["other_children"]
+    metrics = {"disk_free_gb":round(shutil.disk_usage(base).free/1e9,2),**windows_metrics(gpu_engines=True)}
+    llm = ollama_status(endpoint)
+    llm["inference"] = "Local generation or review stage" if any(t["stage"] in INFERENCE for t in active) else "No Sc0rDev inference stage"
+    last_activity = max([int(last_session.get("last_activity",0)),*[t["updated"] for t in tasks],
+                         *[row["at"] for row in events]])
+    return {"updated":now,"paused":queue.state["paused"],"session":{
+             "status":"Paused" if queue.state["paused"] and not any(s.get("mode")=="review" for s in live)
+             else "Active" if active or any(s.get("status")=="Running" for s in live)
+             else "Idle" if live else "Watcher offline",
+             "runtime_seconds":max(0,(now if live else int(last_session.get("heartbeat",now)))
+                                   -int(last_session.get("started",now))) if last_session else None,
+             "last_activity":last_activity or None,"watcher_online":any(s.get("mode")=="watcher" for s in live)},
+            "ready":ready,"review_remaining":len(set(SCOPES)-set(review.get("items",{}))) if review else 0,
+            "roadmap":roadmap,"counts":dict(Counter(item["status"] for item in roadmap)),
+            "expansion":groups,"resources":metrics,"ollama":llm,"active":active[:8],
+            "events":events[:12],"tasks":tasks[:30],"checkpoints":checkpoints,
+            "escalations":list({item["id"]:item for item in escalations}.values())[:15]}

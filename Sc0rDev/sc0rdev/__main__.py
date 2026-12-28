@@ -7,7 +7,7 @@ import subprocess
 import sys
 import time
 
-from . import __version__, batch, dashboard, expansion, review_batch
+from . import __version__, batch, dashboard, expansion, notifications, review_batch, telemetry
 from .provider import Ollama
 from .roadmap import Queue, load_catalog
 from .sandbox import Docker, engine_for
@@ -28,6 +28,9 @@ def main():
     review.add_argument("--repo",type=Path,required=True)
     monitor = subs.add_parser("dashboard")
     monitor.add_argument("--port",type=int,default=8766)
+    monitor.add_argument("--remote-controls",action="store_true",help="Opt in to authenticated pause and resume")
+    discord = subs.add_parser("discord-notify")
+    discord.add_argument("--watch",action="store_true")
     work = subs.add_parser("run")
     work.add_argument("--repo",required=True,type=Path)
     work.add_argument("--task",required=True,type=Path)
@@ -80,10 +83,19 @@ def main():
                 action = {"prepare":lambda:review_batch.prepare(root,base),
                           "authorize":lambda:review_batch.authorize(root,base),
                           "run":lambda:review_batch.execute(root,base,cfg)}[args.operation]
-                print(json.dumps(action(),indent=2,ensure_ascii=True))
+                if args.operation == "run":
+                    with telemetry.session(base,"review") as update:
+                        update("Running")
+                        result = action()
+                else:
+                    result = action()
+                print(json.dumps(result,indent=2,ensure_ascii=True))
+            return 0
+        if args.action == "discord-notify":
+            notifications.run_notifications(base,args.watch)
             return 0
         if args.action == "dashboard":
-            dashboard.serve(base,args.port)
+            dashboard.serve(base,args.port,cfg,controls=args.remote_controls)
             return 0
         if args.action == "browser-check":
             base.mkdir(parents=True,exist_ok=True)
@@ -98,17 +110,19 @@ def main():
             if not 5 <= args.interval <= 300:
                 raise ValueError("Queue poll interval must be 5â€“300 seconds")
             previous = None
-            while True:
-                with lock():
-                    result = (batch.advance(args.repo,base,cfg) if args.standing
-                              else Queue(base).advance(args.repo,cfg,args.limit))
-                if result != previous:
-                    print(json.dumps(result,indent=2,ensure_ascii=True),flush=True)
-                    previous = result
-                if not args.watch or result["stop"] in {"Escalated","Complete"}:
-                    return int(result["stop"] == "Escalated")
-                if result["stop"] not in {"Checkpointed","Task set aside"}:
-                    time.sleep(args.interval)
+            with telemetry.session(base,"watcher") as update:
+                while True:
+                    with lock():
+                        result = (batch.advance(args.repo,base,cfg) if args.standing
+                                  else Queue(base).advance(args.repo,cfg,args.limit))
+                    update(result["stop"])
+                    if result != previous:
+                        print(json.dumps(result,indent=2,ensure_ascii=True),flush=True)
+                        previous = result
+                    if not args.watch or result["stop"] in {"Escalated","Complete"}:
+                        return int(result["stop"] == "Escalated")
+                    if result["stop"] not in {"Checkpointed","Task set aside"}:
+                        time.sleep(args.interval)
         if args.action == "queue" and args.queue_action == "plan":
             print(json.dumps(expansion.preview(base),indent=2,ensure_ascii=True))
             return 0

@@ -1,126 +1,213 @@
-"""Read-only local Sc0rDev status. Future remote transport can reuse snapshot()."""
+"""Loopback monitoring with optional authenticated Tailscale Serve access."""
+import hmac
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
-import shutil
+import re
+from threading import Lock
 import time
-from pathlib import Path
 
-from . import expansion
+from .monitor_status import snapshot
+from .resources import lock
 from .roadmap import Queue
-from .resources import windows_metrics
-from .review_batch import SCOPES
 
 PAGE = """<!doctype html><html lang="en"><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sc0rDev dashboard</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>Sc0rDev monitoring</title>
 <style>
-body{font:16px system-ui;background:#202222;color:#fff4dc;margin:auto;max-width:68rem;padding:2rem}
-h1{color:#ff9000}h2{font-size:1.05rem;color:#63d8eb}
-section{background:#292c2d;border:1px solid #4a4d4d;border-radius:.4rem;margin:1rem 0;padding:.5rem 1rem}
-pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;color:inherit}small{color:#c7c7bc}
-</style><h1>Sc0rDev dashboard</h1><small id="stamp" role="status">Loading local status</small>
-<section><h2>Queue availability</h2><pre id="availability"></pre></section>
-<section><h2>Active and recent work</h2><pre id="work"></pre></section>
+:root{color-scheme:dark}body{font:16px system-ui;background:#202222;color:#fff4dc;margin:auto;max-width:70rem;padding:clamp(.8rem,4vw,2rem)}
+h1{color:#ff9000;margin-bottom:.3rem}h2{font-size:1.05rem;color:#63d8eb;margin-top:.25rem}
+main{display:grid;gap:.75rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr));margin-top:1rem}
+section{background:#292c2d;border:1px solid #4a4d4d;border-radius:.4rem;padding:.75rem;min-width:0}
+pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;margin-bottom:.3rem}
+small{color:#c7c7bc}button,select{font:inherit;padding:.6rem;margin:.3rem;border-radius:.3rem}
+:focus-visible{outline:2px solid #63d8eb}.error{color:#ffac98}
+</style><h1>Sc0rDev</h1><small id="stamp" role="status">Connecting to the monitor</small>
+<div id="controls" hidden><button type="button" id="pause">Pause</button>
+<button type="button" id="resume">Resume</button><span id="action" role="status"></span></div>
+<main>
+<section><h2>Development session</h2><pre id="session"></pre></section>
+<section><h2>Current task</h2><pre id="active"></pre></section>
+<section><h2>Roadmap and queue</h2><pre id="availability"></pre>
+<label for="filter">Show status</label><select id="filter"><option>All</option></select><pre id="roadmap"></pre></section>
 <section><h2>Resources</h2><pre id="resources"></pre></section>
-<section><h2>Checkpoints and blockers</h2><pre id="checkpoints"></pre></section>
-<script src="/status.js" defer></script></html>"""
+<section><h2>Local Ollama</h2><pre id="ollama"></pre></section>
+<section><h2>Recent activity</h2><pre id="activity"></pre></section>
+<section><h2>Completed and blocked work</h2><pre id="checkpoints"></pre></section>
+<section><h2>Codex escalation requests</h2><pre id="escalations"></pre></section>
+</main><script src="/status.js" defer></script></html>"""
 SCRIPT = r"""
-const put=(id,text)=>document.getElementById(id).textContent=text;
-const lines=(items,format,empty)=>items.length?items.map(format).join('\n'):empty;
+const by=id=>document.getElementById(id);
+const put=(id,text)=>by(id).textContent=text;
+const joined=items=>items.join(String.fromCharCode(10));
+const lines=(items,format,empty)=>items.length?joined(items.map(format)):empty;
+const when=t=>t?new Date(t*1000).toLocaleString():'Unavailable';
+const runtime=t=>t===null?'Unavailable':Math.floor(t/3600)+'h '+Math.floor(t/60)%60+'m '+t%60+'s';
+let latest, last=null, pending=false;
+function linkState(text,error=false){
+  put('stamp',text);by('stamp').classList.toggle('error',error);
+}
+function roadmap(){
+  if(!latest)return;
+  const status=by('filter').value;
+  put('roadmap',lines(latest.roadmap.filter(t=>status==='All'||t.status===status),
+    t=>t.id+' · '+t.status+(t.blocked_by.length?' ← '+t.blocked_by.join(', '):''),'No items'));
+}
+by('filter').onchange=roadmap;
 async function refresh(){
   try{
-    const response=await fetch('/api/status',{cache:'no-store'});
-    if(!response.ok)throw Error('Status unavailable');
-    const s=await response.json();
-    put('stamp','Updated '+new Date(s.updated*1000).toLocaleTimeString());
-    put('availability',[s.paused?'Original watcher paused':'Original watcher enabled',s.availability,
-      ...s.holds.map(h=>h.id+': '+h.reason)].join('\n'));
-    put('work',lines(s.tasks,t=>t.id+' · '+t.stage+' · '+t.attempts+' attempts','No task records'));
-    put('resources',Object.entries(s.resources).map(([k,v])=>k.replaceAll('_',' ')+': '+v).join('\n'));
-    put('checkpoints',lines(s.checkpoints,t=>t.id+' · '+t.status+(t.commit?' · '+t.commit:'')+(t.reason?' · '+t.reason:''),'No checkpoints'));
-  }catch(error){put('stamp',error.message);}
+    const response=await fetch('/api/status',{cache:'no-store',signal:AbortSignal.timeout(15000)});
+    if(!response.ok)throw Error('Monitor unavailable');
+    const s=await response.json();latest=s;last=Date.now()/1000;
+    linkState('Connected · updated '+when(s.updated));
+    put('session',joined([s.session.status,s.session.watcher_online?'Watcher online':'Watcher offline','Runtime '+runtime(s.session.runtime_seconds),'Last activity '+when(s.session.last_activity)]));
+    put('active',lines(s.active,t=>t.id+' · '+t.stage+' · '+t.attempts+' attempts','No active task'));
+    put('availability',joined([(s.counts.Verified||0)+' / '+s.roadmap.length+' roadmap entries verified',
+      Object.entries(s.counts).map(([k,v])=>k+' '+v).join(' · '),
+      s.ready.length+' dispatch-ready · '+s.review_remaining+' approved drafts remaining',
+      ...s.roadmap.filter(t=>t.status==='Release hold').map(t=>t.id+' release hold active')]));
+    const selected=by('filter').value;
+    by('filter').replaceChildren(...['All',...Object.keys(s.counts)].map(k=>new Option(k,k)));
+    by('filter').value=[...by('filter').options].some(o=>o.value===selected)?selected:'All';
+    roadmap();
+    put('resources',joined(Object.entries(s.resources).map(([k,v])=>k.replaceAll('_',' ')+': '+v))||'Telemetry unavailable');
+    put('ollama',joined([s.ollama.state,s.ollama.inference,...s.ollama.models]));
+    put('activity',lines(s.events,e=>when(e.at)+' · '+e.activity+(e.id?' · '+e.id:''),'No recent activity'));
+    put('checkpoints',lines([...s.checkpoints,...s.tasks.filter(t=>['Failed','Blocked','Escalated'].includes(t.stage))],
+       t=>t.id+' · '+(t.status||t.stage)+(t.commit?' · '+t.commit:''),'No recent outcomes'));
+    put('escalations',lines(s.escalations,t=>t.id+' · '+t.stage+' · Review in Sc0rDev','No requests'));
+    by('controls').hidden=!s.controls;
+    by('pause').disabled=pending||s.paused;
+    by('resume').disabled=pending||!s.paused;
+  } catch(_){
+    linkState((navigator.onLine?'Connection lost':'Phone offline')+(last?' · last update '+when(last):''),true);
+    by('pause').disabled=true;by('resume').disabled=true;
+  }
   setTimeout(refresh,5000);
 }
+for(const verb of ['pause','resume'])by(verb).onclick=async()=>{
+  if(pending)return;
+  pending=true;by('pause').disabled=true;by('resume').disabled=true;
+  try{
+    const response=await fetch('/api/control/'+verb,{method:'POST',headers:{'Content-Type':'application/json'},
+      body:'{}',signal:AbortSignal.timeout(5000)});
+    put('action',response.ok?'Queue status updated.':
+        response.status===409?'A task is running. Retry after it reaches a task boundary.':'Control request rejected.');
+  }catch(_){put('action','Connection lost. Check status before retrying.');}
+  finally{pending=false;}
+};
 refresh();
 """
 
 
-def read(path):
-    return json.loads(path.read_text(encoding="utf8")) if path.is_file() else {}
+def remote_settings(config):
+    remote = config.get("monitor_remote",{})
+    host, login = remote.get("host",""), remote.get("owner_login","")
+    if not host and not login:
+        return None
+    if (not isinstance(host,str) or not re.fullmatch(r"[a-z0-9](?:[a-z0-9.-]{0,238}[a-z0-9])?[.]ts[.]net",host)
+            or not isinstance(login,str) or not 3 <= len(login) <= 160
+            or any(c.isspace() or c == "," for c in login)):
+        raise ValueError("Set the exact Tailscale HTTPS host and owner login in private configuration")
+    return host,login
 
 
-def snapshot(base):
-    queue = Queue(base)
-    standing = read(base/"unattended-s01"/"state.json").get("items",{})
-    active_states = {"Planning","Implementing","Repairing","Testing","Reviewing","Deferred"}
-    tasks = []
-    for folder in (base,base/"unattended-s01",base/"review-v020"):
-        if not folder.is_dir():
-            continue
-        for path in folder.glob("*/state.json"):
-            if path.is_symlink() or not path.resolve().is_relative_to(base):
-                continue
-            state = read(path)
-            if "id" in state:
-                tasks.append({"id":state["id"],"stage":state.get("state","Unknown"),
-                              "attempts":len(state.get("attempts",[])),"updated":path.stat().st_mtime})
-    tasks.sort(key=lambda item:(item["stage"] in active_states,item["updated"]),reverse=True)
-    ready = [key for key,entry in queue.entries.items() if entry.get("state") in {"Authorized","Running"}
-             and not queue.dispatch_blockers(key,entry)]
-    availability = f"{len(ready)} roadmap scopes ready"
-    if (base/expansion.CATALOG).is_file():
-        plan = expansion.preview(base)
-        groups = plan["other_children"]
-        pending = sum(item["status"] == "Pending" for item in plan["review_packets"])
-        availability += f" · {pending} review packets pending · {groups['parent_dependencies']} expansion children blocked by dependencies"
-    review_state = read(base/"review-v020"/"state.json")
-    review_items = review_state.get("items",{})
-    if review_state:
-        availability += f" · {len(set(SCOPES)-set(review_items))} approved implementation drafts remaining"
-    return {"updated":int(time.time()),"paused":queue.state["paused"],"availability":availability,
-            "holds":[{"id":k,"reason":v} for k,v in queue.state.get("release_holds",{}).items()],
-            "resources":{"disk_free_gb":round(shutil.disk_usage(base).free/1e9,2),**windows_metrics()},
-            "tasks":tasks[:15],"checkpoints":[{"id":k,"status":v["status"],"commit":v.get("commit","")[:8],
-                                              "reason":"Scope or validation blocked; inspect the local task report" if v["status"] == "Set aside" else ""}
-                                             for k,v in {**standing,**review_items}.items()]}
+def request_identity(headers, address, remote):
+    if hasattr(headers,"get_all") and any(len(headers.get_all(key,[])) > 1
+                                          for key in ("Host","Origin","Tailscale-User-Login")):
+        return None
+    host = headers.get("Host")
+    origin = headers.get("Origin")
+    if headers.get("Sec-Fetch-Site") == "cross-site":
+        return None
+    if host == address:
+        if any(headers.get(key) for key in ("Tailscale-User-Login","X-Forwarded-Host","X-Forwarded-Proto")):
+            return None
+        return "local" if origin in {None,"http://"+address} else None
+    if remote and host == remote[0] and origin in {None,"https://"+host}:
+        login = headers.get("Tailscale-User-Login","")
+        if hmac.compare_digest(login.encode("utf8"),remote[1].encode("utf8")):
+            return "private"
+    return None
 
 
-def serve(base: Path, port: int):
+def serve(base, port, config, *, controls=False):
     if not 1024 <= port <= 65535:
         raise ValueError("Dashboard port must be 1024–65535")
     address = f"127.0.0.1:{port}"
+    remote = remote_settings(config)
+    if controls and not remote:
+        raise ValueError("Remote controls require an authenticated private-network owner")
+    cache_guard = Lock()
+    cached = None
+    sampled = 0.0
+
+    def status():
+        nonlocal cached, sampled
+        with cache_guard:
+            if cached is None or time.monotonic() - sampled > 8:
+                cached = snapshot(base,config["endpoint"])
+                sampled = time.monotonic()
+            return cached
 
     class Handler(BaseHTTPRequestHandler):
-        def do_GET(self):
-            if (self.headers.get("Host") != address
-                    or self.headers.get("Origin") not in {None,"http://"+address}
-                    or self.headers.get("Sec-Fetch-Site") == "cross-site"):
-                self.send_error(403)
-                return
-            if self.path == "/":
-                content, mime = PAGE,"text/html"
-            elif self.path == "/status.js":
-                content, mime = SCRIPT,"text/javascript"
-            elif self.path == "/api/status":
-                try:
-                    content, mime = json.dumps(snapshot(base)),"application/json"
-                except (OSError,ValueError,KeyError):
-                    self.send_error(503,"Queue state is temporarily unavailable")
-                    return
-            else:
-                self.send_error(404)
-                return
+        def setup(self):
+            self.request.settimeout(20)
+            super().setup()
+
+        def send(self, content, mime):
             payload = content.encode("utf8")
             self.send_response(200)
             self.send_header("Content-Type",mime+"; charset=utf-8")
             self.send_header("Content-Length",str(len(payload)))
             self.send_header("Cache-Control","no-store")
+            self.send_header("Referrer-Policy","no-referrer")
             self.send_header("X-Content-Type-Options","nosniff")
             self.send_header("Content-Security-Policy","default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'")
             self.end_headers()
             self.wfile.write(payload)
 
-        def log_message(self, *_):
+        def do_GET(self):
+            identity = request_identity(self.headers,address,remote)
+            if not identity:
+                self.send_error(403)
+            elif self.path == "/":
+                self.send(PAGE,"text/html")
+            elif self.path == "/status.js":
+                self.send(SCRIPT,"text/javascript")
+            elif self.path == "/api/status":
+                try:
+                    self.send(json.dumps({**status(),"controls":controls and identity=="private"}),"application/json")
+                except (OSError,ValueError,KeyError):
+                    self.send_error(503,"Queue status temporarily unavailable")
+            else:
+                self.send_error(404)
+
+        def do_POST(self):
+            nonlocal cached
+            actions = {"/api/control/pause":True,"/api/control/resume":False}
+            if (not controls or request_identity(self.headers,address,remote) != "private"
+                    or self.headers.get("Origin") != "https://"+remote[0]
+                    or self.path not in actions or self.headers.get("Content-Type") != "application/json"):
+                self.send_error(403)
+                return
+            if self.headers.get("Content-Length") != "2" or self.rfile.read(2) != b"{}":
+                self.send_error(400)
+                return
+            try:
+                with lock():
+                    queue = Queue(base)
+                    paused = actions[self.path]
+                    if queue.state["paused"] != paused:
+                        queue.state["paused"] = paused
+                        queue.save("pause" if paused else "resume",source="private-monitor")
+                with cache_guard:
+                    cached = None
+                self.send(json.dumps({"paused":paused}),"application/json")
+            except OSError:
+                self.send_error(409,"Wait for the current task boundary")
+            except (ValueError,KeyError):
+                self.send_error(503,"Queue control temporarily unavailable")
+
+        def log_message(self,*_):
             pass
 
     with ThreadingHTTPServer(("127.0.0.1",port),Handler) as server:

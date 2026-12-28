@@ -10,7 +10,7 @@ DEFAULTS = {"gaming": {"model_gb": 0, "ram_gb": 6, "cpu": 100, "vram_ceiling": 0
             "balanced": {"model_gb": 10, "ram_gb": 7, "cpu": 85, "vram_ceiling": 10},
             "overnight": {"model_gb": 20, "ram_gb": 10, "cpu": 90, "vram_ceiling": 12}}
 
-def windows_metrics():
+def windows_metrics(*, gpu_engines=False):
     if os.name != "nt":
         return {}
     class Memory(ctypes.Structure):
@@ -26,6 +26,8 @@ def windows_metrics():
     out = {}
     if kernel.GlobalMemoryStatusEx(ctypes.byref(status)):
         out["ram_free_gb"] = round(status.free/1e9, 2)
+        out["ram_total_gb"] = round(status.total/1e9, 2)
+        out["ram_percent"] = int(status.load)
     before = counters()
     time.sleep(.12)
     after = counters()
@@ -42,6 +44,12 @@ def windows_metrics():
                            Path.cwd(), 8)
             if not call.returncode:
                 out["vram_used_gb"] = round(float(call.stdout.strip())/1e9, 2)
+            if gpu_engines:
+                gpu = command([str(powershell), "-NoProfile", "-Command",
+                               r"""$s=(Get-Counter '\GPU Engine(*)\Utilization Percentage' -ErrorAction Stop).CounterSamples; ($s | Group-Object { $_.InstanceName -replace '^pid_\d+_', '' } | ForEach-Object { ($_.Group | Measure-Object CookedValue -Sum).Sum } | Measure-Object -Maximum).Maximum"""],
+                              Path.cwd(), 7)
+                if not gpu.returncode and gpu.stdout.strip():
+                    out["gpu_busiest_engine_percent"] = round(min(100,max(0,float(gpu.stdout.strip()))),1)
         except (OSError, ValueError, __import__("subprocess").TimeoutExpired):
             pass
     return out
@@ -62,8 +70,8 @@ def check(root, profile, overrides):
     return policy, metrics
 
 @contextmanager
-def lock():
-    path = Path(__file__).resolve().parents[1]/".sc0rdev.lock"
+def lock(path=None):
+    path = path or Path(__file__).resolve().parents[1]/".sc0rdev.lock"
     with path.open("a+b") as file:
         file.seek(0)
         if os.name == "nt":
