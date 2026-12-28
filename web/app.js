@@ -33,6 +33,11 @@ function setDirty(value){
   if(!value)dirtyControls.clear();
   const indicator=$("unsaved");
   if(indicator)indicator.hidden=!value;
+  const save = document.querySelector('button[onclick="saveAllSettings()"]');
+  if(save){
+    if(value)save.setAttribute("aria-describedby","unsaved");
+    else save.removeAttribute("aria-describedby");
+  }
 }
 async function act(task,{preserve=false}={}) {
   if(busyCount)return false;
