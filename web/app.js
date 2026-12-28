@@ -555,7 +555,12 @@ async function saveAllSettings(){
       auto_prepare_completed_recordings:$("setting-watch-on").checked}});
     const prefs={};for(const key of ["pacing","narration_style","music","subtitles","thumbnails","episode_structure","transitions","episode_duration","humor"])prefs[key]=$("pref-"+key).value;
     prefs.reset_history=$("pref-reset").checked;
-    await post("/api/preferences",prefs);notice("Settings saved")
+    try {
+      await post("/api/preferences",prefs);
+    } catch(error) {
+      throw new Error("Studio settings were saved, but creator preferences were not. " + error.message);
+    }
+    notice("Settings saved")
   });
 }
 async function diagnosticsView(c){
