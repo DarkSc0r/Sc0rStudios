@@ -157,7 +157,7 @@ function musicCard(track){
     (track.platforms?.includes(key)?"checked":"")+'>'+key+'</label>').join("");
   return '<details class="list-item"><summary>'+esc(track.title)+' · '+esc(track.artist||"Unknown artist")+
     ' · '+sec(track.duration)+(track.approved?" · Approved":" · Needs review")+'</summary>'+
-    '<audio controls preload="none" src="/api/music/'+esc(track.id)+'/audio"></audio>'+
+    '<audio controls preload="none" aria-label="Preview '+esc(track.title)+'" src="/api/music/'+esc(track.id)+'/audio"></audio>'+
     '<p class="meta">'+esc(track.path)+'</p><p>Suggested mood: '+esc(track.suggested_mood||"Unavailable")+
     ' · Energy: '+esc(track.energy||"Unknown")+' · Tempo: '+esc(track.tempo_bpm?track.tempo_bpm+" BPM":"No reliable estimate")+
     ' · Used in '+(track.usage||[]).length+' project(s)</p>'+
