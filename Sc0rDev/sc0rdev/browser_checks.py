@@ -86,6 +86,7 @@ with sync_playwright() as pw:
         page.keyboard.press("Tab")
         expect(importing).to_be_focused()
         assert importing.evaluate("(b)=>getComputedStyle(b).outlineOffset") == "-3px"
+        print("Sidebar focus ring check passed.")
 
     if explicit_picker:
         picker = page.get_by_role("button",name="Choose files")
@@ -97,6 +98,7 @@ with sync_playwright() as pw:
         expect(page.locator("#notice")).to_have_text("No files selected")
         expect(picker).to_be_enabled()
         assert picker.get_attribute("aria-busy") is None
+        print("Picker pending and cancellation checks passed with the mocked native chooser.")
 
     if "Studio settings were saved, but creator preferences were not" in script:
         nav.get_by_role("button",name="Settings").click()
@@ -110,6 +112,7 @@ with sync_playwright() as pw:
         save.click()
         expect(page.locator("#notice")).to_have_text("Settings saved")
         expect(page.locator("#unsaved")).to_be_hidden()
+        print("Partial save, dirty-state retention and successful retry checks passed.")
 
     assert not errors, errors
     print("Studio Chromium: named navigation, Enter/Space, canceled dirty navigation, current-page state and four viewport checks passed.")

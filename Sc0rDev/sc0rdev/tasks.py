@@ -174,7 +174,8 @@ def run(root, task, settings, base, trust_baseline=False, *, isolated=False, exp
             # Trusted, fixed runner. No model-controlled argv. This runs BEFORE model edits.
             for test in task["required_tests"]:
                 if engine:
-                    sandbox.engine_for(settings,test).validate(tree,test,evidence=folder/f"{test}-baseline.json")
+                    log_name = "baseline-isolation.json" if test == "studio-unittest" else f"{test}-baseline.json"
+                    sandbox.engine_for(settings,test).validate(tree,test,evidence=folder/log_name)
                     continue
                 if test != "studio-unittest":
                     raise ValueError("Unknown trusted baseline check: " + test)

@@ -8,6 +8,7 @@ from pathlib import Path
 from . import expansion
 from .roadmap import Queue
 from .resources import windows_metrics
+from .review_batch import SCOPES
 
 PAGE = """<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -32,11 +33,11 @@ async function refresh(){
     if(!response.ok)throw Error('Status unavailable');
     const s=await response.json();
     put('stamp','Updated '+new Date(s.updated*1000).toLocaleTimeString());
-    put('availability',[s.paused?'Paused':'Queue enabled',s.availability,
+    put('availability',[s.paused?'Original watcher paused':'Original watcher enabled',s.availability,
       ...s.holds.map(h=>h.id+': '+h.reason)].join('\n'));
     put('work',lines(s.tasks,t=>t.id+' · '+t.stage+' · '+t.attempts+' attempts','No task records'));
     put('resources',Object.entries(s.resources).map(([k,v])=>k.replaceAll('_',' ')+': '+v).join('\n'));
-    put('checkpoints',lines(s.checkpoints,t=>t.id+' · '+t.status+(t.commit?' · '+t.commit:''),'No checkpoints'));
+    put('checkpoints',lines(s.checkpoints,t=>t.id+' · '+t.status+(t.commit?' · '+t.commit:'')+(t.reason?' · '+t.reason:''),'No checkpoints'));
   }catch(error){put('stamp',error.message);}
   setTimeout(refresh,5000);
 }
@@ -72,11 +73,15 @@ def snapshot(base):
         groups = plan["other_children"]
         pending = sum(item["status"] == "Pending" for item in plan["review_packets"])
         availability += f" · {pending} review packets pending · {groups['parent_dependencies']} expansion children blocked by dependencies"
-    review_items = read(base/"review-v020"/"state.json").get("items",{})
+    review_state = read(base/"review-v020"/"state.json")
+    review_items = review_state.get("items",{})
+    if review_state:
+        availability += f" · {len(set(SCOPES)-set(review_items))} approved implementation drafts remaining"
     return {"updated":int(time.time()),"paused":queue.state["paused"],"availability":availability,
             "holds":[{"id":k,"reason":v} for k,v in queue.state.get("release_holds",{}).items()],
             "resources":{"disk_free_gb":round(shutil.disk_usage(base).free/1e9,2),**windows_metrics()},
-            "tasks":tasks[:15],"checkpoints":[{"id":k,"status":v["status"],"commit":v.get("commit","")[:8]}
+            "tasks":tasks[:15],"checkpoints":[{"id":k,"status":v["status"],"commit":v.get("commit","")[:8],
+                                              "reason":"Scope or validation blocked; inspect the local task report" if v["status"] == "Set aside" else ""}
                                              for k,v in {**standing,**review_items}.items()]}
 
 
