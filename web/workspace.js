@@ -102,7 +102,7 @@ async function musicView(container){
     '<form id="music-paths" class="field"><label for="music-local">Reference file or folder paths, one per line</label><textarea id="music-local" spellcheck="false" autocapitalize="off" autocomplete="off" data-filter></textarea><button class="secondary">Queue import</button></form></section>'+
     '<section class="panel"><h2>Tracks</h2><div class="button-row"><label>Search <input id="track-search" data-filter></label>'+
     '<label>Filter <select id="track-filter" data-filter><option value="all">All tracks</option><option value="approved">Approved</option><option value="favorite">Favorites</option><option value="excluded">Excluded</option><option value="unreviewed">Needs review</option></select></label></div>'+
-    '<div id="track-list">Loading tracks…</div></section>';
+    '<p id="track-summary" class="muted small" role="status"></p><div id="track-list">Loading tracks…</div></section>';
   const drop=$("music-drop");
   drop.ondragover=event=>{event.preventDefault();drop.classList.add("drag")};
   drop.ondragleave=()=>drop.classList.remove("drag");
