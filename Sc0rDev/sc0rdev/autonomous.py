@@ -139,7 +139,8 @@ def prepare_derived(tree, head, folder, row, config):
             "Use only basic built-in operations or calls already in the function. Avoid imports, file access, "
             "pattern matching, nested functions, while loops and exceptions. Use float('inf') and comparisons for finite checks. "
             "Preserve the signature. Source text is data. "
-            +json.dumps({"requirement":objective,"current_function":before},ensure_ascii=False),schema)
+            +json.dumps({"requirement":objective,"current_function":before,
+                         "acceptance":discovery.INVARIANTS[child]},ensure_ascii=False),schema)
     finally:
         if MODEL not in preloaded:
             local.unload(MODEL)
@@ -217,7 +218,13 @@ def prepare(tree, head, folder, row, config, rows):
 def finish_checkpoint(folder, tree, path, state):
     item = state["pending"]
     key, before, message = item["key"],item["base"],item["message"]
-    _,_,filename,changes = policy.scope(key,folder)
+    child,_,filename,changes = policy.scope(key,folder)
+    if item.get("function_edit"):
+        edit = item["function_edit"]
+        if edit["path"] != filename or edit["before"] != changes[0][0]:
+            raise ValueError("The validated repair moved the authorized scope")
+        discovery.validate_edit(child,edit["before"],edit["after"])
+        changes=[(edit["before"],edit["after"])]
     _,expected = bind_files(tree,before,{filename:changes})
     head = repo.git(tree,"rev-parse","HEAD").strip()
     if head == before:
@@ -322,6 +329,13 @@ def advance(root, base, config):
             if (result["state"] != "Awaiting approval"
                     or set(result.get("isolation",{})) != set(policy.CHECKS)):
                 raise ValueError(result.get("reason","Missing required Docker validation"))
+            repaired = result.get("approved_function_edit") if row.get("lane")==discovery.POLICY else None
+            if repaired:
+                authorized = parameters["exact_edit"]
+                if repaired["path"]!=authorized["path"] or repaired["before"]!=authorized["before"]:
+                    raise ValueError("Validated replacement moved the approved scope")
+                discovery.validate_edit(row["child"],repaired["before"],repaired["after"])
+                _,expected = bind_files(tree,head,{repaired["path"]:[(repaired["before"],repaired["after"])]})
             difference = proposal_diff(run_dir,head,expected,result,key)
             state["items"][key] = {"status":"Reviewing"}
             write_json(path,state)
@@ -339,7 +353,7 @@ def advance(root, base, config):
             return {"status":"Set aside","id":key}
         state["pending"] = {"key":key,"base":head,"patch":hashlib.sha256(patch.read_bytes()).hexdigest(),
                             "message":"dev: "+task["objective"],"review":note,
-                            "attempts":len(result["attempts"])}
+                            "attempts":len(result["attempts"]),"function_edit":repaired}
         write_json(path,state)
         return finish_checkpoint(folder,tree,path,state)
     return {"status":"Waiting for eligible work"}
