@@ -1,0 +1,117 @@
+"""Fixed offline browser checks. Only Docker executes this guest script."""
+
+RUN_BROWSER = r"""
+import sys
+from pathlib import Path
+from urllib.parse import urlsplit
+sys.path.insert(0,"/opt/sc0r-browser")
+from playwright.sync_api import sync_playwright, expect
+
+web = Path("/sc0r-input/web")
+project = {"id":"fixture","title":"Synthetic episode","status":"importing","assets":[],"jobs":[]}
+bootstrap = {"projects":[project],"profiles":[{"id":"fixture","name":"Fixture"}],"jobs":[],
+             "settings":{},"preferences":{}}
+static = {"/":("index.html","text/html"),"/static/app.js":("app.js","text/javascript"),
+          "/static/workspace.js":("workspace.js","text/javascript"),"/static/style.css":("style.css","text/css")}
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(headless=True,args=["--disable-dev-shm-usage"])
+    page = browser.new_page(viewport={"width":1024,"height":850})
+    page.set_default_timeout(4500)
+    errors = []
+    pending_picker = []
+    preference_failure = [False]
+    script = (web/"app.js").read_text(encoding="utf8")
+    explicit_picker = "No files selected" in script
+    page.on("pageerror",lambda err: errors.append(str(err)))
+    def route(request):
+        url = urlsplit(request.request.url)
+        if url.hostname != "studio.test":
+            request.abort()
+            return
+        if url.path in static:
+            name, mime = static[url.path]
+            request.fulfill(content_type=mime,body=(web/name).read_bytes())
+        elif url.path in {"/api/bootstrap","/api/projects/fixture"}:
+            request.fulfill(json=bootstrap if url.path.endswith("bootstrap") else project)
+        elif url.path == "/api/projects/fixture/pick":
+            if explicit_picker:
+                pending_picker.append(request)
+            else:
+                request.fulfill(json={"cancelled":True})
+        elif url.path == "/api/preferences" and preference_failure[0]:
+            request.fulfill(status=422,json={"detail":"Synthetic preference failure"})
+        else:
+            request.fulfill(json={})
+    page.route("**/*",route)
+    page.goto("http://studio.test/")
+    nav = page.get_by_role("navigation",name="Studio sections")
+    dashboard = nav.get_by_role("button",name="Dashboard")
+    importing = nav.get_by_role("button",name="Import Stream")
+    current = nav.locator('[aria-current="page"]')
+    expect(dashboard).to_have_attribute("aria-current","page")
+    importing.focus()
+    page.keyboard.press("Enter")
+    expect(page.get_by_role("heading",name="Import Stream")).to_be_visible()
+    expect(current).to_have_count(1)
+    expect(importing).to_have_attribute("aria-current","page")
+    assert dashboard.get_attribute("aria-current") is None
+
+    page.evaluate("setDirty(true)")
+    page.once("dialog",lambda dialog: dialog.dismiss())
+    dashboard.focus()
+    page.keyboard.press("Space")
+    expect(importing).to_have_attribute("aria-current","page")
+    expect(current).to_have_count(1)
+    page.once("dialog",lambda dialog: dialog.accept())
+    page.keyboard.press("Enter")
+    expect(dashboard).to_have_attribute("aria-current","page")
+    importing.click()
+
+    for width in (320,375,760,1024):
+        page.set_viewport_size({"width":width,"height":850})
+        check = page.locator("#new-music")
+        create = page.get_by_role("button",name="Create episode")
+        check.focus()
+        expect(check).to_be_focused()
+        page.keyboard.press("Tab")
+        expect(create).to_be_focused()
+        bounds = create.bounding_box()
+        assert bounds and bounds["x"] >= 0 and bounds["x"] + bounds["width"] <= width
+        assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+        if width <= 760:
+            assert page.locator(".form-actions").evaluate("(el)=>getComputedStyle(el).flexDirection") == "column"
+
+    if "nav button:focus-visible" in (web/"style.css").read_text(encoding="utf8"):
+        dashboard.focus()
+        page.keyboard.press("Tab")
+        expect(importing).to_be_focused()
+        assert importing.evaluate("(b)=>getComputedStyle(b).outlineOffset") == "-3px"
+
+    if explicit_picker:
+        picker = page.get_by_role("button",name="Choose files")
+        with page.expect_request("**/api/projects/fixture/pick"):
+            picker.click()
+        expect(picker).to_have_attribute("aria-busy","true")
+        expect(picker).to_be_disabled()
+        pending_picker.pop().fulfill(json={"cancelled":True})
+        expect(page.locator("#notice")).to_have_text("No files selected")
+        expect(picker).to_be_enabled()
+        assert picker.get_attribute("aria-busy") is None
+
+    if "Studio settings were saved, but creator preferences were not" in script:
+        nav.get_by_role("button",name="Settings").click()
+        save = page.get_by_role("button",name="Save settings")
+        preference_failure[0] = True
+        page.locator("#pref-pacing").fill("Synthetic pacing")
+        save.click()
+        expect(page.locator("#notice")).to_contain_text("Studio settings were saved, but creator preferences were not")
+        expect(page.locator("#unsaved")).to_be_visible()
+        preference_failure[0] = False
+        save.click()
+        expect(page.locator("#notice")).to_have_text("Settings saved")
+        expect(page.locator("#unsaved")).to_be_hidden()
+
+    assert not errors, errors
+    print("Studio Chromium: named navigation, Enter/Space, canceled dirty navigation, current-page state and four viewport checks passed.")
+    browser.close()
+"""

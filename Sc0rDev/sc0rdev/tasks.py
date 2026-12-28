@@ -173,11 +173,11 @@ def run(root, task, settings, base, trust_baseline=False, *, isolated=False, exp
                 raise ValueError("Required checks need matching permitted command names")
             # Trusted, fixed runner. No model-controlled argv. This runs BEFORE model edits.
             for test in task["required_tests"]:
+                if engine:
+                    sandbox.engine_for(settings,test).validate(tree,test,evidence=folder/f"{test}-baseline.json")
+                    continue
                 if test != "studio-unittest":
                     raise ValueError("Unknown trusted baseline check: " + test)
-                if engine:
-                    engine.validate(tree,test,evidence=folder/"baseline-isolation.json")
-                    continue
                 home = folder/"baseline-home"
                 home.mkdir(exist_ok=True)
                 result = repo.command([sys.executable,"-I","-c",
@@ -230,7 +230,7 @@ def run(root, task, settings, base, trust_baseline=False, *, isolated=False, exp
                 evidence = {}
                 if engine:
                     for test in task["required_tests"]:
-                        evidence[test] = engine.validate(tree,test,evidence=folder/f"{test}-attempt-{attempt+1}.json")
+                        evidence[test] = sandbox.engine_for(settings,test).validate(tree,test,evidence=folder/f"{test}-attempt-{attempt+1}.json")
                 if repo.git(tree,"diff","--no-ext-diff","--no-textconv") != patch:
                     raise sandbox.Blocked("The worktree changed during validation")
                 (folder/"changes.patch").write_text(patch,encoding="utf-8")

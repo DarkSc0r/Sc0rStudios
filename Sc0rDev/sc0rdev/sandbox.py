@@ -14,13 +14,14 @@ import threading
 import uuid
 
 from . import repository
+from .browser_checks import RUN_BROWSER
 
 POLICY = ("--network=none", "--read-only", "--cap-drop=ALL",
           "--security-opt=no-new-privileges=true", "--user=65532:65532",
           "--pids-limit=128", "--memory=1024m", "--memory-swap=1024m", "--cpus=2",
           "--log-driver=none", "--ipc=private",
           "--tmpfs=/tmp:rw,noexec,nosuid,nodev,size=256m,mode=1777")
-CHECKS = {"studio-unittest"}
+CHECKS = {"studio-unittest","studio-browser"}
 MAX_SNAPSHOT = 16 * 1024 * 1024
 PROBE = r"""
 import os, pathlib, socket
@@ -83,6 +84,7 @@ class Docker:
         if type(self.timeout) is not int or not 10 <= self.timeout <= 600:
             raise Blocked("Sandbox timeout must be between 10 and 600 seconds")
         self.base = [self.cli, "--host", self.endpoint]
+        self.python = "/usr/local/bin/python"
 
     def _env(self, directory):
         env = {key: val for key,val in os.environ.items() if key.upper() in
@@ -119,7 +121,7 @@ class Docker:
         name = "sc0rdev-" + uuid.uuid4().hex
         argv = ["create","--pull=never","--name",name,*POLICY,
                 "--mount",f"type=bind,source={source},target=/sc0r-input,readonly",
-                "--workdir=/tmp","--env=HOME=/tmp","--entrypoint=/usr/local/bin/python",
+                "--workdir=/tmp","--env=HOME=/tmp","--entrypoint="+self.python,
                 self.image,"-IB","-c",script]
         identifier = self._call(argv,directory)
         if not re.fullmatch(r"[a-f0-9]{64}",identifier):
@@ -199,13 +201,25 @@ class Docker:
             source = directory/"input"
             source.mkdir()
             proof["snapshot_sha256"] = snapshot(tree,source)
-            code,out = self._execute(directory,RUN_TESTS,self.timeout)
+            code,out = self._execute(directory,RUN_BROWSER if check == "studio-browser" else RUN_TESTS,self.timeout)
         if evidence is not None:
             evidence.write_text(json.dumps({**proof,"exit_code":code,"output":out},indent=2),encoding="utf-8")
         if code != 0:
             raise TestFailure(out[-2500:] or f"Sandbox tests exited with status {code}")
         return proof
 
+
+
+def engine_for(config, test):
+    if test == "studio-browser":
+        image = config.get("browser",{}).get("image_id")
+        if not image:
+            raise Blocked("The pinned browser validation image is unavailable")
+        config = {**config,"sandbox":{**config["sandbox"],"image_id":image}}
+        engine = Docker(config)
+        engine.python = "/usr/bin/python3"
+        return engine
+    return Docker(config)
 
 def snapshot(tree: Path, destination: Path) -> str:
     """Export a text-only subset of tracked files, with no Git internals or local files."""

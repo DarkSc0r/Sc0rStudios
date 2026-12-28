@@ -7,10 +7,10 @@ import subprocess
 import sys
 import time
 
-from . import __version__, batch, expansion
+from . import __version__, batch, dashboard, expansion, review_batch
 from .provider import Ollama
 from .roadmap import Queue, load_catalog
-from .sandbox import Docker
+from .sandbox import Docker, engine_for
 from .repository import git
 from .resources import lock
 from .tasks import run, rollback, write_json
@@ -23,12 +23,19 @@ def main():
     parser.add_argument("--state",type=Path,default=Path(__file__).resolve().parents[1]/"runs")
     subs = parser.add_subparsers(dest="action",required=True)
     subs.add_parser("models")
+    review = subs.add_parser("review-batch")
+    review.add_argument("operation",choices=("prepare","authorize","run"))
+    review.add_argument("--repo",type=Path,required=True)
+    monitor = subs.add_parser("dashboard")
+    monitor.add_argument("--port",type=int,default=8766)
     work = subs.add_parser("run")
     work.add_argument("--repo",required=True,type=Path)
     work.add_argument("--task",required=True,type=Path)
     work.add_argument("--trust-baseline",action="store_true")
     work.add_argument("--isolated",action="store_true",help="Require live isolation and run checks in Docker")
     subs.add_parser("sandbox-check")
+    web = subs.add_parser("browser-check")
+    web.add_argument("--repo",type=Path,required=True)
     queue = subs.add_parser("queue").add_subparsers(dest="queue_action",required=True)
     queue.add_parser("import").add_argument("archive",type=Path)
     queue.add_parser("plan",help="Explain imported proposal readiness without changing the queue")
@@ -67,6 +74,23 @@ def main():
             print(json.dumps({name:round(item["size"]/1e9,2) for name,item in provider.models().items()},indent=2))
             return 0
         base = args.state.resolve()
+        if args.action == "review-batch":
+            root = args.repo.resolve()
+            with lock():
+                action = {"prepare":lambda:review_batch.prepare(root,base),
+                          "authorize":lambda:review_batch.authorize(root,base),
+                          "run":lambda:review_batch.execute(root,base,cfg)}[args.operation]
+                print(json.dumps(action(),indent=2,ensure_ascii=True))
+            return 0
+        if args.action == "dashboard":
+            dashboard.serve(base,args.port)
+            return 0
+        if args.action == "browser-check":
+            base.mkdir(parents=True,exist_ok=True)
+            proof = base/"studio-browser.json"
+            engine_for(cfg,"studio-browser").validate(args.repo.resolve(),"studio-browser",evidence=proof)
+            print(json.loads(proof.read_text(encoding="utf8"))["output"])
+            return 0
         if args.action == "sandbox-check":
             print(json.dumps(Docker(cfg).probe(),indent=2))
             return 0
