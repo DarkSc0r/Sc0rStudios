@@ -92,7 +92,7 @@ with sync_playwright() as pw:
         print("Sidebar focus ring check passed.")
 
     if explicit_picker:
-        picker = page.get_by_role("button",name="Choose files")
+        picker = page.locator('button[onclick="pickFiles()"]')
         with page.expect_request("**/api/projects/fixture/pick"):
             picker.click()
         expect(picker).to_have_attribute("aria-busy","true")
