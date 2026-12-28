@@ -73,7 +73,7 @@ async function manageProject(project,action){
       (protectedFiles.length?'<p class="qa-warn">'+esc(protectedFiles.length)+' protected file(s) in project storage.</p>':"")+
       '<details><summary>Show files targeted for removal</summary><ul>'+inventory.files.map(file=>'<li>'+esc(file)+'</li>').join("")+'</ul>'+
       (inventory.count>inventory.files.length?'<p>Showing first '+inventory.files.length+' files.</p>':"")+'</details>'+
-      '<div class="button-row"><button type="button" class="secondary" data-close>Cancel</button>'+
+      '<div class="button-row"><button type="button" class="secondary" data-close autofocus>Cancel</button>'+
       '<button class="danger" '+(deleting&&protectedFiles.length?"disabled":"")+'>'+
       (deleting?"Delete project data":"Remove generated cache")+'</button></div>';
   }else{
