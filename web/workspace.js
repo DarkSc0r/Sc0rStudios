@@ -5,7 +5,7 @@ function uploadWithProgress(url, files){
     for(const file of files)form.append("files",file);
     request.open("POST",url);
     request.upload.onprogress=event=>{
-      if(event.lengthComputable)$("busy").textContent="Transferring files · "+Math.round(100*event.loaded/event.total)+"%";
+      if(event.lengthComputable&&event.total>0)$("busy").textContent="Transferring files · "+Math.round(100*event.loaded/event.total)+"%";
     };
     request.onerror=()=>reject(new Error("The file transfer failed. Check Studio is open."));
     request.onload=()=>{
