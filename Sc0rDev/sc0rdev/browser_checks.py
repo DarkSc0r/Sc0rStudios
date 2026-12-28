@@ -86,6 +86,9 @@ with sync_playwright() as pw:
         page.keyboard.press("Tab")
         expect(importing).to_be_focused()
         assert importing.evaluate("(b)=>getComputedStyle(b).outlineOffset") == "-3px"
+        if "scroll-margin-inline:8px" in (web/"style.css").read_text(encoding="utf8"):
+            assert importing.evaluate("(b)=>getComputedStyle(b).scrollMarginInlineStart") == "8px"
+            print("Sidebar focus scroll spacing check passed.")
         print("Sidebar focus ring check passed.")
 
     if explicit_picker:
@@ -94,9 +97,14 @@ with sync_playwright() as pw:
             picker.click()
         expect(picker).to_have_attribute("aria-busy","true")
         expect(picker).to_be_disabled()
+        if "Opening file picker" in script:
+            expect(picker).to_have_text("Opening file picker…")
         pending_picker.pop().fulfill(json={"cancelled":True})
         expect(page.locator("#notice")).to_have_text("No files selected")
         expect(picker).to_be_enabled()
+        if "Opening file picker" in script:
+            expect(picker).to_have_text("Choose files")
+            print("Picker open and restored labels passed.")
         assert picker.get_attribute("aria-busy") is None
         print("Picker pending and cancellation checks passed with the mocked native chooser.")
 
@@ -105,6 +113,8 @@ with sync_playwright() as pw:
         save = page.get_by_role("button",name="Save settings")
         preference_failure[0] = True
         page.locator("#pref-pacing").fill("Synthetic pacing")
+        if 'save.setAttribute("aria-describedby","unsaved")' in script:
+            expect(save).to_have_attribute("aria-describedby","unsaved")
         save.click()
         expect(page.locator("#notice")).to_contain_text("Studio settings were saved, but creator preferences were not")
         expect(page.locator("#unsaved")).to_be_visible()
@@ -112,6 +122,9 @@ with sync_playwright() as pw:
         save.click()
         expect(page.locator("#notice")).to_have_text("Settings saved")
         expect(page.locator("#unsaved")).to_be_hidden()
+        if 'save.setAttribute("aria-describedby","unsaved")' in script:
+            assert save.get_attribute("aria-describedby") is None
+            print("Save button describes unsaved changes only while dirty.")
         print("Partial save, dirty-state retention and successful retry checks passed.")
 
     assert not errors, errors

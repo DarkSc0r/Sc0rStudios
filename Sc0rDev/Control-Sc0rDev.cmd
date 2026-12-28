@@ -10,10 +10,11 @@ if not exist "%sc0rPython%" (
   exit /b 1
 )
 if /I "%~1"=="start" goto start
+if /I "%~1"=="autonomous" goto autonomous
 if /I "%~1"=="pause" goto pause
 if /I "%~1"=="resume" goto resume
 if /I "%~1"=="status" goto status
-echo Usage: Control-Sc0rDev.cmd start ^| pause ^| resume ^| status
+echo Usage: Control-Sc0rDev.cmd start ^| autonomous ^| pause ^| resume ^| status
 popd
 exit /b 2
 :start
@@ -28,6 +29,14 @@ if errorlevel 1 (
   exit /b 1
 )
 "%sc0rPython%" -m sc0rdev --config sc0rdev.local.json queue run --repo "%sc0rRepo%" --limit 1 --watch --standing
+popd & exit /b %ERRORLEVEL%
+:autonomous
+if not exist sc0rdev.local.json (
+  echo The private Sc0rDev configuration is required.
+  popd
+  exit /b 1
+)
+"%sc0rPython%" -m sc0rdev --config sc0rdev.local.json autonomous start --repo "%sc0rRepo%" --watch
 popd & exit /b %ERRORLEVEL%
 :pause
 "%sc0rPython%" -m sc0rdev queue pause

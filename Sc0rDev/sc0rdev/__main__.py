@@ -7,7 +7,7 @@ import subprocess
 import sys
 import time
 
-from . import __version__, batch, dashboard, expansion, notifications, review_batch, telemetry
+from . import __version__, autonomous, autonomous_policy, batch, dashboard, expansion, notifications, review_batch, telemetry
 from .provider import Ollama
 from .roadmap import Queue, load_catalog
 from .sandbox import Docker, engine_for
@@ -23,6 +23,10 @@ def main():
     parser.add_argument("--state",type=Path,default=Path(__file__).resolve().parents[1]/"runs")
     subs = parser.add_subparsers(dest="action",required=True)
     subs.add_parser("models")
+    auto = subs.add_parser("autonomous")
+    auto.add_argument("operation",choices=("plan","authorize-policy","start"))
+    auto.add_argument("--repo",type=Path)
+    auto.add_argument("--watch",action="store_true")
     review = subs.add_parser("review-batch")
     review.add_argument("operation",choices=("prepare","authorize","run"))
     review.add_argument("--repo",type=Path,required=True)
@@ -77,6 +81,19 @@ def main():
             print(json.dumps({name:round(item["size"]/1e9,2) for name,item in provider.models().items()},indent=2))
             return 0
         base = args.state.resolve()
+        if args.action == "autonomous":
+            if args.operation == "plan":
+                result = autonomous_policy.plan(base)
+            elif args.operation == "authorize-policy":
+                with lock():
+                    result = autonomous.authorize(base)
+            else:
+                if args.repo is None:
+                    raise ValueError("Select the Studio Git checkout with --repo")
+                autonomous.run_loop(args.repo.resolve(),base,cfg,watch=args.watch)
+                return 0
+            print(json.dumps(result,indent=2,ensure_ascii=True))
+            return 0
         if args.action == "review-batch":
             root = args.repo.resolve()
             with lock():
@@ -95,7 +112,7 @@ def main():
             notifications.run_notifications(base,args.watch)
             return 0
         if args.action == "dashboard":
-            dashboard.serve(base,args.port,cfg,controls=args.remote_controls)
+            dashboard.serve(base,args.port,cfg,controls=args.remote_controls,config_path=args.config.resolve())
             return 0
         if args.action == "browser-check":
             base.mkdir(parents=True,exist_ok=True)

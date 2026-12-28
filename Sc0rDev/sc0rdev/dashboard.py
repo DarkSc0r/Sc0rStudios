@@ -2,10 +2,15 @@
 import hmac
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import os
+from pathlib import Path
+import subprocess
+import sys
 import re
 from threading import Lock
 import time
 
+from . import autonomous_policy
 from .monitor_status import snapshot
 from .resources import lock
 from .roadmap import Queue
@@ -21,11 +26,13 @@ pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;margin-bottom:.3rem
 small{color:#c7c7bc}button,select{font:inherit;padding:.6rem;margin:.3rem;border-radius:.3rem}
 :focus-visible{outline:2px solid #63d8eb}.error{color:#ffac98}
 </style><h1>Sc0rDev</h1><small id="stamp" role="status">Connecting to the monitor</small>
+<div id="autonomous-launch" hidden><button type="button" id="start-autonomous">Start Autonomous Development</button><span id="launch-result" role="status"></span></div>
 <div id="controls" hidden><button type="button" id="pause">Pause</button>
 <button type="button" id="resume">Resume</button><span id="action" role="status"></span></div>
 <main>
 <section><h2>Development session</h2><pre id="session"></pre></section>
 <section><h2>Current task</h2><pre id="active"></pre></section>
+<section><h2>Autonomous roadmap</h2><pre id="upcoming"></pre><pre id="policy-blocks"></pre></section>
 <section><h2>Roadmap and queue</h2><pre id="availability"></pre>
 <label for="filter">Show status</label><select id="filter"><option>All</option></select><pre id="roadmap"></pre></section>
 <section><h2>Resources</h2><pre id="resources"></pre></section>
@@ -74,12 +81,18 @@ async function refresh(){
     put('checkpoints',lines([...s.checkpoints,...s.tasks.filter(t=>['Failed','Blocked','Escalated'].includes(t.stage))],
        t=>t.id+' · '+(t.status||t.stage)+(t.commit?' · '+t.commit:''),'No recent outcomes'));
     put('escalations',lines(s.escalations,t=>t.id+' · '+t.stage+' · Review in Sc0rDev','No requests'));
+    const auto=s.autonomous;
+    by('autonomous-launch').hidden=!s.autonomous_local;
+    by('start-autonomous').disabled=pending||s.paused||auto.running||!auto.authorized;
+    put('upcoming',lines(auto.items,t=>t.id+' · '+t.title+' · '+t.status,'No approved autonomous policy'));
+    put('policy-blocks',lines(auto.roadmap.slice(0,15),t=>t.id+' · '+t.status+
+        (t.blocked_by.length?' ← '+t.blocked_by.join(', '):''),'No additional 0.2.2 or 0.3.0 blockers'));
     by('controls').hidden=!s.controls;
     by('pause').disabled=pending||s.paused;
     by('resume').disabled=pending||!s.paused;
   } catch(_){
     linkState((navigator.onLine?'Connection lost':'Phone offline')+(last?' · last update '+when(last):''),true);
-    by('pause').disabled=true;by('resume').disabled=true;
+    by('pause').disabled=true;by('resume').disabled=true;by('start-autonomous').disabled=true;
   }
   setTimeout(refresh,5000);
 }
@@ -92,6 +105,17 @@ for(const verb of ['pause','resume'])by(verb).onclick=async()=>{
     put('action',response.ok?'Queue status updated.':
         response.status===409?'A task is running. Retry after it reaches a task boundary.':'Control request rejected.');
   }catch(_){put('action','Connection lost. Check status before retrying.');}
+  finally{pending=false;}
+};
+by('start-autonomous').onclick=async()=>{
+  if(pending)return;
+  pending=true;by('start-autonomous').disabled=true;
+  try{
+    const response=await fetch('/api/local/autonomous/start',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:'{}',signal:AbortSignal.timeout(8000)});
+    put('launch-result',response.ok?'Autonomous worker started.':
+        response.status===409?'Check the policy, pause state, and existing worker.':'Start request rejected.');
+  }catch(_){put('launch-result','Connection lost. Check autonomous status before retrying.');}
   finally{pending=false;}
 };
 refresh();
@@ -129,7 +153,7 @@ def request_identity(headers, address, remote):
     return None
 
 
-def serve(base, port, config, *, controls=False):
+def serve(base, port, config, *, controls=False, config_path=None):
     if not 1024 <= port <= 65535:
         raise ValueError("Dashboard port must be 1024–65535")
     address = f"127.0.0.1:{port}"
@@ -139,6 +163,31 @@ def serve(base, port, config, *, controls=False):
     cache_guard = Lock()
     cached = None
     sampled = 0.0
+    launch_guard = Lock()
+    worker = None
+
+    def launch():
+        nonlocal worker
+        with launch_guard:
+            current = autonomous_policy.plan(base)
+            if (not config_path or current["paused"] or not current["authorized"]
+                    or (worker and worker.poll() is None)):
+                return False
+            try:
+                with lock(base/"autonomous-session.lock"):
+                    pass
+            except OSError:
+                return False
+            root = Path(Queue(base).state["repository"]).resolve()
+            if not (root/".git").exists() or base.is_relative_to(root):
+                return False
+            argv = [sys.executable,"-m","sc0rdev","--config",str(config_path),"--state",str(base),
+                    "autonomous","start","--repo",str(root),"--watch"]
+            settings = {"creationflags":subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session":True}
+            with (base/"autonomous-worker.log").open("a",encoding="utf8") as output:
+                worker = subprocess.Popen(argv,cwd=Path(__file__).resolve().parents[1],stdin=subprocess.DEVNULL,
+                                          stdout=output,stderr=subprocess.STDOUT,**settings)
+            return True
 
     def status():
         nonlocal cached, sampled
@@ -175,7 +224,8 @@ def serve(base, port, config, *, controls=False):
                 self.send(SCRIPT,"text/javascript")
             elif self.path == "/api/status":
                 try:
-                    self.send(json.dumps({**status(),"controls":controls and identity=="private"}),"application/json")
+                    self.send(json.dumps({**status(),"controls":controls and identity=="private",
+                                          "autonomous_local":bool(config_path) and identity=="local"}),"application/json")
                 except (OSError,ValueError,KeyError):
                     self.send_error(503,"Queue status temporarily unavailable")
             else:
@@ -183,6 +233,25 @@ def serve(base, port, config, *, controls=False):
 
         def do_POST(self):
             nonlocal cached
+            if self.path == "/api/local/autonomous/start":
+                if (request_identity(self.headers,address,remote) != "local"
+                        or self.headers.get("Origin") != "http://"+address
+                        or self.headers.get("Content-Type") != "application/json"):
+                    self.send_error(403)
+                    return
+                if self.headers.get("Content-Length") != "2" or self.rfile.read(2) != b"{}":
+                    self.send_error(400)
+                    return
+                try:
+                    if not launch():
+                        self.send_error(409,"Autonomous policy, pause state or worker needs review")
+                    else:
+                        with cache_guard:
+                            cached = None
+                        self.send('{"started":true}',"application/json")
+                except (ValueError,KeyError,OSError):
+                    self.send_error(503,"Autonomous worker unavailable")
+                return
             actions = {"/api/control/pause":True,"/api/control/resume":False}
             if (not controls or request_identity(self.headers,address,remote) != "private"
                     or self.headers.get("Origin") != "https://"+remote[0]

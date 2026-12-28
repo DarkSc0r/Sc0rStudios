@@ -8,7 +8,7 @@ import re
 import shutil
 import time
 
-from . import expansion
+from . import autonomous_policy, expansion
 from .provider import Ollama
 from .resources import windows_metrics
 from .review_batch import SCOPES
@@ -79,13 +79,13 @@ def snapshot(base, endpoint="http://127.0.0.1:11434"):
         if identifier(key) and status in STAGES:
             checkpoints.append({"id":key,"status":status,
                                 "commit":commit[:8] if re.fullmatch(r"[a-f0-9]{40,64}",commit) else ""})
-    sessions = [read(base/("monitor-"+mode+".json"),base) for mode in ("watcher","review")]
+    sessions = [read(base/("monitor-"+mode+".json"),base) for mode in ("watcher","review","autonomous")]
     live = [s for s in sessions if s and s.get("status") != "Stopped"
             and 0 <= now-int(s.get("heartbeat",0)) <= 25]
     last_session = max(live or sessions,key=lambda s:s.get("heartbeat",0),default={})
     tasks = []
     escalations = []
-    for folder in (base,base/"unattended-s01",base/"review-v020"):
+    for folder in (base,base/"unattended-s01",base/"review-v020",base/"autonomous"):
         if not folder.is_dir():
             continue
         for path in folder.glob("*/state.json"):
@@ -127,8 +127,12 @@ def snapshot(base, endpoint="http://127.0.0.1:11434"):
     events.extend({"id":item["id"],"activity":item["stage"],"at":item["updated"]}
                   for item in tasks[:12])
     events.sort(key=lambda row:row["at"],reverse=True)
+    auto = {"authorized":False,"items":[],"roadmap":[]}
     groups = {}
     if (base/expansion.CATALOG).is_file():
+        auto = autonomous_policy.plan(base)
+        auto["items"] = [{key:value for key,value in item.items() if key!="evidence"} for item in auto["items"]]
+        auto["running"] = any(s.get("mode")=="autonomous" for s in live)
         plan = expansion.preview(base)
         groups = plan["other_children"]
     metrics = {"disk_free_gb":round(shutil.disk_usage(base).free/1e9,2),**windows_metrics(gpu_engines=True)}
@@ -136,6 +140,7 @@ def snapshot(base, endpoint="http://127.0.0.1:11434"):
     llm["inference"] = "Local generation or review stage" if any(t["stage"] in INFERENCE for t in active) else "No Sc0rDev inference stage"
     last_activity = max([int(last_session.get("last_activity",0)),*[t["updated"] for t in tasks],
                          *[row["at"] for row in events]])
+    escalations.extend({"id":item["id"],"stage":"Set aside"} for item in auto["items"] if item["status"]=="Set aside")
     return {"updated":now,"paused":queue.state["paused"],"session":{
              "status":"Paused" if queue.state["paused"] and not any(s.get("mode")=="review" for s in live)
              else "Active" if active or any(s.get("status")=="Running" for s in live)
@@ -143,7 +148,7 @@ def snapshot(base, endpoint="http://127.0.0.1:11434"):
              "runtime_seconds":max(0,(now if live else int(last_session.get("heartbeat",now)))
                                    -int(last_session.get("started",now))) if last_session else None,
              "last_activity":last_activity or None,"watcher_online":any(s.get("mode")=="watcher" for s in live)},
-            "ready":ready,"review_remaining":len(set(SCOPES)-set(review.get("items",{}))) if review else 0,
+            "autonomous":auto,"ready":ready,"review_remaining":len(set(SCOPES)-set(review.get("items",{}))) if review else 0,
             "roadmap":roadmap,"counts":dict(Counter(item["status"] for item in roadmap)),
             "expansion":groups,"resources":metrics,"ollama":llm,"active":active[:8],
             "events":events[:12],"tasks":tasks[:30],"checkpoints":checkpoints,
