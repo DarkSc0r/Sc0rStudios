@@ -63,3 +63,15 @@
 !Sc0rDev/tests/*.py
 Sc0rDev/runs/
 Sc0rDev/.sc0rdev.lock
+
+# These exclusions override developer-file allowlists above.
+**/*.local.json
+**/*-private.*
+**/*-secret.*
+**/*.log
+**/*.log.*
+**/Recordings/
+**/VODs/
+**/Transcripts/
+**/Logs/
+**/.ruff_cache/

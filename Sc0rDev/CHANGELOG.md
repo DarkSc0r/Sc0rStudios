@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0-beta.1
+
+- Persistent roadmap and standing review batches with bounded attempts, isolated Git checkpoints, and a consolidated morning report.
+- Reconciled selected S01 keyboard, layout, save-feedback, and picker changes. Three consecutive local Ollama implementation tasks passed fixed Docker unit and Chromium checks.
+- Added a read-only mobile monitor for authenticated Tailscale Serve access, opt-in owner-only pause and resume, and optional redacted Discord summaries. A physical phone test remains a deployment check.
+- Imported roadmap expansion proposals into private local state. Release approval remains held pending resolution of the Pillow audit finding.
+
 ## 0.1.0
 
 Local Ollama roles, scoped structured patch execution, baseline checkpoints, bounded repair and escalation reports, resource policies, and Git worktree isolation. Initial real-world validation is focused on Studio documentation.

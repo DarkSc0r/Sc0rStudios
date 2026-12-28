@@ -4,6 +4,9 @@
 
 - Added the Sc0rDev roadmap queue and its approval, checkpoint and escalation workflow.
 - Added fail-closed Docker Linux validation for generated patches. A successful host isolation probe is required before generated-code execution.
+- Corrected recording-start edits on unchanged imports and improved marker alignment diagnostics without inferring missing timestamps.
+- Validated keyboard navigation, narrow-screen import layout, partial save feedback, and picker pending and cancellation states.
+- Prepared Sc0rDev 0.2.0-beta.1 and reviewed private monitoring. The Studio version and stable release hold remain unchanged.
 
 ## 0.2.1-beta.1
 
