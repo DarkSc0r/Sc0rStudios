@@ -28,7 +28,7 @@ document.addEventListener("click",event=>{
 });
 
 async function manageLibraryView(container){
-  container.innerHTML='<section class="panel"><h2>Find gameplay clips</h2><div class="button-row"><input id="clip-query" aria-label="Search gameplay clips"><button class="secondary" onclick="findClips()">Search</button></div><div id="clip-results"></div></section>'+
+  container.innerHTML='<section class="panel"><h2>Find gameplay clips</h2><div class="button-row"><input id="clip-query" type="search" enterkeyhint="search" aria-label="Search gameplay clips"><button class="secondary" onclick="findClips()">Search</button></div><div id="clip-results"></div></section>'+
     '<section class="panel"><h2>Projects</h2><div id="managed-projects" role="status">Loading projects…</div></section>'+
     '<dialog id="project-dialog" aria-labelledby="manage-title"><form id="project-management" class="stack"></form></dialog>';
   try{
