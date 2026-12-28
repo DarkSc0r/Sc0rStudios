@@ -181,7 +181,7 @@ async function scriptView(container){
     const fields=Object.entries(labels).map(([key,label])=>
       '<label class="field">'+label+(["direction","instructions","reference"].includes(key)?
       '<textarea name="'+key+'">'+esc(brief[key]||"")+'</textarea>':
-      '<input name="'+key+'" value="'+esc(brief[key]||"")+'">')+'</label>').join("");
+      '<input name="'+key+'" '+(key==="duration"?'placeholder="For example, 60 seconds" ':"")+'value="'+esc(brief[key]||"")+'">')+'</label>').join("");
     container.innerHTML='<section class="panel"><h2>Saved scripts</h2><div class="button-row"><select id="script-select" data-filter aria-label="Saved scripts"><option value="">New script</option>'+
       all.map(item=>'<option value="'+esc(item.id)+'" '+(draft?.id===item.id?"selected":"")+'>'+esc(item.title)+'</option>').join("")+
       '</select><button class="secondary" id="script-new">New script</button></div></section>'+
