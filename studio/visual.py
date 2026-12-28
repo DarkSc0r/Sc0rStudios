@@ -46,8 +46,17 @@ def away_ranges(data, asset):
 
 
 def away_window(start, end, spans):
-    return any(max(0, min(end, last) - max(start, first)) >= (end - start) / 2
-               for first, last in spans)
+    if end <= start:
+        return False
+    covered = 0
+    last_counted = start
+    for first, last in sorted(spans):
+        left = max(start, first, last_counted)
+        right = min(end, last)
+        if right > left:
+            covered += right - left
+            last_counted = right
+    return covered >= (end - start) / 2
 
 
 def frame(path, second):
@@ -62,7 +71,10 @@ def frame(path, second):
 
 
 def region(frame, x1, y1, x2, y2):
-    return bytes(frame[y * WIDTH + x] for y in range(y1, y2) for x in range(x1, x2))
+    left, right = max(0, x1), min(WIDTH, x2)
+    if left >= right:
+        return b""
+    return b"".join(frame[y * WIDTH + left:y * WIDTH + right] for y in range(max(0, y1), min(HEIGHT, y2)))
 
 
 def compare_frames(frames):

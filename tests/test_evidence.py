@@ -47,6 +47,20 @@ class EvidenceTests(unittest.TestCase):
         data["assets"].append({**clean,"id":"ambiguous"})
         self.assertEqual(core.gameplay_for(data,prev,120),(prev,0))
 
+    def test_away_window_uses_union_of_scene_ranges(self):
+        self.assertTrue(visual.away_window(0,20,[(8,14),(1,6)]))
+        self.assertFalse(visual.away_window(0,20,[(1,7),(2,8)]))
+        self.assertTrue(visual.away_window(0,20,[(-3,5),(5,11)]))
+        self.assertFalse(visual.away_window(2,2,[(0,9)]))
+
+    def test_region_clips_rectangles_at_frame_edges(self):
+        width, height = visual.WIDTH, visual.HEIGHT
+        pixels = bytes(i % 251 for i in range(width*height))
+        self.assertEqual(visual.region(pixels,-2,-1,3,2),pixels[:3]+pixels[width:width+3])
+        self.assertEqual(visual.region(pixels,width-1,height-1,width+10,height+8),pixels[-1:])
+        self.assertEqual(visual.region(pixels,4,3,4,9),b"")
+        self.assertEqual(visual.region(b"abc",0,0,4,2),b"abc")
+
     def test_visual_requires_change_that_persists(self):
         dark, light, grey = bytes([30]*100), bytes([180]*100), bytes([95]*100)
         self.assertEqual(visual.classify([dark]*4)[0],"static")
