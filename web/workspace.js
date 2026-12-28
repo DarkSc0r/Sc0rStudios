@@ -7,7 +7,7 @@ function uploadWithProgress(url, files){
     request.upload.onprogress=event=>{
       if(event.lengthComputable&&event.total>0)$("busy").textContent="Transferring files · "+Math.round(100*event.loaded/event.total)+"%";
     };
-    request.onerror=()=>reject(new Error("The file transfer failed. Check Studio is open."));
+    request.onerror=()=>reject(new Error("The file transfer failed. Check that Studio is open, then try the transfer again."));
     request.onload=()=>{
       $("busy").textContent="Working…";
       let result;
