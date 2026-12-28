@@ -215,7 +215,19 @@ function importView(c,p) {
 }
 async function newProject(){await act(async()=>{const p=await post("/api/projects",{series_id:$("new-series").value,title:$("new-title").value,mode:$("new-mode").value,music_enabled:$("new-music").checked});state.projectId=p.id;notice("Episode created")})}
 function queued(result){if(result.job){setDirty(false);nav("queue");notice(result.job.message||"Queued")} }
-async function pickFiles(){await act(async()=>queued(await post("/api/projects/"+state.projectId+"/pick")))}
+async function pickFiles(){
+  await act(async()=>{
+    const button=document.querySelector('button[onclick="pickFiles()"]');
+    if(button){button.disabled=true;button.setAttribute("aria-busy","true")}
+    try{
+      const result=await post("/api/projects/"+state.projectId+"/pick");
+      if(result.cancelled)notice("No files selected");
+      else queued(result);
+    }finally{
+      if(button){button.removeAttribute("aria-busy");button.disabled=false}
+    }
+  });
+}
 async function importPaths(){await act(async()=>{
   const paths=$("path-list").value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
   if(!paths.length)throw new Error("Enter at least one file path.");
