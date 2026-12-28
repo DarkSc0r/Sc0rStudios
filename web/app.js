@@ -377,7 +377,7 @@ function copyField(value){navigator.clipboard.writeText(value).then(()=>notice("
 function publishingView(c,p){
   if(!p?.publishing){c.innerHTML='<div class="panel"><h2>Publishing package pending</h2><p class="muted">Produce Episode to generate a draft, then finish voiceovers for final timings.</p></div>';return}
   const d=p.publishing;
-  const fields=[["title","Title"],["description","Description"],["pinned_comment","Pinned comment"],
+  const fields=[["title","Publication title"],["description","Description"],["pinned_comment","Pinned comment"],
     ["discord","Discord post"],["tiktok","TikTok caption"],["youtube_shorts","Shorts caption"]];
   c.innerHTML='<div class="panel highlight"><h2>Manual upload package</h2><p class="muted">Drafts require final creative review. Nothing is uploaded automatically.</p>'+
     '<span class="pill warn">'+esc(d.status)+'</span></div>'+
