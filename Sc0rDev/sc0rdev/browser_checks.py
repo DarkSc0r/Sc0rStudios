@@ -42,7 +42,21 @@ with sync_playwright() as pw:
             request.fulfill(status=422,json={"detail":"Synthetic preference failure"})
         else:
             request.fulfill(json={})
-    page.route("**/*",route)
+    def review_routes(request):
+        url = urlsplit(request.request.url)
+        if url.hostname == "studio.test":
+            if url.path == "/api/music":
+                request.fulfill(json=[
+                    {"id":"one","title":"Desert winds","artist":"Fixture","duration":24,"approved":True},
+                    {"id":"two","title":"Canyon","artist":"Fixture","duration":16}])
+                return
+            if url.path == "/api/scripts":
+                request.fulfill(json=[{"id":"review","title":"Fixture script","sections":[
+                    {"heading":"Intro","text":"Synthetic opening"},{"heading":"End","text":"Synthetic closing"}]}])
+                return
+        route(request)
+
+    page.route("**/*",review_routes)
     page.goto("http://studio.test/")
     nav = page.get_by_role("navigation",name="Studio sections")
     dashboard = nav.get_by_role("button",name="Dashboard")
@@ -126,6 +140,23 @@ with sync_playwright() as pw:
             assert save.get_attribute("aria-describedby") is None
             print("Save button describes unsaved changes only while dirty.")
         print("Partial save, dirty-state retention and successful retry checks passed.")
+
+    if 'id="track-summary"' in (web/"workspace.js").read_text(encoding="utf8"):
+        nav.get_by_role("button",name="Music Library").click()
+        expect(page.locator("#track-summary")).to_have_text("2 of 2 tracks")
+        page.locator("#track-search").fill("  winds  ")
+        expect(page.locator("#track-summary")).to_have_text("1 of 2 tracks")
+        page.locator("#track-list summary").click()
+        expect(page.locator("audio")).to_have_attribute("aria-label","Preview Desert winds")
+        page.locator("#track-filter").select_option("excluded")
+        expect(page.locator("#track-summary")).to_have_text("0 of 2 tracks")
+        print("Music filter, result count and preview label passed.")
+
+        nav.get_by_role("button",name="Script Studio").click()
+        expect(page.locator('input[name="duration"]')).to_have_attribute("placeholder","For example, 60 seconds")
+        page.get_by_role("combobox",name="Saved scripts").select_option("review")
+        expect(page.get_by_role("button",name="Regenerate section 2")).to_be_visible()
+        print("Script duration hint and section action names passed.")
 
     assert not errors, errors
     print("Studio Chromium: named navigation, Enter/Space, canceled dirty navigation, current-page state and four viewport checks passed.")
