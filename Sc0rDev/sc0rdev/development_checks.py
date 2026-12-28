@@ -27,6 +27,13 @@ assert short_candidates(invalid+good) == good[:0:-1]
 assert short_candidates([dict(sample,score=.65)]) == []
 assert short_candidates([sample,dict(sample,score=.9)]) == [dict(sample,score=.9)]
 """,
+    "F03.05": """
+from studio.visual import distance
+assert distance(b'',b'') == 1.0
+assert distance(b'abc',b'a') == 1.0
+assert distance(bytes([0,255]),bytes([0,255])) == 0
+assert distance(bytes([0,255]),bytes([255,0])) == 1.0
+""",
     "F04.01": """
 from studio.transcribe import caption_cues
 a=dict(start=8.,end=9.,text='later')

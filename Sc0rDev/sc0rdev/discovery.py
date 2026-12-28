@@ -8,8 +8,8 @@ from . import repository as repo
 from .development_checks import CHECKS as INVARIANTS
 from .roadmap import digest
 
-RECEIPT = "development-readiness.json"
-POLICY = "studio-function-implementation-v1"
+RECEIPT = "development-readiness-v2.json"
+POLICY = "studio-function-implementation-v2"
 BOOTSTRAP = tuple(f"D{i:02}" for i in range(1,8))
 
 # Capabilities specify existing execution boundaries and acceptance, not patches.
@@ -22,6 +22,9 @@ CAPABILITIES = {
                ("F02",), ()),
     "F03.02": ("studio/visual.py", "region",
                "Clamp grayscale frame rectangle coordinates to the image bounds before extracting pixels. Preserve row-major bytes, return empty bytes for empty rectangles, and never index past available bytes.",
+               ("F02",), ()),
+    "F03.05": ("studio/visual.py", "distance",
+               "Return 1.0 for an empty or unequal-length pair before the existing average. Preserve the existing normalized distance calculation for nonempty equally sized frame signatures.",
                ("F02",), ()),
     "F04.01": ("studio/transcribe.py", "caption_cues",
                "Return caption cues sorted by start time, preserving input order for equal starts and without changing the text or valid timings. Skip cues with nonfinite timing.",
