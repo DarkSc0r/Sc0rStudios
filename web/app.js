@@ -223,13 +223,13 @@ function queued(result){if(result.job){setDirty(false);nav("queue");notice(resul
 async function pickFiles(){
   await act(async()=>{
     const button=document.querySelector('button[onclick="pickFiles()"]');
-    if(button){button.disabled=true;button.setAttribute("aria-busy","true")}
+    if(button){button.disabled=true;button.setAttribute("aria-busy","true");button.textContent="Opening file picker…"}
     try{
       const result=await post("/api/projects/"+state.projectId+"/pick");
       if(result.cancelled)notice("No files selected");
       else queued(result);
     }finally{
-      if(button){button.removeAttribute("aria-busy");button.disabled=false}
+      if(button){button.removeAttribute("aria-busy");button.disabled=false;button.textContent="Choose files"}
     }
   });
 }
