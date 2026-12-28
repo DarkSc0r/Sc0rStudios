@@ -382,7 +382,7 @@ function publishingView(c,p){
   c.innerHTML='<div class="panel highlight"><h2>Manual upload package</h2><p class="muted">Drafts require final creative review. Nothing is uploaded automatically.</p>'+
     '<span class="pill warn">'+esc(d.status)+'</span></div>'+
     '<div class="stack" style="margin-top:16px">'+fields.map(([key,label])=>
-      '<div class="panel"><div class="row"><h2>'+label+'</h2><button class="secondary" data-copy="'+key+'">Copy</button></div>'+
+      '<div class="panel"><div class="row"><h2>'+label+'</h2><button class="secondary" data-copy="'+key+'" aria-label="Copy '+esc(label.toLowerCase())+'">Copy</button></div>'+
       '<textarea id="publish-'+key+'" aria-label="'+esc(label)+'">'+esc(d[key])+'</textarea></div>').join("")+
     '<div class="panel"><h2>Chapters</h2><p class="muted small">'+esc(d.chapters_note)+'</p><pre>'+
     esc((d.chapters||[]).map(x=>x.time+" "+x.label).join("\n"))+'</pre><p class="muted">Tags: '+esc((d.tags||[]).join(", "))+'</p></div>'+
