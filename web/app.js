@@ -206,7 +206,7 @@ function importView(c,p) {
       esc(a.kind)+' · '+(a.media?sec(a.media.duration)+" · "+a.media.width+" × "+a.media.height+" · "+a.media.video_codec:"marker or text")+
       '<br>'+esc(a.path)+'</div>'+
       (["video","audio"].includes(a.kind)&&["importing","imported","needs_evidence"].includes(p.status)?
-        '<div class="field"><label>Recording start, local time (for InfoWriter)</label><input id="recording-start-'+a.id+'" placeholder="YYYY-MM-DD HH:MM:SS" value="'+esc(a.recording_start_local||"")+'"></div>'+
+        '<div class="field"><label for="recording-start-'+esc(a.id)+'">Recording start, local time (for InfoWriter)</label><input id="recording-start-'+a.id+'" placeholder="YYYY-MM-DD HH:MM:SS" value="'+esc(a.recording_start_local||"")+'"></div>'+
         '<label for="recording-role-'+a.id+'">Media role</label><select id="recording-role-'+a.id+'">'+
         (a.kind==="video"?["gameplay","clean","vod","vertical","replay","clip"]:["audio","microphone","game_audio"]).map(role=>
           '<option value="'+role+'" '+(a.role===role?"selected":"")+'>'+role.replaceAll("_"," ")+'</option>').join("")+'</select> '+
