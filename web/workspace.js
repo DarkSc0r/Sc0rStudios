@@ -241,7 +241,7 @@ function scriptEditor(draft){
     '<p id="script-count" class="muted"></p>'+
     draft.sections.map((section,index)=>'<div class="stack list-item" data-script-section><label class="field">Section name<input value="'+
       esc(section.heading)+'"></label><label class="field">Script<textarea>'+esc(section.text)+'</textarea></label>'+
-      '<button class="secondary" data-regenerate="'+index+'">Regenerate section</button></div>').join("")+
+      '<button class="secondary" data-regenerate="'+index+'" aria-label="Regenerate section '+(index+1)+'">Regenerate section</button></div>').join("")+
     (draft.hooks?.length?'<h3>Alternative hooks</h3><ol>'+draft.hooks.map(hook=>'<li>'+esc(hook)+'</li>').join("")+'</ol>':"")+
     '<label class="field">Revision request<textarea id="script-revision" data-filter placeholder="Make the opening more direct"></textarea></label>'+
     '<div class="button-row"><button class="primary" id="save-script-draft">Save script</button><button class="secondary" id="script-hooks">Generate alternative hooks</button>'+
