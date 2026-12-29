@@ -1,0 +1,152 @@
+{
+  "F05.01-shorts-qualified-plan": {
+    "child": "F05.01",
+    "title": "Use the same evidence filter for Shorts-only planning and export",
+    "file": "studio/editorial.py",
+    "edits": [
+      [
+        "        marked = [clip for clip in candidates if clip[\"format\"] == \"short\"]",
+        "        marked = media.short_candidates(candidates, data)"
+      ]
+    ],
+    "requires": []
+  },
+  "F03.02-skip-unscannable-focus": {
+    "child": "F03.02",
+    "title": "Reject empty second-pass budgets and footage too short to compare",
+    "file": "studio/visual.py",
+    "edits": [
+      [
+        "    anchors = []\n    for start, end in markers:",
+        "    if length < 24 or limit <= 0:\n        return []\n    anchors = []\n    for start, end in markers:"
+      ]
+    ],
+    "requires": []
+  },
+  "F05.02-visible-review-split": {
+    "child": "F05.02",
+    "title": "Distinguish author-supported duration from visually inferred duration in editorial review",
+    "file": "studio/editorial.py",
+    "edits": [
+      [
+        "            \"needs_visual_review\":sum(item[\"requires_visual_review\"] for item in usable)}",
+        "            \"needs_visual_review\":sum(item[\"requires_visual_review\"] for item in usable),\n            \"visual_review_seconds\":round(sum(item[\"end\"] - item[\"start\"] for item in usable\n                                               if item[\"requires_visual_review\"]), 3)}"
+      ]
+    ],
+    "requires": []
+  },
+  "F05.01-corroborated-shorts-uniqueness": {
+    "child": "F05.01",
+    "title": "Avoid surfacing multiple model-derived Shorts about the same recognized event",
+    "file": "studio/media.py",
+    "edits": [
+      [
+        "    for clip in sorted(valid, key=lambda item: (-item[\"score\"], not bool(item.get(\"marker\")))):\n        if any(core.overlapping_candidates(clip, old, assets) for old in selected):",
+        "    visual_events = set()\n    for clip in sorted(valid, key=lambda item: (-item[\"score\"], not bool(item.get(\"marker\")))):\n        identity = (clip.get(\"event_kind\"), \" \".join(clip.get(\"label\", \"\").casefold().split()))\n        if clip.get(\"corroborated\") and identity in visual_events:\n            continue\n        if any(core.overlapping_candidates(clip, old, assets) for old in selected):"
+      ],
+      [
+        "        selected.append(clip)\n    return selected[:5]",
+        "        selected.append(clip)\n        if clip.get(\"corroborated\") and identity[1]:\n            visual_events.add(identity)\n    return selected[:5]"
+      ]
+    ],
+    "requires": []
+  },
+  "F03.03-clip-cutaway-timeline": {
+    "child": "F03.03",
+    "title": "Treat a final confirmed away-program scene as active until the VOD ends",
+    "file": "studio/visual.py",
+    "edits": [
+      [
+        "                away_since = None\n    return spans",
+        "                away_since = None\n        if away_since is not None and max(0, away_since) < duration:\n            spans.append((max(0, away_since), duration))\n    return spans"
+      ]
+    ],
+    "requires": []
+  },
+  "F03.04-transparent-visual-review-count": {
+    "child": "F03.04",
+    "title": "Distinguish single-view visual leads from corroborated events in the evidence report",
+    "file": "studio/visual.py",
+    "edits": [
+      [
+        "    return candidates+accepted,report",
+        "    report[\"corroborated_events\"] = sum(item[\"corroborated\"] for item in report[\"events\"])\n    report[\"single_view_leads\"] = len(report[\"events\"]) - report[\"corroborated_events\"]\n    return candidates+accepted,report"
+      ]
+    ],
+    "requires": []
+  },
+  "F03.01-scan-cache-bounded-invalidation": {
+    "child": "F03.01",
+    "title": "Keep the current visual windows cached when a different recording becomes unavailable",
+    "file": "studio/visual.py",
+    "edits": [
+      [
+        "        current=source.stat()\n        if (current.st_size,current.st_mtime_ns)==tuple(identity[1:3]):",
+        "        try:\n            current=source.stat()\n        except OSError:\n            report[\"rejected\"].append({\"source\":asset[\"name\"],\"at\":0,\"reason\":\"Source disappeared during scan\"})\n            continue\n        if (current.st_size,current.st_mtime_ns)==tuple(identity[1:3]):"
+      ]
+    ],
+    "requires": []
+  },
+  "F05.03-plan-distinct-evidence": {
+    "child": "F05.03",
+    "title": "Track eligible evidence length excluded from the edit separately from unused candidate count",
+    "file": "studio/editorial.py",
+    "edits": [
+      [
+        "    plan[\"unused_evidence_count\"] = len({clip[\"id\"] for clip in candidates\n                                         if clip[\"confidence\"] >= .55 and clip[\"id\"] not in selected})",
+        "    unused = {clip[\"id\"]:clip for clip in candidates if clip[\"confidence\"] >= .55 and clip[\"id\"] not in selected}\n    plan[\"unused_evidence_count\"] = len(unused)\n    plan[\"unused_evidence_seconds_unmerged\"] = round(sum(clip[\"end\"] - clip[\"start\"] for clip in unused.values()),3)"
+      ]
+    ],
+    "requires": []
+  },
+  "F04.03-story-beat-provenance": {
+    "child": "F04.03",
+    "title": "Label story beats with creator, transcript, or corroborated visual evidence provenance",
+    "file": "studio/editorial.py",
+    "edits": [
+      [
+        "                                \"label\": item[\"label\"],\n                                \"event\":",
+        "                                \"label\": item[\"label\"],\n                                \"provenance\": (\"visual review\" if item[\"requires_visual_review\"] else\n                                               \"creator marker\" if item[\"candidate_id\"] in marker_labels else\n                                               \"transcript\" if any(text.startswith(\"Transcript:\") for text in item[\"evidence\"]) else \"other evidence\"),\n                                \"event\":"
+      ]
+    ],
+    "requires": []
+  },
+  "F05.02-exclude-padding-on-weak-cut": {
+    "child": "F05.02",
+    "title": "Give an explicit quality state when no evidence-qualified footage exists",
+    "file": "studio/editorial.py",
+    "edits": [
+      [
+        "            \"status\":\"short_on_evidence\" if seconds < target * .70 else \"within_budget\",",
+        "            \"status\":(\"no_qualified_footage\" if not usable else\n                      \"short_on_evidence\" if seconds < target * .70 else \"within_budget\"),"
+      ]
+    ],
+    "requires": []
+  },
+  "F03.03-timed-repetition-accounting": {
+    "child": "F03.03",
+    "title": "Record when repeated fingerprints, rather than absent footage, used the review budget",
+    "file": "studio/visual.py",
+    "edits": [
+      [
+        "    report[\"single_view_leads\"] = len(report[\"events\"]) - report[\"corroborated_events\"]",
+        "    report[\"single_view_leads\"] = len(report[\"events\"]) - report[\"corroborated_events\"]\n    report[\"repetition_skips\"] = sum(item[\"reason\"] in {\"Repeated visual transition\", \"Overlapping visual review window\"}\n                                     for item in report[\"rejected\"])"
+      ]
+    ],
+    "requires": [
+      "F03.04-transparent-visual-review-count"
+    ]
+  },
+  "F05.01-short-source-availability": {
+    "child": "F05.01",
+    "title": "Skip Shorts with missing picture sources before ranking a render plan",
+    "file": "studio/media.py",
+    "edits": [
+      [
+        "        score, start, end = (clip.get(key) for key in (\"score\", \"start\", \"end\"))",
+        "        if data and clip.get(\"asset_id\") not in assets:\n            continue\n        score, start, end = (clip.get(key) for key in (\"score\", \"start\", \"end\"))"
+      ]
+    ],
+    "requires": []
+  }
+}

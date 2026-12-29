@@ -25,6 +25,22 @@ Create a private JSON mapping locally and run `python tools/measure_style_refere
 
 The report measures mapped coverage, shot duration, speed, and reused original footage. Confirm the timing from your own edit before setting the confirmation flag. The tool prints the report locally and leaves the media and preferences intact.
 
+### Adaptive footage and Style DNA checkpoint
+
+- The real 6h21m NeoTech test screened 44 windows, including eight adaptive samples. It reused 36 cached observations. Four candidate visual transitions failed semantic confirmation. An 84-second evidence-based first cut remained appropriate for the existing markers. The three-minute target was reported as short on evidence and one deterministic plan comparison kept the original.
+- The reference matcher recovered the original timing for three of four sampled shots at a half-second stride using an existing Studio cut and the actual raw recordings. The ambiguous shot remained unresolved. This validates matching against real media, with human editor validation still pending.
+- The 0.3.0 watcher has another twelve bounded backend scopes in footage coverage, Shorts eligibility and editorial review. The previous eight checkpoints passed Docker unit and Chromium checks and were integrated.
+
+### Import and compare Style DNA references
+
+Use `python tools/style_dna.py edl manifest.json` for a cuts-only CMX video EDL with non-drop integer frame rate. The manifest gives `reference`, `edl`, `fps`, optional `timeline_start` and a `reels` object keyed by reel name. Each reel has a relative `path` and optional source `start` timecode.
+
+Use `match` with reference `cuts` containing `cut_start` and `cut_end`, and original `search` ranges containing the reel `source`, `start`, and `end`. Times use seconds. Matching is limited to the supplied search ranges. Leave ambiguous or altered shots unresolved until manually checked. For long footage, search around likely events in manageable batches.
+
+Use `measure` on reviewed `cuts` with `source`, `source_start`, and `source_end` filled in and `confirmed` set to true. `save-profile` also uses an `editor` name and editable `preferences`. `combine` accepts confirmed `editors` and an explicit `approved` flag, and can save the result under an optional `combined_name`. `compare` takes two metric objects named `reference` and `studio`. Reports are local and original media is referenced in place.
+
+The existing project API accepts `PATCH /api/projects/{id}/editorial` with `target_minutes`, `replan_attempts` (zero or one), and optional `style_editor` (a confirmed profile name). An explicit JSON null clears a target or profile. Replanning only compares evidence-qualified selections during planning and never changes an already rendered or approved edit.
+
 ## Clean-gameplay and overnight development checkpoint
 
 - Local integration commits: `1a47bdc` (clean-gameplay production), `debf257` (reviewed autonomous changes), and `e92d258` (overnight toolkit and scopes). No release or public synchronization was performed.

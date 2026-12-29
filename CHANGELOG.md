@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Focus additional footage samples around persistent changes and marked events. Require repeat temporal evidence before using a visual-only progression event in the first cut.
+- Review episode coverage against a project target and optionally compare one bounded alternate plan.
+- Import cuts-only reference timelines and match reference shots to bounded original-footage ranges. Add confirmed editor profiles, approved style combinations and metric comparisons.
+- Require two agreeing audio alignment samples before shifting the timestamps of long OBS stems.
+
 - Allocate no-mic gameplay screening by recording length. Screen persistent changes and exclude routine camera movement from semantic review.
 - Prioritize marked progression in episode planning, accept explicit duration budgets such as `12 min`, and keep unverified visual leads out of automatic Shorts selection.
 - Pair separately imported OBS microphone and gameplay audio by recording start. Use approved gameplay stems for final mix and Shorts while retaining microphone files as analysis inputs.

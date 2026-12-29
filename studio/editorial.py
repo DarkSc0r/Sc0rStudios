@@ -7,10 +7,37 @@ from pathlib import Path
 from . import core, local_ai, media
 
 
+def editorial_options(value):
+    target = value.get("target_minutes")
+    retries = value.get("replan_attempts", 1)
+    if target is not None and (type(target) is not int or not 1 <= target <= 60):
+        raise ValueError("Set an episode target between 1 and 60 minutes")
+    if type(retries) is not int or retries not in (0, 1):
+        raise ValueError("Use zero or one automatic planning revision")
+    name = value.get("style_editor")
+    if name is not None and (not isinstance(name,str) or not name.strip() or len(name)>100):
+        raise ValueError("Use a confirmed editor profile name up to 100 characters")
+    return {"target_minutes":target,"replan_attempts":retries, **({"style_editor":name.strip()} if name else {})}
+
+
+def duration_review(plan):
+    usable = [item for item in plan["segments"] if item["confidence"] >= .55]
+    seconds = sum(item["end"] - item["start"] for item in usable)
+    target = plan["target_seconds"]
+    return {"evidence_seconds":round(seconds, 3), "budget_seconds":target,
+            "status":"short_on_evidence" if seconds < target * .70 else "within_budget",
+            "needs_visual_review":sum(item["requires_visual_review"] for item in usable)}
+
+
 def plan_episode(data: dict, candidates: list[dict], should_cancel) -> dict:
     series = core.profile_for(data["series_id"])
     preferences = core.accepted_preferences(data["series_id"])
-    target = preferences.get("episode_duration", "short")
+    options = editorial_options(data.get("editorial_options") or {})
+    if options.get("style_editor"):
+        from .style_import import approved_preferences
+        preferences = {**preferences, **approved_preferences(options["style_editor"])}
+    target = options["target_minutes"] or preferences.get("episode_duration", "short")
+    target = f"{target} min" if isinstance(target, int) else target
     mode = data.get("detected_mode") or data.get("mode", "full_package")
     labels = {"funny": ("funny", "fail"), "progression": ("quest", "progress", "automation", "showcase")}
     if mode in labels:
@@ -19,7 +46,7 @@ def plan_episode(data: dict, candidates: list[dict], should_cancel) -> dict:
         if not filtered:
             raise ValueError("No matching marked footage. Import relevant markers or choose another production mode.")
         candidates = filtered
-    if mode == "recap":
+    if mode == "recap" and options["target_minutes"] is None:
         target = "short"
     if mode in {"shorts", "repurpose"}:
         marked = [clip for clip in candidates if clip["format"] == "short"]
@@ -43,9 +70,32 @@ def plan_episode(data: dict, candidates: list[dict], should_cancel) -> dict:
             not (clip.get("marker") and any(word in clip["label"].casefold() for word in progression)),
             -clip["score"]))
     plan = core.create_plan(data, candidates, target)
+    review = duration_review(plan)
+    if (review["status"] == "short_on_evidence" and len(candidates) > len(plan["segments"])
+            and options["replan_attempts"] and mode not in {"shorts", "repurpose"}):
+        if should_cancel():
+            raise media.Cancelled()
+        ranked = sorted(candidates,key=lambda clip: (clip["confidence"] < .55,
+                         bool(clip.get("requires_visual_review")), -(clip["end"] - clip["start"]), -clip["score"]))
+        alternate = core.create_plan(data, ranked, target)
+        revised = duration_review(alternate)
+        adopted = (len(alternate["segments"]) >= len(plan["segments"])
+                   and revised["evidence_seconds"] > review["evidence_seconds"] + 5
+                   and revised["needs_visual_review"] <= review["needs_visual_review"])
+        if adopted:
+            plan, review = alternate, revised
+        review["automatic_replan"] = "adopted" if adopted else "kept original"
+    plan["editorial_review"] = review
+    if review["status"] == "short_on_evidence" and mode not in {"shorts", "repurpose"}:
+        plan["warnings"].append("The footage evidence falls short of the episode target. Review unused events or add confirmed evidence.")
+    plan["duration_coverage"] = round(min(1.0, plan["duration"] / plan["target_seconds"]), 3)
+    selected = {segment["candidate_id"] for segment in plan["segments"]}
+    plan["unused_evidence_count"] = len({clip["id"] for clip in candidates
+                                         if clip["confidence"] >= .55 and clip["id"] not in selected})
     plan["style_snapshot"] = {
         "version": 1, "series_id": data["series_id"], "mode": mode,
         "episode_duration": target, "pacing": preferences.get("pacing", ""),
+        "editor_profile": options.get("style_editor"),
         "narration_style": preferences.get("narration_style", ""),
         "thumbnail_word_target": preferences["learned_thumbnail_words"],
         "music_gain": preferences["learned_music_gain"],
@@ -54,11 +104,14 @@ def plan_episode(data: dict, candidates: list[dict], should_cancel) -> dict:
                 and any(text.startswith("Transcript:") and len(text.split()) >= 8
                         for text in item["evidence"])]
     if plan["segments"]:
+        marker_labels = {clip["id"]: clip["label"].casefold() for clip in candidates if clip.get("marker")}
         plan["story_beats"] = [{"id": item["candidate_id"],
                                 "role": "standalone" if len(plan["segments"]) == 1 else
                                         "opening" if i == 0 else
                                         "closing" if i == len(plan["segments"]) - 1 else "development",
                                 "label": item["label"],
+                                "event": next((kind for kind in ("quest", "automation", "progress", "showcase", "failure")
+                                               if kind in marker_labels.get(item["candidate_id"], "")), item.get("event_kind")),
                                 "seconds": round(item["end"] - item["start"], 3)}
                                for i, item in enumerate(plan["segments"])]
     if not evidence or not data.get("ollama_preflight", {}).get("available", True):

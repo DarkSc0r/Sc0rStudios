@@ -5,8 +5,8 @@ from pathlib import Path
 
 from .roadmap import digest
 
-POLICY = "studio-routine-implementation-v5"
-RECEIPT = "autonomous-standing-v5.json"
+POLICY = "studio-routine-implementation-v6"
+RECEIPT = "autonomous-standing-v6.json"
 WINDOW = 30
 FILES = {"web/app.js", "web/workspace.js", "web/style.css", "studio/scripts.py"}
 PARENTS = {"S01", "S02", "S03"}
@@ -19,7 +19,7 @@ ACTIVE = {"Preparing", "Running", "Reviewing"}
 FINAL = {"Checkpointed", "Set aside"}
 SCOPES = json.loads(Path(__file__).with_name("rolling_scopes.json").read_text(encoding="utf8"))
 EXACT_SCOPES = {}
-for name in ("rolling_batch_3.json", "rolling_batch_4.json", "rolling_batch_5.json"):
+for name in ("rolling_batch_3.json", "rolling_batch_4.json", "rolling_batch_5.json", "rolling_batch_6.json"):
     BATCH = json.loads(Path(__file__).with_name(name).read_text(encoding="utf8"))
     if SCOPES.keys() & BATCH.keys():
         raise ValueError("Duplicate standing scope identifier")
@@ -50,7 +50,7 @@ def allowed(key, row):
     edits = item["edits"]
     parent, filename = row["parent_id"], item["file"]
     stable_ui = parent in PARENTS and row["version"] == "0.2.2" and filename in FILES
-    production = key in BATCH and row["version"] == "0.3.0" and filename in PRODUCTION_FILES.get(parent, ())
+    production = key in EXACT_SCOPES and row["version"] == "0.3.0" and filename in PRODUCTION_FILES.get(parent, ())
     return ((stable_ui or production) and row["parent_risk"] in {"low", "medium"}
             and row["work_type"] == "bounded_implementation" and row["preferred_routing"] == "ollama-first"
             and key.startswith(row["id"]+"-")

@@ -369,7 +369,7 @@ def make_thumbnails(data: dict, plan: dict) -> list[dict]:
     if not selected:
         return []
     choices = [selected[0], selected[len(selected) // 2], selected[-1]]
-    title = data["title"].split("—")[0].split("|")[0].strip()
+    title = data["title"].split("â€”")[0].split("|")[0].strip()
     words = title.upper().split()
     default_words = core.accepted_preferences(data["series_id"])["learned_thumbnail_words"]
     max_words = int(data.get("thumbnail_max_words", default_words))
@@ -427,10 +427,10 @@ def short_candidates(candidates: list[dict], data=None) -> list[dict]:
         score, start, end = (clip.get(key) for key in ("score", "start", "end"))
         if (clip.get("format") == "short" and all(type(value) in (int, float) and math.isfinite(value)
                                                   for value in (score, start, end))
-                and score >= .7 and 0 <= start < end
-                and (not clip.get("requires_visual_review") or clip.get("marker"))):
+                and score >= .7 and start >= 0 and end - start >= 3
+                and (not clip.get("requires_visual_review") or clip.get("marker") or clip.get("corroborated"))):
             valid.append(clip)
-    for clip in sorted(valid, key=lambda item: -item["score"]):
+    for clip in sorted(valid, key=lambda item: (-item["score"], not bool(item.get("marker")))):
         if any(core.overlapping_candidates(clip, old, assets) for old in selected):
             continue
         selected.append(clip)
@@ -480,7 +480,7 @@ def short_covers(data: dict, candidates: list[dict], progress=lambda *_: None,
         audio = gameplay_audio(data, source, c["start"], duration) if source_audio and not narration else None
         picture, picture_start = short_picture(data, source, c["start"], duration)
         native = picture.get("role") == "vertical"
-        marker_title = re.sub(r"^(?:potential short|short)(?:\s*[-–:]\s*)?", "",
+        marker_title = re.sub(r"^(?:potential short|short)(?:\s*[-â€“:]\s*)?", "",
                               c["label"], flags=re.IGNORECASE).strip()
         if marker_title.lower() in {"spoken moment", ""}:
             marker_title = data["title"]

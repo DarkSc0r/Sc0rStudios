@@ -784,6 +784,8 @@ def create_plan(data: dict, found: list[dict], duration_target: str = "short") -
                          "start": candidate["start"], "end": candidate["end"],
                          "timeline_start": round(cursor, 3), "label": candidate["label"],
                          "confidence": candidate["confidence"],
+                         "event_kind": candidate.get("event_kind"),
+                         "requires_visual_review": bool(candidate.get("requires_visual_review")),
                          "evidence": candidate["evidence"]})
         cursor += length
     return {"production_quality": "evidence_based" if any(

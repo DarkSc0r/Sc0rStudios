@@ -19,15 +19,16 @@ def _sample(asset: dict, start: float, duration: float):
     return np.frombuffer(result.stdout, dtype="<i2").astype("float64")
 
 
-def correlate(source: dict, target: dict, offset: float) -> dict | None:
+def correlate(source: dict, target: dict, offset: float, *, anchor: float = 2.0) -> dict | None:
     """Refine a timestamp offset only when both tracks contain the same sound."""
     try:
         import numpy as np
     except ImportError:
         return None
-    source_start = max(2.0, 2.0 - offset)
+    source_start = max(anchor, 2.0 - offset)
     target_start = source_start + offset - 2
-    if source_start + WINDOW_SECONDS > source["media"]["duration"]:
+    if (source_start + WINDOW_SECONDS > source["media"]["duration"]
+            or target_start + WINDOW_SECONDS + 4 > target["media"]["duration"]):
         return None
     reference = _sample(source, source_start, WINDOW_SECONDS)
     search = _sample(target, target_start, WINDOW_SECONDS + 4)
@@ -56,6 +57,24 @@ def correlate(source: dict, target: dict, offset: float) -> dict | None:
             "confidence": round(confidence, 3), "method": "audio correlation"}
 
 
+def corroborated_alignment(source, target, offset, should_cancel):
+    from .media import Cancelled
+
+    first = correlate(source,target,offset)
+    usable = min(source["media"]["duration"], target["media"]["duration"] - offset) - max(0, -offset)
+    if usable < 120:
+        return first
+    if should_cancel():
+        raise Cancelled()
+    second = correlate(source,target,offset,anchor=max(2.0, -offset) + usable * .70)
+    if first and second and abs(first["offset"] - second["offset"]) <= .15:
+        return {"offset":round((first["offset"] + second["offset"])/2,4),
+                "confidence":min(first["confidence"],second["confidence"]),
+                "method":"audio correlation at two points"}
+    return {"offset":offset,"method":"recording timestamps",
+            "note":"A shared audio offset could not be confirmed near both ends"}
+
+
 def build(data: dict, should_cancel) -> None:
     from .media import Cancelled
 
@@ -78,7 +97,7 @@ def build(data: dict, should_cancel) -> None:
         target, offset = matches[0]
         key = asset["id"] + ":" + target["id"]
         identity = [asset.get("file_stamp") or asset.get("fingerprint"),
-                    target.get("file_stamp") or target.get("fingerprint"), asset.get("role")]
+                    target.get("file_stamp") or target.get("fingerprint"), asset.get("role"), 2]
         tracks = [asset.get("sync_audio_track", 0), target.get("sync_audio_track", 0)]
         if key in previous and previous[key].get("timestamp_offset") == offset and (
                 all(identity) and previous[key].get("sources") == identity
@@ -91,7 +110,7 @@ def build(data: dict, should_cancel) -> None:
         if (asset.get("role") != "microphone" and asset["media"]["audio_streams"]
                 and target["media"]["audio_streams"]):
             try:
-                refined = correlate(asset, target, offset)
+                refined = corroborated_alignment(asset, target, offset, should_cancel)
             except (OSError, subprocess.TimeoutExpired):
                 pass
         links[key] = {**(refined or {"offset": offset, "method": "recording timestamps"}),

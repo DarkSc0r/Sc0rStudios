@@ -577,6 +577,25 @@ async def save_voice_recording(project_id: str, block_id: str,
     return block
 
 
+@app.patch("/api/projects/{project_id}/editorial")
+def save_editorial_options(project_id: str, payload: dict):
+    from . import editorial
+    data = core.project(project_id)
+    if any(job["state"] in {"queued", "running", "waiting_for_resources", "pausing", "cancelling"}
+           for job in jobs.list_jobs(project_id)):
+        raise HTTPException(409, "Wait for active production before changing planning settings")
+    try:
+        options = editorial.editorial_options({**data.get("editorial_options", {}), **payload})
+        if options.get("style_editor"):
+            from .style_import import approved_preferences
+            approved_preferences(options["style_editor"])
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from error
+    data["editorial_options"] = options
+    core.save_project(data)
+    return options
+
+
 @app.post("/api/projects/{project_id}/approve")
 def approve(project_id: str, payload: dict):
     data = core.project(project_id)
