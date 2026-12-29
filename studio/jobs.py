@@ -418,7 +418,11 @@ def _stage(stage: str, project_id: str, progress, should_cancel) -> None:
                               "format": "short" if moment["confidence"] >= .78 and end-start >= 10
                               else "episode"})
         deep_report = {"ran":False,"rejected":[],"events":[]}
-        if sum(clip["confidence"] >= .55 for clip in found) < 3 or discovered:
+        clean_seconds = sum(float(asset["media"]["duration"]) for asset in data["assets"]
+                            if asset["kind"] == "video" and asset.get("role") in {"clean", "gameplay"}
+                            and asset.get("media", {}).get("duration"))
+        if (sum(clip["confidence"] >= .55 for clip in found) < 3 or discovered
+                or (speech_segments == 0 and clean_seconds >= 1800)):
             found, deep_report = visual.deep_screen(data,found,folder/"Analysis"/"visual-screen",
                                                     should_cancel,progress,
                                                     vision=bool(core.settings().get("visual_analysis")))
