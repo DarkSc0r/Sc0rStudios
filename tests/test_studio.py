@@ -58,12 +58,22 @@ class StudioTests(unittest.TestCase):
         responses = [{"done": True, "response": '{"moments":"invalid"}'},
                      {"done": True, "response": '{"moments":['},
                      {"done": True, "response": '{"moments":[]}'}]
-        with patch.object(local_ai, "selected_model", return_value="test-model"), \
-             patch.object(local_ai, "_request", side_effect=responses) as request:
+        with (patch.object(local_ai, "selected_model", return_value="test-model"),
+              patch("studio.resources.memory", return_value={"available_gb":16}),
+              patch("studio.resources.vram_usage", return_value={"used_gb":0}),
+              patch.object(local_ai, "_request", side_effect=responses) as request):
             self.assertEqual(local_ai.structured(prompt, ["moments"]), {"moments": []})
             self.assertEqual(request.call_count, 3)
             self.assertEqual(local_ai.structured(prompt, ["moments"]), {"moments": []})
             self.assertEqual(request.call_count, 3)
+
+    def test_local_ai_defers_before_contacting_ollama_under_memory_pressure(self):
+        with (patch("studio.resources.memory", return_value={"available_gb":4}),
+              patch("studio.resources.vram_usage", return_value={"used_gb":0}),
+              patch.object(local_ai,"_request") as request):
+            with self.assertRaisesRegex(RuntimeError,"Insufficient free RAM"):
+                local_ai.structured("memory-pressure-"+uuid.uuid4().hex,["moments"],model="test-model")
+        request.assert_not_called()
 
     def test_large_model_is_not_selected_as_fallback(self):
         models = [{"name": "qwen3.8:27b", "size": 18_000_000_000},
