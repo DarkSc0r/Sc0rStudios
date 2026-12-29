@@ -379,11 +379,26 @@ def analyze_transcript(segments: list[dict], should_cancel=lambda: False) -> lis
 
 
 def vision_model() -> str | None:
-    models = installed_models()
-    supported = [model for model in models if 0 < model.get("size", 0) <= 8_000_000_000
-                 and any(token in model.get("name", "").lower()
-                         for token in ("qwen2.5vl", "qwen2-vl", "llava", "moondream"))]
-    return min(supported, key=lambda model: model["size"])["name"] if supported else None
+    preferred = core.settings().get("ollama_model")
+    models = [model for model in installed_models()
+              if model.get("name") and 0 < model.get("size", 0) <= 8_000_000_000
+              and "cloud" not in model["name"].casefold()
+              and not model.get("remote_host") and not model.get("remote_model")]
+    for model in sorted(models, key=lambda item: (item["name"] != preferred, item["size"], item["name"])):
+        name = model["name"]
+        try:
+            details = _request("/api/show", {"model": name})
+        except OllamaError:
+            continue
+        if details.get("remote_host") or details.get("remote_model"):
+            continue
+        capabilities = details.get("capabilities")
+        if isinstance(capabilities, list):
+            if "vision" in capabilities:
+                return name
+        elif any(token in name.casefold() for token in ("qwen2.5vl", "qwen2-vl", "llava", "moondream")):
+            return name
+    return None
 
 
 def describe_frame(image: bytes, model: str) -> str:

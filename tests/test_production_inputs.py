@@ -1,6 +1,7 @@
 from unittest import TestCase
+from unittest.mock import patch
 
-from studio import core, jobs, media, style_reference
+from studio import core, jobs, local_ai, media, style_reference
 
 
 def asset(identifier, role, seconds=90, start=0, kind="audio"):
@@ -34,6 +35,18 @@ class ProductionInputTests(TestCase):
                 "format":"short","requires_visual_review":True}
         marked = dict(lead, id="marked", marker={"label":"Potential Short"})
         self.assertEqual(media.short_candidates([lead, marked]), [marked])
+
+    def test_vision_model_checks_capabilities_and_excludes_cloud_aliases(self):
+        models = [{"name":"example-cloud","size":1},{"name":"configured","size":3},
+                  {"name":"regular","size":2},{"name":"vision","size":4}]
+        with (patch.object(core,"settings",return_value={"ollama_model":"configured"}),
+              patch.object(local_ai,"installed_models",return_value=models),
+              patch.object(local_ai,"_request",side_effect=[
+                  {"capabilities":["completion"]}, {"capabilities":["completion"]},
+                  {"capabilities":["vision"]}]) as request):
+            self.assertEqual(local_ai.vision_model(), "vision")
+        self.assertEqual([args.args[1]["model"] for args in request.call_args_list],
+                         ["configured","regular","vision"])
 
     def test_measure_reference_coverage_and_overlap(self):
         spans = [{"source":"raw","source_start":15,"source_end":25,"cut_start":1,"cut_end":6},
