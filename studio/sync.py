@@ -12,7 +12,7 @@ def _sample(asset: dict, start: float, duration: float):
     import numpy as np
     result = subprocess.run([str(core.FFMPEG), "-hide_banner", "-loglevel", "error", "-ss",
                              str(start), "-i", asset["path"], "-t", str(duration), "-vn",
-                             "-map", "0:a:0", "-ac", "1", "-ar", str(RATE), "-f", "s16le", "-"],
+                             "-map", f"0:a:{core.audio_track(asset, 'sync')}", "-ac", "1", "-ar", str(RATE), "-f", "s16le", "-"],
                             capture_output=True, timeout=25)
     if result.returncode:
         return np.array([])
@@ -57,36 +57,44 @@ def correlate(source: dict, target: dict, offset: float) -> dict | None:
 
 
 def build(data: dict, should_cancel) -> None:
-    from datetime import datetime
     from .media import Cancelled
 
-    clean = [asset for asset in data["assets"] if asset.get("role") == "clean"]
+    picture = [asset for asset in data["assets"] if asset["kind"] == "video"
+               and asset.get("role") in {"clean", "gameplay"}]
     previous = core.read_json(core.project_path(data["id"]) / "Analysis" / "sync.json", {})
     links = {}
     for asset in data["assets"]:
         stamp = asset.get("recording_start_local")
         if not stamp or asset.get("role") == "clean" or asset["kind"] not in {"video", "audio"}:
             continue
-        start = datetime.fromisoformat(stamp)
-        matches = [(target, (start - datetime.fromisoformat(target["recording_start_local"])).total_seconds())
-                   for target in clean if target.get("recording_start_local")]
-        matches = [(target, offset) for target, offset in matches if abs(offset) <= 12]
+        matches = [(target, offset) for target in picture if target["id"] != asset["id"]
+                   and (offset := core.recording_offset(asset, target)) is not None]
+        clean = [match for match in matches if match[0]["role"] == "clean"]
+        matches = clean or matches
         if len(matches) != 1:
             continue
         if should_cancel():
             raise Cancelled()
         target, offset = matches[0]
         key = asset["id"] + ":" + target["id"]
-        if key in previous and previous[key].get("timestamp_offset") == offset:
+        identity = [asset.get("file_stamp") or asset.get("fingerprint"),
+                    target.get("file_stamp") or target.get("fingerprint"), asset.get("role")]
+        tracks = [asset.get("sync_audio_track", 0), target.get("sync_audio_track", 0)]
+        if key in previous and previous[key].get("timestamp_offset") == offset and (
+                all(identity) and previous[key].get("sources") == identity
+                and previous[key].get("tracks", [0, 0]) == tracks):
             links[key] = previous[key]
             continue
         refined = None
-        if asset["media"]["audio_streams"] and target["media"]["audio_streams"]:
+        # An isolated mic and a clean game track usually contain different signals.
+        # A lucky correlation there is weaker than explicit OBS recording timestamps.
+        if (asset.get("role") != "microphone" and asset["media"]["audio_streams"]
+                and target["media"]["audio_streams"]):
             try:
                 refined = correlate(asset, target, offset)
             except (OSError, subprocess.TimeoutExpired):
                 pass
         links[key] = {**(refined or {"offset": offset, "method": "recording timestamps"}),
-                      "timestamp_offset": offset}
+                      "timestamp_offset": offset, "sources": identity, "tracks": tracks}
     data["audio_sync"] = links
     core.atomic_json(core.project_path(data["id"]) / "Analysis" / "sync.json", links)

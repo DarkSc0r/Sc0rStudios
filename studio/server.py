@@ -112,6 +112,8 @@ class Revision(BaseModel):
 class RecordingStart(BaseModel):
     timestamp: str
     role: str | None = None
+    analysis_audio_track: int | None = Field(default=None, strict=True, ge=0)
+    sync_audio_track: int | None = Field(default=None, strict=True, ge=0)
 
 
 @app.get("/")
@@ -416,6 +418,17 @@ def set_recording_start(project_id: str, asset_id: str, payload: RecordingStart)
                  else {"microphone", "game_audio", "audio"})
         if payload.role is not None and payload.role not in valid:
             raise ValueError("Choose a valid media role")
+        tracks = {key: getattr(payload, key) for key in ("analysis_audio_track", "sync_audio_track")
+                  if getattr(payload, key) is not None}
+        if any(track >= asset.get("media", {}).get("audio_streams", 0) for track in tracks.values()):
+            raise ValueError("Select an audio track present in the recording")
+        if "analysis_audio_track" in payload.model_fields_set:
+            previous_track = asset.get("analysis_audio_track", 0)
+            if (payload.analysis_audio_track or 0) != previous_track:
+                asset.pop("transcript", None)
+            if payload.analysis_audio_track is None:
+                asset.pop("analysis_audio_track", None)
+        asset.update(tracks)
         asset["recording_start_local"] = value or None
         if payload.role:
             asset["role"] = payload.role

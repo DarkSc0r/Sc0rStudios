@@ -192,7 +192,28 @@ class Docker:
                 "checks":["non-root","no capabilities","no new privileges","loopback only",
                           "readonly source","readonly root","guest-only temporary writes","no Docker socket"]}
 
-    def validate(self, tree, check, *, evidence=None):
+    def invariant_status(self, tree, invariant):
+        """Inspect the reviewed acceptance condition on the unmodified baseline."""
+        from .development_checks import CHECKS as cases
+        if invariant not in cases:
+            raise Blocked("Unknown baseline invariant")
+        self.probe()
+        with tempfile.TemporaryDirectory(prefix="sc0rdev-invariant-") as tmp:
+            directory = Path(tmp)
+            source = directory/"input"
+            source.mkdir()
+            revision = snapshot(tree,source)
+            script = ("import sys\nsys.path.insert(0, '/sc0r-input')\ntry:\n"
+                      + " exec(" + repr(cases[invariant]) + ")\n"
+                      + "except (AssertionError, KeyError, TypeError, ValueError):\n print('SC0R_BASELINE_GAP')\n"
+                      + "else:\n print('SC0R_BASELINE_SATISFIED')\n")
+            code,out = self._execute(directory,script,self.timeout)
+        result = out.strip().splitlines()[-1:]
+        if code or result not in (["SC0R_BASELINE_GAP"],["SC0R_BASELINE_SATISFIED"]):
+            raise Blocked("Could not verify the development invariant on the baseline")
+        return {"snapshot_sha256":revision,"satisfied":result==["SC0R_BASELINE_SATISFIED"]}
+
+    def validate(self, tree, check, *, evidence=None, invariant=None):
         if check not in CHECKS:
             raise Blocked("No fixed sandbox adapter for " + check)
         proof = self.probe()
@@ -201,7 +222,16 @@ class Docker:
             source = directory/"input"
             source.mkdir()
             proof["snapshot_sha256"] = snapshot(tree,source)
+            if invariant and check != "studio-unittest":
+                raise Blocked("Only the isolated unit runner accepts development invariants")
             code,out = self._execute(directory,RUN_BROWSER if check == "studio-browser" else RUN_TESTS,self.timeout)
+            if code == 0 and invariant:
+                from .development_checks import CHECKS as development_checks
+                if invariant not in development_checks:
+                    raise Blocked("No reviewed invariant for " + invariant)
+                script = "import sys; sys.path.insert(0, '/sc0r-input')\n" + development_checks[invariant]
+                code,details = self._execute(directory,script,self.timeout)
+                out += details if code else "\nDevelopment invariant passed: " + invariant
         if evidence is not None:
             evidence.write_text(json.dumps({**proof,"exit_code":code,"output":out},indent=2),encoding="utf-8")
         if code != 0:

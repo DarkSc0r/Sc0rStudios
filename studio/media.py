@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import math
 import os
-from datetime import datetime
 import re
 import subprocess
 import time
@@ -230,6 +229,37 @@ def voice_file(data: dict, block: dict) -> Path | None:
     return path
 
 
+def gameplay_audio(data: dict, source: dict, start: float, duration: float):
+    """Choose a fully covering, explicitly identified gameplay stem, or the source track."""
+    links = data.get("audio_sync", {})
+    matches = []
+    for asset in data["assets"]:
+        if (asset["kind"] != "audio" or asset.get("role") != "game_audio"
+                or not asset.get("media", {}).get("audio_streams")):
+            continue
+        offset = core.recording_offset(asset, source)
+        if offset is None:
+            continue
+        link = links.get(asset["id"] + ":" + source["id"], {})
+        if link.get("timestamp_offset") == offset:
+            offset = link["offset"]
+        stem_start = start - offset
+        if 0 <= stem_start and stem_start + duration <= asset["media"]["duration"]:
+            matches.append((asset, stem_start))
+    if len(matches) == 1:
+        return matches[0]
+    if not matches and source["media"].get("audio_streams"):
+        return source, start
+    return None
+
+
+def audio_signature(audio):
+    if audio:
+        asset, start = audio
+        return [asset["fingerprint"], asset.get("file_stamp"), start]
+    return None
+
+
 def final_cut(data: dict, plan: dict, progress: Progress,
               should_cancel: Callable[[], bool]) -> Path:
     blocks = [block for block in data.get("voice_blocks", []) if "segment_index" in block]
@@ -270,15 +300,23 @@ def final_cut(data: dict, plan: dict, progress: Progress,
             used_broll.append(broll)
         output = clips / f"segment-{index+1:03d}.mp4"
         temp = clips / f"segment-{index+1:03d}.partial.mp4"
+        audio = gameplay_audio(data, source, seg["start"], original_duration) if source_audio else None
         signature = [source["fingerprint"], seg["start"], original_duration,
-                     core.fingerprint(narration), codec, options, width, height, fps, source_audio, broll, "final-v3"]
+                     core.fingerprint(narration), codec, options, width, height, fps,
+                     audio_signature(audio), broll, "final-v4"]
         sidecar, cached = render_key(output, signature)
         if not cached:
             vf = _video_filter(width, height, fps, extra)
             args = ["-ss", seg["start"], "-t", original_duration, "-i", source["path"],
                     "-i", narration]
-            if source_audio and source["media"]["audio_streams"]:
-                af = (f"[0:a:0]volume=0.16,apad=whole_dur={target:.3f}[g];"
+            game_track = "0:a:0"
+            archive_input = 2
+            if audio and audio[0]["id"] != source["id"]:
+                args += ["-ss", audio[1], "-t", original_duration, "-i", audio[0]["path"]]
+                game_track = "2:a:0"
+                archive_input = 3
+            if audio:
+                af = (f"[{game_track}]volume=0.16,apad=whole_dur={target:.3f}[g];"
                       f"[1:a:0]loudnorm=I=-16:TP=-2:LRA=11,apad=whole_dur={target:.3f}[v];"
                       "[g][v]amix=inputs=2:duration=longest,alimiter=limit=0.92[a]")
             else:
@@ -293,8 +331,8 @@ def final_cut(data: dict, plan: dict, progress: Progress,
                 args += ["-ss", broll["start"], "-t", extra, "-i", broll["source_path"], "-i", banner]
                 normal = _video_filter(width, height, fps)
                 af += (f";[0:v]{normal},setpts=PTS-STARTPTS[main];"
-                       f"[2:v]{normal},setpts=PTS-STARTPTS[earlier];"
-                       "[earlier][3:v]overlay=32:32:eof_action=repeat[archive];"
+                       f"[{archive_input}:v]{normal},setpts=PTS-STARTPTS[earlier];"
+                       f"[earlier][{archive_input + 1}:v]overlay=32:32:eof_action=repeat[archive];"
                        "[main][archive]concat=n=2:v=1:a=0[picture]")
                 args += ["-filter_complex", af, "-map", "[picture]", "-map", "[a]"]
             else:
@@ -381,38 +419,43 @@ def make_thumbnails(data: dict, plan: dict) -> list[dict]:
     return results
 
 
-def short_candidates(candidates: list[dict]) -> list[dict]:
+def short_candidates(candidates: list[dict], data=None) -> list[dict]:
+    assets = {asset["id"]:asset for asset in data["assets"]} if data else {}
     selected = []
-    for clip in sorted(candidates, key=lambda item: -item["score"]):
-        if clip.get("format") != "short" or clip["score"] < 0.7:
-            continue
-        if any(old["asset_id"] == clip["asset_id"] and old["start"] < clip["end"]
-               and clip["start"] < old["end"] for old in selected):
+    valid = []
+    for clip in candidates:
+        score, start, end = (clip.get(key) for key in ("score", "start", "end"))
+        if (clip.get("format") == "short" and all(type(value) in (int, float) and math.isfinite(value)
+                                                  for value in (score, start, end))
+                and score >= .7 and 0 <= start < end
+                and (not clip.get("requires_visual_review") or clip.get("marker"))):
+            valid.append(clip)
+    for clip in sorted(valid, key=lambda item: -item["score"]):
+        if any(core.overlapping_candidates(clip, old, assets) for old in selected):
             continue
         selected.append(clip)
     return selected[:5]
 
 
 def short_picture(data: dict, source: dict, start: float, duration: float) -> tuple[dict, float]:
-    source_clock = source.get("recording_start_local")
-    if not source_clock:
-        return source, start
-    start_time = datetime.fromisoformat(source_clock)
     matches = []
     for asset in data["assets"]:
-        clock = asset.get("recording_start_local")
-        if asset.get("role") != "vertical" or not clock:
+        if asset.get("role") != "vertical":
+            continue
+        offset = core.recording_offset(source, asset)
+        if offset is None:
             continue
         link = data.get("audio_sync", {}).get(asset["id"] + ":" + source["id"])
-        offset = -link["offset"] if link else (start_time - datetime.fromisoformat(clock)).total_seconds()
-        if abs(offset) <= 12 and 0 <= start + offset and start + offset + duration <= asset["media"]["duration"]:
+        if link and link.get("timestamp_offset", -offset) == -offset:
+            offset = -link["offset"]
+        if 0 <= start + offset and start + offset + duration <= asset["media"]["duration"]:
             matches.append((asset, start + offset))
     return matches[0] if len(matches) == 1 else (source, start)
 
 
 def short_covers(data: dict, candidates: list[dict], progress=lambda *_: None,
                  should_cancel=lambda: False) -> list[dict]:
-    selected = short_candidates(candidates)
+    selected = short_candidates(candidates, data)
     if not selected:
         return []
     root = core.project_path(data["id"]) / "Shorts"
@@ -426,14 +469,15 @@ def short_covers(data: dict, candidates: list[dict], progress=lambda *_: None,
         block = next((block for block in data.get("voice_blocks", [])
                       if block.get("candidate_id") == c["id"]), {})
         narration = voice_file(data, block)
-        source_audio = bool(source["media"]["audio_streams"] and core.settings().get("use_source_audio")
-                            and core.settings().get("source_audio_rights_confirmed"))
+        cfg = core.settings()
+        source_audio = cfg.get("use_source_audio") and cfg.get("source_audio_rights_confirmed")
         if narration:
             spoken_seconds = core.probe(narration)["duration"]
             if spoken_seconds + 0.1 > duration:
                 duration = min(45.0, source["media"]["duration"] - c["start"], spoken_seconds + 0.3)
             if spoken_seconds > duration + 0.05:
                 raise ValueError(f"Short {index+1} needs a shorter narration take")
+        audio = gameplay_audio(data, source, c["start"], duration) if source_audio and not narration else None
         picture, picture_start = short_picture(data, source, c["start"], duration)
         native = picture.get("role") == "vertical"
         marker_title = re.sub(r"^(?:potential short|short)(?:\s*[-–:]\s*)?", "",
@@ -454,7 +498,7 @@ def short_covers(data: dict, candidates: list[dict], progress=lambda *_: None,
         output = root / f"short-{index+1}.mp4"
         temp = root / f"short-{index+1}.partial.mp4"
         signature = [source["fingerprint"], c["start"], picture["fingerprint"], picture_start, duration,
-                     core.fingerprint(narration) if narration else None, source_audio, title, "short-v2"]
+                     core.fingerprint(narration) if narration else None, audio_signature(audio), title, "short-v3"]
         sidecar, cached = render_key(output, signature)
         if not cached:
             vf = ("[0:v]scale=1080:1080:force_original_aspect_ratio=decrease,"
@@ -469,11 +513,12 @@ def short_covers(data: dict, candidates: list[dict], progress=lambda *_: None,
             if narration:
                 args += ["-i", narration]
                 audio_map = f"{next_input}:a:0"
-            elif source_audio:
-                if picture["id"] == source["id"]:
+            elif audio:
+                audio_asset, audio_start = audio
+                if picture["id"] == audio_asset["id"] and picture_start == audio_start:
                     audio_map = "0:a:0"
                 else:
-                    args += ["-ss", c["start"], "-t", duration, "-i", source["path"]]
+                    args += ["-ss", audio_start, "-t", duration, "-i", audio_asset["path"]]
                     audio_map = f"{next_input}:a:0"
             else:
                 args += ["-f", "lavfi", "-t", duration, "-i",
@@ -491,15 +536,17 @@ def short_covers(data: dict, candidates: list[dict], progress=lambda *_: None,
         cover = root / f"short-{index+1}-cover.jpg"
         if not cover.is_file() or not cached:
             frame(output, min(duration * 0.35, 5), cover)
-        audio_allowed = bool(narration or source_audio)
+        audio_allowed = bool(narration or audio)
         results.append({"video": str(output), "source": source["path"],
                         "start": c["start"], "end": c["start"] + duration,
                         "status": "review" if audio_allowed else "needs_audio",
                         "cover": str(cover),
                         "title": marker_title, "marker_label": c["label"],
+                        "requires_visual_review": bool(c.get("requires_visual_review")),
                         "picture_source": picture["path"],
-                        "audio_note": "Source audio muted until rights are confirmed"
-                        if not audio_allowed else ("Recorded narration included" if narration else "Source audio included")})
+                        "audio_note": ("Recorded narration included" if narration else
+                                       "Approved gameplay audio included" if audio else
+                                       "No approved, synchronized gameplay audio for this clip")})
     return results
 
 

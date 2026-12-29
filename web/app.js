@@ -6,7 +6,7 @@ const titles = {dashboard:"Dashboard",import:"Import Stream",queue:"Production Q
 const $ = id => document.getElementById(id);
 const esc = value => String(value == null ? "" : value).replace(/[&<>"']/g,
   char => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
-const pct = n => Math.round(Number(n || 0) * 100);
+const pct = n => Math.round(Math.max(0,Math.min(1,Number(n)||0))*100);
 const sec = n => {n=Math.round(Number(n||0));return Math.floor(n/60)+":"+String(n%60).padStart(2,"0")};
 
 async function api(path, options={}) {
@@ -76,10 +76,11 @@ async function refresh() {
   if(state.jobStates) {
     const sent=new Set();
     for(const job of state.bootstrap.jobs) {
-      if(state.jobStates.get(job.id)===job.state || !["complete","failed"].includes(job.state))continue;
-      const topic=job.state==="failed"?"Operation failed":({produce:"Voiceover preparation finished",
-        import:"Files imported",script:"Script generated",music_import:"Music imported"})[job.kind]||"Production completed";
-      notice(job.message||topic,job.state==="failed");
+      if(state.jobStates.get(job.id)===job.state || !["complete","failed","needs_evidence"].includes(job.state))continue;
+      const topic=job.state==="needs_evidence"?"Footage evidence needs review":job.state==="failed"?
+        "Operation failed":({produce:"First cut ready",import:"Files imported",script:"Script generated",
+          music_import:"Music imported"})[job.kind]||"Production completed";
+      notice(job.message||topic,job.state!=="complete");
       const key=job.project_id+topic;
       if(sent.has(key))continue;
       sent.add(key);
@@ -147,8 +148,8 @@ function dashboard(c,p) {
   if(p.status==="importing"){title="Import a recording";detail="Choose finished video files and any InfoWriter logs.";button='<button class="primary" onclick="nav(\'import\')">Import Stream</button>'}
   if(job){title="Production is running";detail=job.message;button='<button class="secondary" onclick="nav(\'queue\')">View queue</button>'}
   if(p.status==="needs_evidence"){title="Studio needs stronger footage evidence";
-    detail="Check that the recording start and InfoWriter log match. A diagnostic preview is available in Episodes.";
-    button='<button class="secondary" onclick="nav(\'episodes\')">Inspect diagnostic preview</button>'}
+    detail="Review the analysis for rejected windows. Check recording clocks, add the matching InfoWriter log, or select a commentary track if one exists.";
+    button='<div class="button-row"><button class="primary" onclick="startProduce()">Retry analysis</button><button class="secondary" onclick="nav(\'episodes\')">Review evidence</button></div>'}
   if(p.status==="awaiting_voiceover"){title="Record your voiceovers";detail="All narration blocks are gathered in one session.";button='<button class="primary" onclick="nav(\'voice\')">Open Voiceover Studio</button>'}
   if(["ready_for_review","approved_locally","diagnostic_review"].includes(p.status)){title=p.status==="diagnostic_review"?"Review diagnostic export":"Review finished content";detail="Watch the export, inspect QA, thumbnails, and publishing text together.";button='<button class="primary" onclick="nav(\'episodes\')">Review episode</button>'}
   const videos=p.assets.filter(a=>a.kind==="video").length;
@@ -184,6 +185,21 @@ function reviewPanel(p) {
       '<select id="revision-version">'+p.versions.map(version=>'<option value="'+esc(version)+'">'+esc(version)+'</option>').join("")+'</select>'+
       '<button class="secondary" onclick="restoreVersion()">Restore selected version</button></div>':"")+'</div>';
 }
+function recordingTracks(asset) {
+  const count=asset.media?.audio_streams||0;
+  if(count<2)return "";
+  return [["analysis","Transcription track"],["sync","Synchronization track"]].map(([purpose,label])=>{
+    const id="recording-"+purpose+"-track-"+asset.id;
+    const selected=asset[purpose+"_audio_track"]??(purpose==="analysis"?null:0);
+    const options=Array.from({length:count},(_,ordinal)=>{
+      const title=asset.media.audio_tracks?.[ordinal]?.title;
+      return '<option value="'+ordinal+'" '+(ordinal===selected?"selected":"")+'>Track '+(ordinal+1)+
+        (title?' · '+esc(title):"")+'</option>';
+    });
+    const automatic=purpose==="analysis"?'<option value="" '+(selected===null?"selected":"")+'>Automatic</option>':"";
+    return '<label for="'+esc(id)+'">'+label+'</label><select id="'+esc(id)+'">'+automatic+options.join("")+'</select>';
+  }).join("");
+}
 function importView(c,p) {
   const options=state.bootstrap.profiles.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.name)+'</option>').join("");
   let html='<div class="grid two"><div class="panel"><h2>New episode</h2>'+
@@ -196,8 +212,8 @@ function importView(c,p) {
     '<div class="field"><label for="new-title">Episode title</label><input id="new-title" value="New episode"></div>'+
     '<div class="form-actions"><label class="check-row"><input id="new-music" type="checkbox"> Use music from my approved library</label>'+
     '<button class="primary" onclick="newProject()">Create episode</button></div></div>'+
-    '<div class="panel"><h2>Import finished files</h2><p class="muted small">The file picker references originals. Drag-and-drop creates a working copy.</p>'+
-    '<div class="button-row"><button class="primary" '+(!p?"disabled":"")+' onclick="pickFiles()">Choose files</button>'+
+    '<div class="panel"><h2>Import finished files</h2><p id="import-reference-hint" class="muted small">Choose files to reference the originals. Studio imports them in the background. Drag-and-drop creates a working copy.</p>'+
+    '<div class="button-row"><button class="primary" '+(!p?"disabled":"")+' aria-describedby="import-reference-hint" onclick="pickFiles()">Choose files</button>'+
     '<button class="secondary" '+(!p?"disabled":"")+' onclick="importPaths()">Add paths below</button></div>'+
     '<div class="field"><label for="path-list">Or paste one absolute file path per line</label><textarea id="path-list" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="C:\\Recordings\\My stream.mkv"></textarea></div></div></div>';
   if(p) html+='<div id="dropzone" class="dropzone" style="margin-top:16px"><strong>Drop finished files here</strong><p class="muted small">Large recordings are copied into this project. Use Choose files to avoid the copy.</p></div>'+
@@ -209,7 +225,7 @@ function importView(c,p) {
         '<div class="field"><label for="recording-start-'+esc(a.id)+'">Recording start, local time (for InfoWriter)</label><input id="recording-start-'+a.id+'" placeholder="YYYY-MM-DD HH:MM:SS" value="'+esc(a.recording_start_local||"")+'"></div>'+
         '<label for="recording-role-'+a.id+'">Media role</label><select id="recording-role-'+a.id+'">'+
         (a.kind==="video"?["gameplay","clean","vod","vertical","replay","clip"]:["audio","microphone","game_audio"]).map(role=>
-          '<option value="'+role+'" '+(a.role===role?"selected":"")+'>'+role.replaceAll("_"," ")+'</option>').join("")+'</select> '+
+          '<option value="'+role+'" '+(a.role===role?"selected":"")+'>'+role.replaceAll("_"," ")+'</option>').join("")+'</select> '+recordingTracks(a)+
         '<button class="secondary" onclick="saveRecordingStart(\''+a.id+'\')">Save recording details</button>':"")+
       '</div>').join("")||'<p class="muted">No files yet.</p>')+'</div></div>';
   c.innerHTML=html;
@@ -234,37 +250,79 @@ async function pickFiles(){
   });
 }
 async function importPaths(){await act(async()=>{
-  const paths=$("path-list").value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+  const paths=[...new Set($("path-list").value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean))];
   if(!paths.length)throw new Error("Enter at least one file path.");
   queued(await post("/api/projects/"+state.projectId+"/import",{paths,background:true}));
 })}
-async function saveRecordingStart(id){await act(async()=>{await post("/api/projects/"+state.projectId+"/assets/"+id+"/start",{timestamp:$("recording-start-"+id).value,role:$("recording-role-"+id)?.value});notice("Recording details saved")})}
-async function uploadFiles(files){await act(async()=>queued(await uploadWithProgress("/api/projects/"+state.projectId+"/upload",files)))}
+async function saveRecordingStart(id){
+  await act(async()=>{
+    const data={timestamp:$("recording-start-"+id).value,role:$("recording-role-"+id)?.value};
+    for(const purpose of ["analysis","sync"]){
+      const selection=$("recording-"+purpose+"-track-"+id);
+      if(selection)data[purpose+"_audio_track"]=selection.value===""?null:Number(selection.value);
+    }
+    await post("/api/projects/"+state.projectId+"/assets/"+id+"/start",data);
+    notice("Recording details saved");
+  });
+}
+async function uploadFiles(files){
+  if(!files?.length){notice("Drop at least one recording file",true);return}
+  await act(async()=>queued(await uploadWithProgress("/api/projects/"+state.projectId+"/upload",files)));
+}
 async function startProduce(){await act(async()=>{await post("/api/projects/"+state.projectId+"/produce");nav("queue")})}
 function queueView(c,p){
-  const items=state.bootstrap.jobs||[];
-  c.innerHTML='<div class="panel"><h2>Background jobs</h2><p class="muted small">Pause takes effect after the current operation. Cancel stops active FFmpeg work safely.</p>'+
-    (items.map(j=>'<div class="list-item"><div class="row"><strong>'+esc(j.kind.toUpperCase())+' · '+esc(j.stage)+'</strong><span class="pill '+(j.state==="failed"?"warn":"")+'">'+esc(j.state)+'</span></div>'+
+  const jobs=state.bootstrap.jobs||[];
+  const items=p&&sessionStorage.getItem("studio-active-project-jobs")==="1"?jobs.filter(job=>job.project_id===p.id):jobs;
+  c.innerHTML='<div class="panel"><h2>Background jobs</h2>'+(p?'<label class="check-row"><input type="checkbox" '+(sessionStorage.getItem("studio-active-project-jobs")==="1"?"checked":"")+' onchange="sessionStorage.setItem(\'studio-active-project-jobs\',this.checked?\'1\':\'0\');render()">Active project only</label>':'')+'<p class="muted small">Pause takes effect after the current operation. Cancel stops active FFmpeg work safely.</p>'+
+    (items.map(j=>'<div class="list-item"><div class="row"><strong>'+esc(j.kind.toUpperCase())+' · '+esc(j.stage)+'</strong><span class="pill '+(["failed","needs_evidence"].includes(j.state)?"warn":"")+'">'+
+      esc(j.state==="needs_evidence"?"Needs footage evidence":j.state)+'</span></div>'+
       '<div class="progress"><span style="width:'+pct(j.progress)+'%"></span></div>'+
       '<div class="row"><span class="small muted">'+esc(j.message)+'</span><span class="small">'+pct(j.progress)+'%</span></div>'+
       (j.error?'<p class="qa-warn small">'+esc(j.error)+'</p>':"")+
       '<div class="button-row" style="margin-top:12px">'+
       (["running","queued","waiting_for_resources"].includes(j.state)?'<button class="secondary" onclick="controlJob(\''+j.id+'\',\'pause\')">Pause</button><button class="danger" onclick="controlJob(\''+j.id+'\',\'cancel\')">Cancel</button>':"")+
-      (["paused","failed","cancelled"].includes(j.state)?'<button class="secondary" onclick="controlJob(\''+j.id+'\',\'resume\')">Resume / retry</button>':"")+
+      (["paused","failed","cancelled"].includes(j.state)?'<button class="secondary" onclick="controlJob(\''+j.id+'\',\'resume\')">'+ (j.state==="paused"?"Resume job":"Retry job") +'</button>':"")+
       (["failed","cancelled"].includes(j.state)?'<button class="danger" data-remove-job="'+esc(j.id)+'">Remove job</button>':"")+
-      '</div></div>').join("")||'<p class="muted">No jobs yet.</p>')+'</div>';
+      '</div></div>').join("")||(jobs.length?'<p class="muted">No jobs for the active project. Clear the filter to see all jobs.</p>':'<p class="muted">No jobs yet.</p>'))+'</div>';
 }
-async function controlJob(id,action){await act(async()=>{await post("/api/jobs/"+id+"/"+action);notice("Job "+action+" requested")})}
+async function controlJob(id,action){await act(async()=>{await post("/api/jobs/"+id+"/"+action);notice(({pause:"Pause requested",resume:"Resume requested",cancel:"Cancellation requested"})[action]||"Job action requested")})}
+function episodeEvidence(project){
+  const summary=project.analysis_summary;
+  if(!summary)return "";
+  const deep=summary.deep_screen||{};
+  const events=deep.events||[], rejected=deep.rejected||[];
+  const rows=(items,format)=>items.slice(0,50).map(item=>'<li>'+format(item)+'</li>').join("")+
+    (items.length>50?'<li>Showing the first 50 of '+items.length+' items.</li>':"");
+  const location=item=>esc(item.source)+' · '+sec(item.at);
+  const logs=(summary.discovered_logs||[]).map(esc).join(", ");
+  const markers=project.marker_matches||[];
+  return '<section class="panel" style="margin-top:16px"><h2>Footage evidence</h2><p>'+
+    esc(summary.markers_matched||0)+' matched markers · '+esc(summary.transcribed_segments||0)+' speech segments'+
+    (deep.ran?' · '+esc(deep.windows||0)+' deeper windows screened':"")+'</p>'+
+    (logs?'<p>Matched InfoWriter logs: '+logs+'</p>':"")+
+    (markers.length?'<details><summary>'+markers.length+' InfoWriter events</summary><ul>'+
+      rows(markers,item=>esc(item.label)+' · '+(item.asset_id?sec(item.offset):'Unmatched')+' · '+esc(item.reason))+
+      '</ul></details>':"")+
+    (events.length?'<details><summary>'+events.length+' unverified visual leads</summary><ul>'+
+      rows(events,item=>location(item)+' · '+esc(item.subject)+' · '+esc(item.before)+' → '+esc(item.after))+'</ul></details>':"")+
+    (rejected.length?'<details><summary>'+rejected.length+' rejected windows</summary><ul>'+
+      rows(rejected,item=>location(item)+' · '+esc(item.reason))+'</ul></details>':"")+
+    '</section>';
+}
 function episodesView(c,p){
   if(!p){c.innerHTML=emptyProject();return}
   const segs=p.plan?.segments||[];
-  c.innerHTML='<div class="grid two"><div class="panel"><h2>First cut</h2>'+
-    (p.rough_preview?'<video class="media" controls src="'+mediaUrl(p.rough_preview)+'"></video>':'<p class="muted">Produce Episode to make a preview.</p>')+
+  const footageSeconds=segs.reduce((total,segment)=>total+Math.max(0,(Number(segment.end)||0)-(Number(segment.start)||0)),0);
+  const sourceSeconds=(p.assets||[]).filter(asset=>asset.kind==="video"&&["clean","gameplay"].includes(asset.role)).reduce((total,asset)=>total+(Number(asset.media?.duration)||0),0);
+  c.innerHTML='<div class="grid two"><div class="panel"><h2>'+ (p.status==="needs_evidence"?"Diagnostic preview":"First cut")+'</h2>'+
+    (p.rough_preview?'<video class="media" controls src="'+mediaUrl(p.rough_preview)+'"></video>':
+      '<p class="muted">'+(p.status==="needs_evidence"?"No first cut was created. Review the footage evidence before retrying.":"Produce Episode to make a preview.")+'</p>')+
     '</div><div class="panel"><h2>Final review export</h2>'+
     (p.final_video?previewVideo(p.final_video,p.subtitle_file?.replace(/\.srt$/,".vtt")):'<p class="muted">Record all voiceovers, then Continue Production.</p>')+
     (p.music_free_video?'<p><a class="ghost" href="'+mediaUrl(p.music_free_video)+'" download>Download music-free episode</a></p>':"")+
     (p.subtitle_file?'<p><a class="ghost" href="'+mediaUrl(p.subtitle_file)+'" download>Download subtitles (SRT)</a></p>':'<p class="qa-warn small">Subtitles: '+esc(p.subtitle_status||"not generated")+'</p>')+
-    '</div></div><div class="panel" style="margin-top:16px"><h2>Selected footage</h2>'+
+    '</div></div>'+episodeEvidence(p)+'<div class="panel" style="margin-top:16px"><h2>Selected footage</h2>'+
+    (segs.length?'<p class="muted">'+segs.length+' segments · '+sec(footageSeconds)+' of selected gameplay'+(sourceSeconds?' · '+sec(sourceSeconds)+' imported':'')+'</p>':"")+
     (p.plan?.story_summary?'<p class="muted">'+esc(p.plan.story_summary)+'</p>':"")+'<div class="list">'+
     (segs.map((s,i)=>'<div class="list-item segment"><div class="number">'+String(i+1).padStart(2,"0")+'</div><div><strong>'+esc(s.label)+'</strong>'+
       '<div class="meta">'+esc(s.source_path)+' · '+sec(s.start)+'–'+sec(s.end)+'</div>'+
@@ -363,17 +421,31 @@ function thumbnailView(c,p){
 }
 function shortsView(c,p){
   const shorts=p?.shorts||[];
+  const analysis=p?.analysis_summary;
+  const visualCounts=analysis?.visual_screen||{};
+  const summary=analysis?'<div class="panel"><h2>Candidate evidence</h2><p>'+
+    esc(analysis.shorts_candidates)+' Short candidates · '+esc(analysis.markers_matched)+' matched markers · '+
+    esc(analysis.markers_unmatched)+' unmatched markers</p><p class="muted small">'+
+    esc(analysis.audio_streams)+' audio streams · '+esc(analysis.microphone_sources)+' explicit microphone sources · '+
+    esc(analysis.transcribed_segments)+' transcript segments</p><p class="muted small">'+
+    esc(visualCounts["visual review candidates"]||0)+' visual review leads · '+
+    esc(visualCounts.static||0)+' static samples · '+esc(visualCounts["program away windows skipped"]||0)+' away windows skipped</p></div>':"";
   c.innerHTML='<div class="panel"><h2>Vertical exports</h2>'+
-    '<p class="muted small">Only high-priority Short markers are rendered. Source audio remains muted until you confirm rights. Watch each clip before publishing.</p></div>'+
+    '<p class="muted small">Candidates can come from markers, transcripts or visual transitions. Review visual leads before publishing. Source audio requires approval.</p></div>'+summary+
     (shorts.length?'<div class="grid" style="margin-top:16px">'+shorts.map((s,i)=>
       '<div class="panel"><h2>Short '+(i+1)+'</h2>'+previewVideo(s.captioned_video||s.video,s.captioned_video?"":s.caption_track)+
       (s.captioned_video?'<a class="ghost" href="'+mediaUrl(s.captioned_video)+'" download>Download captioned Short</a> <a class="ghost" href="'+mediaUrl(s.video)+'" download>Clean video</a> ':"")+
       (s.subtitle_file?'<a class="ghost" href="'+mediaUrl(s.subtitle_file)+'" download>Download captions</a>':"")+
       (s.cover?'<a class="ghost" href="'+mediaUrl(s.cover)+'" download>Download cover</a>':"")+
-      '<p class="muted small">'+esc(s.status==="needs_audio"?"Needs approved audio before publishing. ":"")+esc(s.audio_note)+'<br>'+esc(s.source)+' · '+sec(s.start)+'–'+sec(s.end)+'</p></div>').join("")+'</div>':
+      '<p class="muted small">'+(s.requires_visual_review?'Visual lead: verify the event before publishing. ':'')+
+      esc(s.status==="needs_audio"?"Needs approved audio before publishing. ":"")+esc(s.audio_note)+'<br>'+esc(s.source)+' · '+sec(s.start)+'–'+sec(s.end)+'</p></div>').join("")+'</div>':
       '<div class="panel" style="margin-top:16px"><p class="muted">No qualifying Short was found or final production has not run yet. The app does not fill slots with weak clips.</p></div>');
 }
-function copyField(value){navigator.clipboard.writeText(value).then(()=>notice("Copied")).catch(e=>notice(e.message,true))}
+function copyField(value){
+  if(!value.trim()){notice("This publishing field is empty",true);return}
+  if(!navigator.clipboard?.writeText){notice("Clipboard unavailable. Select and copy the text directly.",true);return}
+  navigator.clipboard.writeText(value).then(()=>notice("Copied")).catch(e=>notice(e.message,true));
+}
 function publishingView(c,p){
   if(!p?.publishing){c.innerHTML='<div class="panel"><h2>Publishing package pending</h2><p class="muted">Produce Episode to generate a draft, then finish voiceovers for final timings.</p></div>';return}
   const d=p.publishing;
@@ -385,7 +457,7 @@ function publishingView(c,p){
       '<div class="panel"><div class="row"><h2>'+label+'</h2><button class="secondary" data-copy="'+key+'" aria-label="Copy '+esc(label.toLowerCase())+'">Copy</button></div>'+
       '<textarea id="publish-'+key+'" aria-label="'+esc(label)+'">'+esc(d[key])+'</textarea></div>').join("")+
     '<div class="panel"><h2>Chapters</h2><p class="muted small">'+esc(d.chapters_note)+'</p><pre>'+
-    esc((d.chapters||[]).map(x=>x.time+" "+x.label).join("\n"))+'</pre><p class="muted">Tags: '+esc((d.tags||[]).join(", "))+'</p></div>'+
+    esc((d.chapters||[]).filter(x=>x?.time&&x?.label).map(x=>x.time+" "+x.label).join("\n")||"No chapters yet")+'</pre><p class="muted">Tags: '+esc((d.tags||[]).join(", "))+'</p></div>'+
     '<div class="panel"><button class="primary" onclick="savePublishing()">Save publishing edits</button></div></div>';
   c.querySelectorAll("[data-copy]").forEach(b=>b.onclick=()=>copyField($("publish-"+b.dataset.copy).value));
 }
@@ -401,6 +473,7 @@ function libraryView(c){
 async function findClips(){
   try {
     const query=$("clip-query").value.trim();
+    if(!query){$("clip-results").textContent="Enter a gameplay search term.";return}
     const clips=await api("/api/clips?q="+encodeURIComponent(query));
     $("clip-results").innerHTML=clips.map(clip=>'<div class="list-item"><strong>'+esc(clip.label)+'</strong>'+
       '<div class="meta">'+esc(clip.source_path)+' · '+sec(clip.start)+'–'+sec(clip.end)+'</div>'+
@@ -581,7 +654,7 @@ async function saveAllSettings(){
   });
 }
 async function diagnosticsView(c){
-  c.innerHTML='<div class="panel"><h2>Checking local tools...</h2></div>';
+  c.innerHTML='<div class="panel" role="status"><h2>Checking local tools...</h2></div>';
   try{
     const d=await api("/api/diagnostics");
     if(state.view!=="diagnostics")return;

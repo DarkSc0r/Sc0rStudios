@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Allocate no-mic gameplay screening by recording length. Screen persistent changes and exclude routine camera movement from semantic review.
+- Prioritize marked progression in episode planning, accept explicit duration budgets such as `12 min`, and keep unverified visual leads out of automatic Shorts selection.
+- Pair separately imported OBS microphone and gameplay audio by recording start. Use approved gameplay stems for final mix and Shorts while retaining microphone files as analysis inputs.
+- Add a local Style DNA tool that measures confirmed source-to-cut mappings without modifying creator preferences.
+- Queue reviewed 0.3.0 production scopes for Docker validation and local review.
+
+- Build evidence-backed first cuts from clean gameplay and matched InfoWriter logs. Deeper screening surfaces review-only visual leads and explains rejected windows.
+- Integrated validated Studio improvements to imports, jobs, publishing, Music Library, and Script Studio.
+- Recheck installed, configured Ollama models before unattended tasks. Missing models defer work without using repair attempts.
+
 - Added the Sc0rDev roadmap queue and its approval, checkpoint and escalation workflow.
 - Added fail-closed Docker Linux validation for generated patches. A successful host isolation probe is required before generated-code execution.
 - Corrected recording-start edits on unchanged imports and improved marker alignment diagnostics without inferring missing timestamps.

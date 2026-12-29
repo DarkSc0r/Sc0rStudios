@@ -38,7 +38,7 @@ MARKER = {".txt", ".csv", ".log", ".json"}
 SUBTITLE = {".srt", ".vtt"}
 STAMP = re.compile(r"(20\d{2})[-_. ]([01]\d)[-_. ]([0-3]\d)[ T_.-]([0-2]\d)[-_.:]([0-5]\d)[-_.:]([0-5]\d)")
 EVENT = re.compile(r"^(EVENT|HOTKEY):(.+?)\s*@\s*(20\d{2}-\d\d-\d\d \d\d:\d\d:\d\d)", re.I)
-ELAPSED = re.compile(r"^(\d+):(\d\d):(\d\d) Record Time Marker")
+ELAPSED = re.compile(r"^(\d+):([0-5]\d):([0-5]\d) (Record|Stream) Time Marker(?: \((not recording|not streaming)\))?\s*$", re.I)
 _lock = threading.RLock()
 
 
@@ -249,6 +249,15 @@ def run_capture(args: list[str], timeout: int = 60) -> subprocess.CompletedProce
                           timeout=timeout, encoding="utf-8", errors="replace")
 
 
+def audio_track(asset, purpose):
+    """Validate a zero-based audio ordinal separately for analysis and synchronization."""
+    count = asset.get("media", {}).get("audio_streams", 0)
+    track = asset.get(purpose + "_audio_track", 0)
+    if type(track) is not int or track < 0 or track >= count:
+        raise ValueError("Select an audio track present in the recording")
+    return track
+
+
 def probe(path: Path) -> dict:
     if not FFPROBE.exists():
         raise RuntimeError("FFprobe is missing; check Diagnostics")
@@ -269,7 +278,12 @@ def probe(path: Path) -> dict:
     return {"duration": float(duration), "width": int(video.get("width") or 0),
             "height": int(video.get("height") or 0), "fps": fps,
             "video_codec": video.get("codec_name"), "audio_codec": audio[0].get("codec_name") if audio else None,
-            "audio_streams": len(audio), "format": raw.get("format", {}).get("format_name", ""),
+            "audio_streams": len(audio),
+            "audio_tracks": [{"ordinal": index, "stream_index": stream.get("index"),
+                              "codec": stream.get("codec_name"), "channels": stream.get("channels"),
+                              "title": stream.get("tags", {}).get("title", "")}
+                             for index, stream in enumerate(audio)],
+            "format": raw.get("format", {}).get("format_name", ""),
             "video_start": float(video.get("start_time") or 0),
             "audio_start": float(audio[0].get("start_time") or 0) if audio else None,
             "size": path.stat().st_size}
@@ -322,7 +336,7 @@ def inferred_start(path: Path) -> str | None:
 def file_metadata(path: Path, operation: str, calculate):
     before = path.stat()
     identity = [str(path.resolve()), before.st_size, before.st_mtime_ns, before.st_ctime_ns,
-                operation, str(FFPROBE) if operation == "probe" else ""]
+                operation, ["audio-tracks-v1", str(FFPROBE)] if operation == "probe" else ""]
     key = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
     with closing(sqlite3.connect(DB, timeout=20)) as db:
         cached = db.execute("SELECT data FROM file_metadata WHERE cache_key=?", (key,)).fetchone()
@@ -409,12 +423,16 @@ def add_paths(project_id: str, paths: list[str], recording_starts: dict[str, str
             else:
                 item["role"] = "microphone" if any(
                     name in path.stem.lower() for name in ("mic", "voice", "narration")) else (
-                        "game_audio" if re.search(r"^(?:game|desktop)(?:[ _.-]|$)", path.stem.lower())
+                        "game_audio" if re.search(r"(?:^|[ _.-])(?:game(?:play)?|desktop)[ _.-]+(?:audio|stem)(?:[ _.-]|$)|^(?:game|desktop)(?:[ _.-]|$)", path.stem.lower())
                         else "audio")
         if existing:
             item["role"] = existing.get("role", item.get("role"))
             item["recording_start_local"] = (explicit_start or existing.get("recording_start_local")
                                              or item["recording_start_local"])
+            for key in ("analysis_audio_track", "sync_audio_track"):
+                track = existing.get(key)
+                if type(track) is int and 0 <= track < item.get("media", {}).get("audio_streams", 0):
+                    item[key] = track
             data["assets"][data["assets"].index(existing)] = item
         else:
             data["assets"].append(item)
@@ -439,53 +457,141 @@ def check_sources(data: dict) -> None:
             raise ValueError("Imported source changed after import: " + str(path))
 
 
+def recording_clock(value) -> datetime | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        clock = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return clock if clock.tzinfo is None else None
+
+
+def recording_offset(source: dict, target: dict) -> float | None:
+    start = recording_clock(source.get("recording_start_local"))
+    other = recording_clock(target.get("recording_start_local"))
+    if start is None or other is None:
+        return None
+    offset = (start - other).total_seconds()
+    source_duration = source.get("media", {}).get("duration")
+    target_duration = target.get("media", {}).get("duration")
+    if target_duration is None or offset >= target_duration or (
+            source_duration is not None and offset + source_duration <= 0):
+        return None
+    return offset
+
+
 def parse_infowriter(path: Path) -> dict:
     events: list[dict] = []
     sessions: list[dict] = []
     start_recording: datetime | None = None
     start_stream: datetime | None = None
+    first_stream: datetime | None = None
     current: dict | None = None
     for line in path.read_text(encoding="utf-8-sig", errors="replace").splitlines():
         match = EVENT.match(line)
         if match:
             kind, label, stamp = match.groups()
-            instant = datetime.strptime(stamp, "%Y-%m-%d %H:%M:%S")
-            if label.strip().upper().startswith("START RECORDING"):
+            instant = recording_clock(stamp)
+            if instant is None:
+                current = None
+                continue
+            action = label.strip().upper()
+            if kind.upper() == "EVENT" and action.startswith("START RECORDING"):
                 start_recording = instant
                 sessions.append({"start": stamp, "end": None})
-            if label.strip().upper().startswith("STOP RECORDING") and sessions:
+            if kind.upper() == "EVENT" and action.startswith("STOP RECORDING") and start_recording:
                 sessions[-1]["end"] = stamp
-            if label.strip().upper().startswith("START STREAM"):
+            if kind.upper() == "EVENT" and action.startswith("START STREAM"):
                 start_stream = instant
+                first_stream = first_stream or instant
             current = {"kind": kind.upper(), "label": label.strip(), "at_local": stamp,
                        "record_seconds": None, "stream_seconds": None,
-                       "recording_start_local": start_recording.isoformat(sep=" ") if start_recording else None}
+                       "recording_start_local": start_recording.isoformat(sep=" ") if start_recording else None,
+                       "stream_start_local": start_stream.isoformat(sep=" ") if start_stream else None}
             if start_stream and instant >= start_stream:
                 current["stream_seconds"] = (instant - start_stream).total_seconds()
-            if label.strip().upper().startswith("STOP RECORDING"):
+            if kind.upper() == "EVENT" and action.startswith("STOP RECORDING"):
                 start_recording = None
+            if kind.upper() == "EVENT" and action.startswith("STOP STREAM"):
+                start_stream = None
             events.append(current)
             continue
         elapsed = ELAPSED.match(line)
         if elapsed and current:
-            hours, minutes, seconds = map(int, elapsed.groups())
-            current["record_seconds"] = hours * 3600 + minutes * 60 + seconds
+            hours, minutes, seconds = map(int, elapsed.groups()[:3])
+            domain, inactive = elapsed.groups()[3:]
+            key = domain.lower() + "_seconds"
+            start_key = "recording_start_local" if domain.lower() == "record" else "stream_start_local"
+            if inactive:
+                current[key] = None
+            elif current[start_key]:
+                current[key] = hours * 3600 + minutes * 60 + seconds
     return {"path": str(path),
             "recording_start_local": sessions[0]["start"] if sessions else None,
             "recording_sessions": sessions,
-            "stream_start_local": start_stream.isoformat(sep=" ") if start_stream else None,
+            "stream_start_local": first_stream.isoformat(sep=" ") if first_stream else None,
             "events": events}
 
 
-def match_markers(data: dict) -> list[dict]:
+def session_marker_logs(data, directory):
+    """Match closed InfoWriter sessions whose end agrees with the recording end."""
+    if not directory or not Path(directory).is_dir():
+        return []
+    imported = {Path(asset["path"]).resolve() for asset in data["assets"] if asset["kind"] == "marker"}
+    spans = []
+    for asset in data["assets"]:
+        start = recording_clock(asset.get("recording_start_local"))
+        duration = asset.get("media", {}).get("duration", 0)
+        if asset["kind"] == "video" and asset.get("role") in {"clean", "gameplay", "vod"} and start and duration > 0:
+            spans.append((start, start + timedelta(seconds=duration)))
+    matches = {span: [] for span in spans}
+    if not matches:
+        return []
+    for path in Path(directory).iterdir():
+        # InfoWriter's date-bearing filenames keep unrelated archives out of this lane.
+        start_hint = recording_clock(inferred_start(path))
+        if path.suffix.lower() not in {".txt", ".log"} or not start_hint or path.resolve() in imported:
+            continue
+        if not any(left - timedelta(hours=12) <= start_hint <= right for left, right in spans):
+            continue
+        try:
+            if not path.is_file() or path.stat().st_size > 2_000_000:
+                continue
+            parsed = parse_infowriter(path)
+        except (OSError, ValueError):
+            continue
+        if not any(event["kind"] == "HOTKEY" for event in parsed["events"]):
+            continue
+        sessions = [(recording_clock(item["start"]), recording_clock(item["end"]))
+                    for item in parsed["recording_sessions"]]
+        sessions.extend((recording_clock(event["stream_start_local"]), recording_clock(event["at_local"]))
+                        for event in parsed["events"] if event["kind"] == "EVENT"
+                        and event["label"].casefold().startswith("stop stream"))
+        for start, end in matches:
+            if any(left and right and left <= start + timedelta(seconds=3)
+                   and abs((end - right).total_seconds()) <= 20 for left, right in sessions):
+                matches[(start, end)].append(path.resolve())
+    return sorted({paths[0] for paths in matches.values() if len(paths) == 1})
+
+
+def match_markers(data: dict, extra_logs=()) -> list[dict]:
     videos = [a for a in data["assets"] if a["kind"] == "video"
               and a.get("role") not in {"vertical", "replay"}]
     results: list[dict] = []
-    for asset in [a for a in data["assets"] if a["kind"] == "marker"]:
-        parsed = parse_infowriter(Path(asset["path"]))
+    sources = [(Path(asset["path"]), False) for asset in data["assets"] if asset["kind"] == "marker"]
+    sources.extend((path, True) for path in extra_logs)
+    seen = set()
+    for path, discovered in sources:
+        parsed = parse_infowriter(path)
         for event in parsed["events"]:
             if event["kind"] != "HOTKEY":
                 continue
+            token = event["at_local"], event["label"]
+            if token in seen:
+                continue
+            seen.add(token)
+            event = {**event, "log_name":path.name, "discovered":discovered}
             when = datetime.fromisoformat(event["at_local"])
             matches = []
             usable_starts = 0
@@ -493,30 +599,29 @@ def match_markers(data: dict) -> list[dict]:
                 start_text = video.get("recording_start_local")
                 if not start_text:
                     continue
-                try:
-                    start = datetime.fromisoformat(start_text)
-                except ValueError:
+                start = recording_clock(start_text)
+                if start is None:
                     continue
-                if start.tzinfo is not None:
-                    continue  # InfoWriter uses local, timezone-naive clocks.
                 usable_starts += 1
                 seconds = (when - start).total_seconds()
-                recorded = event.get("recording_start_local")
-                explicit = event.get("record_seconds")
-                if recorded and explicit is not None and abs((start - datetime.fromisoformat(recorded)).total_seconds()) <= 2:
+                domain = "stream" if video.get("role") == "vod" else "record"
+                anchor = recording_clock(event.get("stream_start_local" if domain == "stream"
+                                                   else "recording_start_local"))
+                explicit = event.get(domain + "_seconds")
+                reason = "Absolute InfoWriter time matched recording start"
+                if anchor and explicit is not None and abs((start - anchor).total_seconds()) <= 2:
                     if abs(explicit - seconds) <= 3:
                         seconds = float(explicit)
-                duration = video["media"]["duration"]
-                if 0 <= seconds < duration:
-                    matches.append((video, seconds))
+                        reason = f"InfoWriter {domain} timer corroborated recording start"
+                if 0 <= seconds < video["media"]["duration"]:
+                    matches.append((video, seconds, reason))
             clean = [match for match in matches if match[0].get("role") == "clean"]
             if len(clean) == 1:
                 matches = clean
             if len(matches) == 1:
-                video, seconds = matches[0]
-                results.append({**event, "asset_id": video["id"], "offset": max(0, seconds),
-                                "confidence": 0.95,
-                                "reason": "Absolute InfoWriter time matched recording start"})
+                video, seconds, reason = matches[0]
+                results.append({**event, "asset_id": video["id"], "offset": seconds,
+                                "confidence": 0.95, "reason": reason})
             else:
                 if matches:
                     reason = "Multiple recordings cover this marker; verify recording starts and roles"
@@ -530,22 +635,27 @@ def match_markers(data: dict) -> list[dict]:
 
 
 def gameplay_for(data: dict, source: dict, second: float):
-    stamp = source.get("recording_start_local")
+    if source.get("role") == "clean":
+        return source, 0
     matches = []
-    if stamp:
-        start = datetime.fromisoformat(stamp)
-        for asset in data["assets"]:
-            target_stamp = asset.get("recording_start_local")
-            if asset.get("role") != "clean" or not target_stamp:
-                continue
-            offset = (start - datetime.fromisoformat(target_stamp)).total_seconds()
-            link = data.get("audio_sync", {}).get(source["id"] + ":" + asset["id"])
-            if link:
-                offset = link["offset"]
-            if abs(offset) <= 12 and 0 <= second + offset < asset["media"]["duration"]:
-                matches.append((asset, offset))
-    if len(matches) == 1:
-        return matches[0]
+    for asset in data["assets"]:
+        if (asset.get("role") != "clean" and
+                not (source["kind"] == "audio" and asset.get("role") == "gameplay")):
+            continue
+        if asset["id"] == source["id"] or asset["kind"] != "video":
+            continue
+        offset = recording_offset(source, asset)
+        if offset is None:
+            continue
+        link = data.get("audio_sync", {}).get(source["id"] + ":" + asset["id"])
+        if link and link.get("timestamp_offset", offset) == offset:
+            offset = link["offset"]
+        if 0 <= second + offset < asset["media"]["duration"]:
+            matches.append((asset, offset))
+    clean = [match for match in matches if match[0]["role"] == "clean"]
+    preferred = clean or matches
+    if len(preferred) == 1:
+        return preferred[0]
     if source["kind"] == "video":
         return source, 0
     return None, 0
@@ -556,7 +666,7 @@ def candidate_id(asset: dict, start: float, end: float, evidence: str) -> str:
     return hashlib.sha256(identity.encode()).hexdigest()[:16]
 
 
-def candidates(data: dict) -> list[dict]:
+def candidates(data: dict, *, markers=None) -> list[dict]:
     cfg = settings()
     videos = [a for a in data["assets"]
               if a["kind"] == "video" and a.get("media", {}).get("duration", 0) > 2
@@ -569,7 +679,7 @@ def candidates(data: dict) -> list[dict]:
     scores = {"potential short": 0.97, "funny": 0.93, "quest": 0.88,
               "automation": 0.86, "progress": 0.82, "showcase": 0.8,
               "explanation": 0.75, "failure": 0.78, "ending": 0.7}
-    for marker in match_markers(data):
+    for marker in match_markers(data) if markers is None else markers:
         if marker["asset_id"] is None:
             continue
         if marker["asset_id"] not in by_id:
@@ -588,7 +698,8 @@ def candidates(data: dict) -> list[dict]:
         result.append({"id": candidate_id(target, start, end, label), "asset_id": target["id"],
                        "start": round(start, 3), "end": round(end, 3),
                        "label": label, "score": score, "confidence": 0.92,
-                       "evidence": ["InfoWriter HOTKEY at " + marker["at_local"]],
+                       "evidence": ["InfoWriter HOTKEY at " + marker["at_local"], marker.get("reason", ""),
+                                    "Log: " + marker.get("log_name", "Imported InfoWriter log")],
                        "marker": marker,
                        "format": "short" if "short" in label.lower() else "episode"})
     marked_ids = {c["asset_id"] for c in result}
@@ -612,29 +723,55 @@ def candidates(data: dict) -> list[dict]:
     return sorted(result, key=lambda c: (-c["score"], c["asset_id"], c["start"]))
 
 
+def overlapping_candidates(first, second, assets):
+    if first["asset_id"] == second["asset_id"]:
+        return first["start"] < second["end"] and second["start"] < first["end"]
+    source = assets.get(first["asset_id"], {})
+    target = assets.get(second["asset_id"], {})
+    roles = {source.get("role"), target.get("role")}
+    if roles not in ({"clean", "vod"}, {"clean", "gameplay"}):
+        return False
+    offset = recording_offset(source, target)
+    if offset is None:
+        return False
+    shared = min(first["end"] + offset, second["end"]) - max(first["start"] + offset, second["start"])
+    return shared > 0 and shared >= .6 * min(first["end"] - first["start"], second["end"] - second["start"])
+
+
+def episode_target_seconds(value: str) -> float:
+    if not isinstance(value, str):
+        return 360.0
+    normalized = value.strip().casefold()
+    durations = {"short": 360.0, "standard": 1080.0, "extended": 1800.0}
+    if normalized in durations:
+        return durations[normalized]
+    match = re.fullmatch(r"([1-9][0-9]?)\s*(?:min(?:ute)?s?)?", normalized)
+    if match and 1 <= int(match[1]) <= 60:
+        return int(match[1]) * 60.0
+    return 360.0
+
+
 def create_plan(data: dict, found: list[dict], duration_target: str = "short") -> dict:
-    limits = {"short": 360.0, "standard": 1080.0, "extended": 1800.0}
-    limit = limits.get(duration_target, 360.0)
+    limit = episode_target_seconds(duration_target)
+    assets = {asset["id"]: asset for asset in data["assets"]}
     chosen = []
     total = 0.0
-    for candidate in found:
+    qualified = [clip for clip in found if clip["confidence"] >= .55]
+    for candidate in qualified or found:
         length = candidate["end"] - candidate["start"]
         if total + length > limit and chosen:
             continue
-        if any(old["asset_id"] == candidate["asset_id"] and
-               old["start"] < candidate["end"] and candidate["start"] < old["end"]
-               for old in chosen):
+        if any(overlapping_candidates(candidate, old, assets) for old in chosen):
             continue
         chosen.append(candidate)
         total += length
         if len(chosen) >= 24:
             break
-    assets = {a["id"]: a for a in data["assets"]}
-    recorded = all(assets[c["asset_id"]].get("recording_start_local") for c in chosen)
+    recorded = all(recording_clock(assets[c["asset_id"]].get("recording_start_local")) for c in chosen)
     imported_order = {asset["id"]: index for index, asset in enumerate(data["assets"])}
     def chronology(candidate):
         if recorded:
-            local_start = datetime.fromisoformat(assets[candidate["asset_id"]]["recording_start_local"])
+            local_start = recording_clock(assets[candidate["asset_id"]]["recording_start_local"])
             return (local_start + timedelta(seconds=candidate["start"]),)
         return imported_order[candidate["asset_id"]], candidate["start"]
     chosen.sort(key=chronology)
@@ -651,9 +788,9 @@ def create_plan(data: dict, found: list[dict], duration_target: str = "short") -
         cursor += length
     return {"production_quality": "evidence_based" if any(
                 segment["confidence"] >= 0.55 for segment in timeline) else "diagnostic",
-            "target": duration_target, "duration": round(cursor, 3), "segments": timeline,
-            "warnings": ["Sparse candidates need visual review before factual narration"]
-            if any(c["confidence"] < 0.5 for c in chosen) else []}
+            "target": duration_target, "target_seconds": limit, "duration": round(cursor, 3), "segments": timeline,
+            "warnings": ["Sparse and visual-only candidates need review before factual narration"]
+            if any(c["confidence"] < 0.55 for c in chosen) else []}
 
 
 def voice_blocks(plan: dict, series: dict) -> list[dict]:

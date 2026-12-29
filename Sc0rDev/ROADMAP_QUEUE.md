@@ -67,3 +67,13 @@ These are separate frontend scopes under S01, not new roadmap items. The persist
 ## Standing S01 batch
 
 Start now runs the standing batch on the isolated sc0rdev/unattended-s01 branch. The scope covers only the existing S01 navigation revision, file-picker hint and narrow import layout. It will not schedule medium/high-risk tasks, broaden scope, verify the roadmap gate, push, publish, or integrate into the source branch. Each checkpoint requires exact allowed replacements, existing Docker tests and a fresh structured local Ollama review. The navigation revision reuses its existing Ollama proposal with fresh isolated tests. Two independent follow-ups can continue if another packet is set aside. See runs/MORNING_REVIEW.md for the combined review. A browser image was not installed, so live browser checks remain pending.
+
+## Rolling standing authorization
+
+Run Control-Sc0rDev.cmd autonomous from the installed toolkit, or select Start Autonomous Development in the local dashboard. The private phone dashboard remains read-only by default. Pause and resume use the existing queue controls.
+
+The standing policy binds independently useful, routine 0.2.2 slices to their roadmap proposal, exact source anchors and a versioned local approval receipt. The watcher maintains up to 25 dispatch slots and replenishes them with eligible reserve items. It records actual technical prerequisites separately from the formal release sequence. Completing a slice does not verify its parent or release milestone.
+
+Each task edits one existing approved file and up to two exact anchors. A single Balanced-profile worker uses the pinned local model, fixed Docker unit and Chromium commands, and preliminary local review. The established per-proposal repair cap remains in force. Success creates an isolated Git checkpoint. Failure is parked and reported. The scoped Python validation helper follows the same constraints as frontend changes. Generated edits to existing tests, security controls, dependencies, settings, destructive internals, or the runner itself are outside this policy.
+
+Read runs/AUTONOMOUS_REVIEW.md for the changing queue, checkpoints and escalation locations. Read runs/autonomous-roadmap-audit.json for the disposition of all imported proposals. New execution scopes or altered catalog contents require another review of the exact bindings before the existing standing authorization can cover them. Report and approval files stay local. The Pillow stable release hold stays active.

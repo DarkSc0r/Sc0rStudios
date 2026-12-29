@@ -5,15 +5,20 @@ function uploadWithProgress(url, files){
     for(const file of files)form.append("files",file);
     request.open("POST",url);
     request.upload.onprogress=event=>{
-      if(event.lengthComputable&&event.total>0)$("busy").textContent="Transferring files · "+Math.round(100*event.loaded/event.total)+"%";
+      if(event.lengthComputable&&event.total>0)$("busy").textContent="Transferring files · "+Math.min(100,Math.max(0,Math.round(100*event.loaded/event.total)))+"%";
     };
     request.onerror=()=>reject(new Error("The file transfer failed. Check that Studio is open, then try the transfer again."));
+    request.onabort=()=>reject(new Error("Transfer cancelled. You can retry the import."));
     request.onload=()=>{
       $("busy").textContent="Working…";
       let result;
-      try{result=JSON.parse(request.responseText)}catch(_){return reject(new Error("Unexpected upload response"))}
+      try{result=JSON.parse(request.responseText)}catch(_){return reject(new Error(request.status>=400?"Upload failed (HTTP "+request.status+")":"Unexpected upload response"))}
+      if(!result||typeof result!=="object"||Array.isArray(result)){
+        reject(new Error("Studio returned an invalid upload response. Check the queue before retrying."));
+        return;
+      }
       if(request.status>=200&&request.status<300)resolve(result);
-      else reject(new Error(result.detail||"File upload failed"));
+      else reject(new Error(typeof result.detail==="string"?result.detail:(result.detail?.[0]?.msg||"File upload failed")));
     };
     request.send(form);
   });
@@ -28,7 +33,7 @@ document.addEventListener("click",event=>{
 });
 
 async function manageLibraryView(container){
-  container.innerHTML='<section class="panel"><h2>Find gameplay clips</h2><div class="button-row"><input id="clip-query" type="search" enterkeyhint="search" aria-label="Search gameplay clips"><button class="secondary" onclick="findClips()">Search</button></div><div id="clip-results"></div></section>'+
+  container.innerHTML='<section class="panel"><h2>Find gameplay clips</h2><div class="button-row"><input id="clip-query" type="search" enterkeyhint="search" aria-label="Search gameplay clips"><button class="secondary" onclick="findClips()">Search</button></div><div id="clip-results" role="status"></div></section>'+
     '<section class="panel"><h2>Projects</h2><div id="managed-projects" role="status">Loading projects…</div></section>'+
     '<dialog id="project-dialog" aria-labelledby="manage-title"><form id="project-management" class="stack"></form></dialog>';
   try{
@@ -50,7 +55,10 @@ async function manageLibraryView(container){
       const button=event.target.closest("[data-manage]");
       if(button)manageProject(projects.find(p=>p.id===button.dataset.project),button.dataset.manage);
     };
-  }catch(err){notice(err.message,true)}
+  }catch(err){
+    if(state.view==="library"&&$("managed-projects"))$("managed-projects").textContent="Projects could not be loaded. "+err.message;
+    notice(err.message,true);
+  }
 }
 
 async function manageProject(project,action){
@@ -85,7 +93,12 @@ async function manageProject(project,action){
   form.onsubmit=async event=>{
     event.preventDefault();
     const payload=inventory?{action:deleting?"delete":"clean",confirm:inventory.confirmation}:
-                            {action,title:$("manage-name").value};
+                            {action,title:$("manage-name").value.trim()};
+    if(!inventory&&!payload.title){
+      notice("Enter a project name",true);
+      $("manage-name").focus();
+      return;
+    }
     dialog.close();
     await act(async()=>{await post(url,payload);notice(({delete:"Project removed",clean:"Generated cache cleaned",
       rename:"Project renamed",duplicate:"Project settings duplicated"})[payload.action])});
@@ -107,10 +120,12 @@ async function musicView(container){
   drop.ondragover=event=>{event.preventDefault();drop.classList.add("drag")};
   drop.ondragleave=()=>drop.classList.remove("drag");
   drop.ondrop=event=>{event.preventDefault();drop.classList.remove("drag");
-    act(async()=>queued(await uploadWithProgress("/api/music/uploads",event.dataTransfer.files)))};
+    const files=event.dataTransfer?.files;
+    if(!files?.length){notice("Drop at least one music file",true);return}
+    act(async()=>queued(await uploadWithProgress("/api/music/uploads",files)))};
   $("music-paths").onsubmit=event=>{
     event.preventDefault();
-    const paths=$("music-local").value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+    const paths=[...new Set($("music-local").value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean))];
     if(!paths.length){notice("Enter a file or folder path",true);return}
     act(async()=>queued(await post("/api/music/import",{paths})));
   };
@@ -126,16 +141,18 @@ async function musicView(container){
       const query=musicState.query.trim().toLowerCase();
       const filter=musicState.filter;
       const matching=tracks.filter(track=>{
-        const match=[track.title,track.artist,track.mood,track.suggested_mood].join(" ").toLowerCase().includes(query);
-        return match&&(filter==="all"||(filter==="unreviewed"?!track.approved:track[filter]));
+        const metadata=[track.title,track.artist,track.mood,track.suggested_mood,track.license,track.attribution].join(" ").toLowerCase();
+        const match=query.split(/\s+/).every(word=>metadata.includes(word));
+        return match&&(filter==="all"||(filter==="unreviewed"?!track.approved:filter==="approved"?track.approved&&!track.excluded:track[filter]));
       });
       $("track-summary").textContent=matching.length+" of "+tracks.length+" tracks";
-      $("track-list").innerHTML=matching.map(track=>musicCard(track)).join("")||'<p>No matching tracks.</p>';
+      $("track-list").innerHTML=matching.map(track=>musicCard(track)).join("")||(tracks.length?'<p>No matching tracks.</p>':'<p>No tracks imported yet.</p>');
       $("track-list").querySelectorAll("form").forEach(form=>form.onsubmit=event=>{
         event.preventDefault();
         const values=new FormData(form);
         const changes=Object.fromEntries(values);
         for(const key of ["approved","favorite","excluded"])changes[key]=values.has(key);
+        for(const field of ["license","attribution"])changes[field]=String(changes[field]||"").trim();
         changes.platforms=values.getAll("platforms");
         act(async()=>{await api("/api/music/"+form.dataset.track,{method:"PATCH",
           headers:{"Content-Type":"application/json"},body:JSON.stringify(changes)});notice("Track details saved")});
@@ -146,17 +163,21 @@ async function musicView(container){
     present();
   }catch(error){notice(error.message,true)}
 }
-function pickMusic(picker){act(async()=>queued(await post("/api/music/import",{picker})))}
+function pickMusic(picker){act(async()=>{
+  const result=await post("/api/music/import",{picker});
+  if(result.cancelled){notice("No music selected");return}
+  queued(result);
+})}
 function musicCard(track){
   const options=["title","artist","mood","license","attribution"].map(key=>
-    '<label class="field">'+esc(key[0].toUpperCase()+key.slice(1))+
+    '<label class="field">'+esc(({license:"Track license",attribution:"Required attribution"})[key]||key[0].toUpperCase()+key.slice(1))+
     '<input name="'+key+'" value="'+esc(track[key]||"")+'"></label>').join("");
   const checks=["approved","favorite","excluded"].map(key=>'<label class="check-row"><input type="checkbox" name="'+key+
     '" '+(track[key]?"checked":"")+'>'+({approved:"Approve for automatic production",favorite:"Favorite",excluded:"Exclude from selection"})[key]+'</label>').join("");
   const platforms=["youtube","tiktok","twitch","instagram"].map(key=>'<label class="check-row"><input type="checkbox" name="platforms" value="'+key+'" '+
     (track.platforms?.includes(key)?"checked":"")+'>'+key+'</label>').join("");
   return '<details class="list-item"><summary>'+esc(track.title)+' · '+esc(track.artist||"Unknown artist")+
-    ' · '+sec(track.duration)+(track.approved?" · Approved":" · Needs review")+'</summary>'+
+    ' · '+sec(track.duration)+(track.excluded?" · Excluded":track.approved?" · Approved":" · Needs review")+'</summary>'+
     '<audio controls preload="none" aria-label="Preview '+esc(track.title)+'" src="/api/music/'+esc(track.id)+'/audio"></audio>'+
     '<p class="meta">'+esc(track.path)+'</p><p>Suggested mood: '+esc(track.suggested_mood||"Unavailable")+
     ' · Energy: '+esc(track.energy||"Unknown")+' · Tempo: '+esc(track.tempo_bpm?track.tempo_bpm+" BPM":"No reliable estimate")+
@@ -195,14 +216,22 @@ async function scriptView(container){
     };
     $("script-select").onchange=event=>switchScript(event.target.value);
     $("script-new").onclick=()=>switchScript("");
-    function readBrief(){return Object.fromEntries(new FormData($("script-brief")))}
+    function readBrief(){
+      const brief=Object.fromEntries(new FormData($("script-brief")));
+      brief.topic=String(brief.topic||"").trim();
+      return brief;
+    }
     function readDraft(){return {...draft,brief:readBrief(),title:$("script-title").value,
       sections:[...document.querySelectorAll("[data-script-section]")].map(section=>({
         heading:section.querySelector("input").value,text:section.querySelector("textarea").value}))}}
     async function generate(action,index){
       await act(async()=>{
+        if(!String(readBrief().topic||"").trim())throw new Error("Enter a script topic before generating");
         let saved=draft;
-        if(draft&&(action!=="generate"||dirty))saved=await post("/api/scripts",readDraft());
+        if(draft&&(action!=="generate"||dirty)){
+          saved=await post("/api/scripts",readDraft());
+          draft.revision=saved.revision;
+        }
         queued(await post("/api/scripts/generate",{action,index,id:saved?.id,brief:readBrief(),
           instruction:$("script-revision")?.value||""}));
       });
@@ -210,7 +239,7 @@ async function scriptView(container){
     $("generate-script").onclick=()=>generate("generate");
     if(!draft){
       $("blank-script").onclick=()=>act(async()=>{
-        const entry=await post("/api/scripts",{title:readBrief().topic||"Untitled script",brief:readBrief(),sections:[{heading:"Opening",text:""}]});
+        const entry=await post("/api/scripts",{title:String(readBrief().topic||"").trim()||"Untitled script",brief:readBrief(),sections:[{heading:"Opening",text:""}]});
         scriptState.id=entry.id;notice("Blank script created");
       });
       return;
@@ -220,7 +249,9 @@ async function scriptView(container){
         .flatMap(field=>field.value.trim().split(/\s+/).filter(Boolean)).length;
       $("script-count").textContent=words+" words · about "+sec(words*60/140)+" spoken at 140 words/min";
     }
-    $("script-editor").oninput=count;
+    $("script-editor").oninput=event=>{
+      if(event.target.matches("[data-script-section] textarea"))count();
+    };
     count();
     $("save-script-draft").onclick=()=>act(async()=>{await post("/api/scripts",readDraft());notice("Script saved")});
     $("script-hooks").onclick=()=>generate("hooks");
@@ -230,16 +261,17 @@ async function scriptView(container){
     $("attach-script").onclick=()=>act(async()=>{
       const project_id=$("script-project").value;
       if(!project_id)throw new Error("Choose an episode");
-      await post("/api/scripts",readDraft());
+      const saved=await post("/api/scripts",readDraft());
+      draft.revision=saved.revision;
       await post("/api/scripts/"+draft.id+"/attach",{project_id});
       notice("Script attached to the episode");
     });
   }catch(error){notice(error.message,true)}
 }
 function scriptEditor(draft){
-  return '<section class="panel" id="script-editor"><h2>Script editor</h2><label class="field">Title<input id="script-title" value="'+esc(draft.title)+'"></label>'+
-    '<p id="script-count" class="muted"></p>'+
-    draft.sections.map((section,index)=>'<div class="stack list-item" data-script-section><label class="field">Section name<input value="'+
+  return '<section class="panel" id="script-editor"><h2>Script editor</h2><label class="field">Title<input id="script-title" maxlength="150" value="'+esc(draft.title)+'"></label>'+
+    '<p id="script-count" class="muted" role="status"></p>'+
+    draft.sections.map((section,index)=>'<div class="stack list-item" data-script-section><label class="field">Section name<input maxlength="160" value="'+
       esc(section.heading)+'"></label><label class="field">Script<textarea>'+esc(section.text)+'</textarea></label>'+
       '<button class="secondary" data-regenerate="'+index+'" aria-label="Regenerate section '+(index+1)+'">Regenerate section</button></div>').join("")+
     (draft.hooks?.length?'<h3>Alternative hooks</h3><ol>'+draft.hooks.map(hook=>'<li>'+esc(hook)+'</li>').join("")+'</ol>':"")+
@@ -249,5 +281,5 @@ function scriptEditor(draft){
     '<a href="/api/scripts/'+esc(draft.id)+'/export/md">Export saved Markdown</a></div>'+
     '<div class="button-row"><label>Episode <select id="script-project" data-filter><option value="">Choose an episode</option>'+
     state.bootstrap.projects.map(item=>'<option value="'+esc(item.id)+'">'+esc(item.title)+'</option>').join("")+
-    '</select></label><button class="secondary" id="attach-script">Attach to episode</button></div></section>';
+    '</select></label><button class="secondary" id="attach-script" '+(state.bootstrap.projects.length?"":"disabled")+'>Attach to episode</button></div></section>';
 }

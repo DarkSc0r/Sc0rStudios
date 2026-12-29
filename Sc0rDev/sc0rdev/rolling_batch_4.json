@@ -1,0 +1,196 @@
+{
+  "S03.04-validate-brief": {
+    "child": "S03.04",
+    "title": "Reject invalid script brief and whitespace-only topics before model loading",
+    "file": "studio/scripts.py",
+    "edits": [
+      [
+        "    if not brief.get(\"topic\") or brief.get(\"format\") not in FORMATS:",
+        "    if not isinstance(brief, dict):\n        raise ValueError(\"Provide the script brief as a set of fields\")\n    topic = brief.get(\"topic\")\n    script_format = brief.get(\"format\")\n    if (not isinstance(topic, str) or not topic.strip()\n            or not isinstance(script_format, str) or script_format not in FORMATS):"
+      ]
+    ],
+    "requires": []
+  },
+  "S02.01-queue-empty-filter": {
+    "child": "S02.01",
+    "title": "Explain when a project filter hides jobs from the queue",
+    "file": "web/app.js",
+    "edits": [
+      [
+        "'<p class=\"muted\">No jobs yet.</p>')+'</div>';",
+        "(jobs.length?'<p class=\"muted\">No jobs for the active project. Clear the filter to see all jobs.</p>':'<p class=\"muted\">No jobs yet.</p>'))+'</div>';"
+      ]
+    ],
+    "requires": []
+  },
+  "S01.03-projects-show-errors": {
+    "child": "S01.03",
+    "title": "Replace the project library loading message with a useful error when loading fails",
+    "file": "web/workspace.js",
+    "edits": [
+      [
+        "  }catch(err){notice(err.message,true)}\n}\n\nasync function manageProject",
+        "  }catch(err){\n    if(state.view===\"library\"&&$(\"managed-projects\"))$(\"managed-projects\").textContent=\"Projects could not be loaded. \"+err.message;\n    notice(err.message,true);\n  }\n}\n\nasync function manageProject"
+      ]
+    ],
+    "requires": []
+  },
+  "S03.04-validate-brief-save": {
+    "child": "S03.04",
+    "title": "Validate script metadata before saving user edits",
+    "file": "studio/scripts.py",
+    "edits": [
+      [
+        "        draft = {**previous, \"id\": identifier, \"title\": title,",
+        "        brief = payload.get(\"brief\", previous.get(\"brief\", {}))\n        hooks = payload.get(\"hooks\", previous.get(\"hooks\", []))\n        if not isinstance(brief, dict) or not isinstance(hooks, list):\n            raise ValueError(\"Provide script brief fields and a list of alternative hooks\")\n        draft = {**previous, \"id\": identifier, \"title\": title,"
+      ],
+      [
+        "                 \"brief\": payload.get(\"brief\", previous.get(\"brief\", {})),\n                 \"hooks\": [str(hook)[:500] for hook in payload.get(\"hooks\", previous.get(\"hooks\", []))][:6],",
+        "                 \"brief\": brief,\n                 \"hooks\": [str(hook)[:500] for hook in hooks][:6],"
+      ]
+    ],
+    "requires": []
+  },
+  "S01.03-compact-evidence": {
+    "child": "S01.03",
+    "title": "Show clipped evidence list totals explicitly when more rows are available",
+    "file": "web/app.js",
+    "edits": [
+      [
+        "  const rows=(items,format)=>items.slice(0,50).map(item=>'<li>'+format(item)+'</li>').join(\"\");",
+        "  const rows=(items,format)=>items.slice(0,50).map(item=>'<li>'+format(item)+'</li>').join(\"\")+\n    (items.length>50?'<li>Showing the first 50 of '+items.length+' items.</li>':\"\");"
+      ]
+    ],
+    "requires": []
+  },
+  "S02.01-describe-transfer-parse": {
+    "child": "S02.01",
+    "title": "Handle an empty or non-object file upload acknowledgment without leaving a pending transfer",
+    "file": "web/workspace.js",
+    "edits": [
+      [
+        "      if(request.status>=200&&request.status<300)resolve(result);",
+        "      if(!result||typeof result!==\"object\"||Array.isArray(result)){\n        reject(new Error(\"Studio returned an invalid upload response. Check the queue before retrying.\"));\n        return;\n      }\n      if(request.status>=200&&request.status<300)resolve(result);"
+      ]
+    ],
+    "requires": []
+  },
+  "S03.04-script-empty-edit-validation": {
+    "child": "S03.04",
+    "title": "Keep a blank or whitespace-only section heading readable in script exports",
+    "file": "studio/scripts.py",
+    "edits": [
+      [
+        "        text += \"\\n\" + (\"## \" if markdown else \"\") + item[\"heading\"] + \"\\n\\n\" + item[\"text\"] + \"\\n\"",
+        "        heading = item[\"heading\"].strip() or \"Section\"\n        text += \"\\n\" + (\"## \" if markdown else \"\") + heading + \"\\n\\n\" + item[\"text\"] + \"\\n\""
+      ]
+    ],
+    "requires": []
+  },
+  "S03.04-prepared-fallback-hooks": {
+    "child": "S03.04",
+    "title": "Stop a model run cancelled during server availability checks before loading the model",
+    "file": "studio/scripts.py",
+    "edits": [
+      [
+        "    if not model:\n        raise ValueError(\"No compatible local Ollama model is installed\")\n    prompt",
+        "    if not model:\n        raise ValueError(\"No compatible local Ollama model is installed\")\n    if stopped():\n        raise media.Cancelled()\n    prompt"
+      ]
+    ],
+    "requires": []
+  },
+  "S01.03-show-episode-coverage": {
+    "child": "S01.03",
+    "title": "Show how much footage the first cut actually uses",
+    "file": "web/app.js",
+    "edits": [
+      [
+        "  const segs=p.plan?.segments||[];\n  c.innerHTML='<div class=\"grid two\">",
+        "  const segs=p.plan?.segments||[];\n  const footageSeconds=segs.reduce((total,segment)=>total+Math.max(0,(Number(segment.end)||0)-(Number(segment.start)||0)),0);\n  c.innerHTML='<div class=\"grid two\">"
+      ],
+      [
+        "'<div class=\"panel\" style=\"margin-top:16px\"><h2>Selected footage</h2>'+",
+        "'<div class=\"panel\" style=\"margin-top:16px\"><h2>Selected footage</h2>'+\n    (segs.length?'<p class=\"muted\">'+segs.length+' segments · '+sec(footageSeconds)+' of selected gameplay</p>':\"\")+"
+      ]
+    ],
+    "requires": []
+  },
+  "S01.03-dialog-nonempty-title": {
+    "child": "S01.03",
+    "title": "Keep the project edit dialog open until the user enters a real title",
+    "file": "web/workspace.js",
+    "edits": [
+      [
+        "                            {action,title:$(\"manage-name\").value};\n    dialog.close();",
+        "                            {action,title:$(\"manage-name\").value.trim()};\n    if(!inventory&&!payload.title){\n      notice(\"Enter a project name\",true);\n      $(\"manage-name\").focus();\n      return;\n    }\n    dialog.close();"
+      ]
+    ],
+    "requires": []
+  },
+  "S03.04-script-library-interrupted-entry": {
+    "child": "S03.04",
+    "title": "Skip unreadable standalone script records while listing valid drafts",
+    "file": "studio/scripts.py",
+    "edits": [
+      [
+        "    return sorted([core.read_json(file, {}) for file in folder().glob(\"*.json\")],\n                  key=lambda item: item.get(\"updated_at\", \"\"), reverse=True)",
+        "    drafts = (core.read_json(file, {}) for file in folder().glob(\"*.json\"))\n    return sorted((draft for draft in drafts if isinstance(draft, dict) and draft.get(\"id\")),\n                  key=lambda item: str(item.get(\"updated_at\") or \"\"), reverse=True)"
+      ]
+    ],
+    "requires": []
+  },
+  "S01.03-mark-selected-duration": {
+    "child": "S01.03",
+    "title": "Show total recorded time alongside selected gameplay when duration metadata is available",
+    "file": "web/app.js",
+    "edits": [
+      [
+        "  const footageSeconds=segs.reduce((total,segment)=>total+Math.max(0,(Number(segment.end)||0)-(Number(segment.start)||0)),0);",
+        "  const footageSeconds=segs.reduce((total,segment)=>total+Math.max(0,(Number(segment.end)||0)-(Number(segment.start)||0)),0);\n  const sourceSeconds=(p.assets||[]).filter(asset=>asset.kind===\"video\"&&[\"clean\",\"gameplay\"].includes(asset.role)).reduce((total,asset)=>total+(Number(asset.media?.duration)||0),0);"
+      ],
+      [
+        "+sec(footageSeconds)+' of selected gameplay</p>'",
+        "+sec(footageSeconds)+' of selected gameplay'+(sourceSeconds?' · '+sec(sourceSeconds)+' imported':'')+'</p>'"
+      ]
+    ],
+    "requires": [
+      "S01.03-show-episode-coverage"
+    ]
+  },
+  "S02.01-retry-label": {
+    "child": "S02.01",
+    "title": "Distinguish paused jobs from failed jobs in the queue action label",
+    "file": "web/app.js",
+    "edits": [
+      [
+        ">Resume / retry</button>",
+        ">'+ (j.state===\"paused\"?\"Resume job\":\"Retry job\") +'</button>"
+      ]
+    ],
+    "requires": []
+  },
+  "S03.04-sanitize-script-hook-limit": {
+    "child": "S03.04",
+    "title": "Normalize generated hook text and retain only genuinely different alternatives",
+    "file": "studio/scripts.py",
+    "edits": [
+      [
+        "        if not hooks:\n            raise ValueError(\"The model did not generate any usable hooks\")",
+        "        hooks = list(dict.fromkeys(hook.strip() for hook in hooks))[:3]\n        if not hooks:\n            raise ValueError(\"The model did not generate any usable hooks\")"
+      ]
+    ],
+    "requires": []
+  },
+  "S03.03-music-empty-drop": {
+    "child": "S03.03",
+    "title": "Ignore empty music drop events before uploading",
+    "file": "web/workspace.js",
+    "edits": [
+      [
+        "    act(async()=>queued(await uploadWithProgress(\"/api/music/uploads\",event.dataTransfer.files)))};",
+        "    const files=event.dataTransfer?.files;\n    if(!files?.length){notice(\"Drop at least one music file\",true);return}\n    act(async()=>queued(await uploadWithProgress(\"/api/music/uploads\",files)))};"
+      ]
+    ],
+    "requires": []
+  }
+}

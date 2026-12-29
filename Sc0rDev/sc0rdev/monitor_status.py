@@ -84,6 +84,7 @@ def snapshot(base, endpoint="http://127.0.0.1:11434"):
             and 0 <= now-int(s.get("heartbeat",0)) <= 25]
     last_session = max(live or sessions,key=lambda s:s.get("heartbeat",0),default={})
     tasks = []
+    model_work = Counter()
     escalations = []
     for folder in (base,base/"unattended-s01",base/"review-v020",base/"autonomous"):
         if not folder.is_dir():
@@ -97,7 +98,15 @@ def snapshot(base, endpoint="http://127.0.0.1:11434"):
             stage = state.get("state","")
             if stage not in STAGES:
                 continue
-            tasks.append({"id":ident,"stage":stage,"attempts":len(state.get("attempts",[])),"updated":at})
+            attempts = state.get("attempts",[])
+            tasks.append({"id":ident,"stage":stage,"attempts":len(attempts),"updated":at})
+            if folder.name=="autonomous":
+                for attempt in attempts:
+                    seconds=attempt.get("seconds")
+                    if type(seconds) in (int,float) and 0 <= seconds <= 10000:
+                        model_work["seconds"] += seconds
+                        model_work["attempts"] += 1
+                        model_work["passed"] += attempt.get("outcome")=="passed"
             if stage in {"Failed","Blocked","Escalated"}:
                 escalations.append({"id":ident,"stage":stage})
     tasks.sort(key=lambda item:item["updated"],reverse=True)
@@ -141,13 +150,48 @@ def snapshot(base, endpoint="http://127.0.0.1:11434"):
     last_activity = max([int(last_session.get("last_activity",0)),*[t["updated"] for t in tasks],
                          *[row["at"] for row in events]])
     escalations.extend({"id":item["id"],"stage":"Set aside"} for item in auto["items"] if item["status"]=="Set aside")
+    run = read(base/"autonomous"/"state.json",base).get("items",{})
+    workstreams={"S":"Stabilization","F":"Footage analysis","C":"Shorts and publishing",
+                 "L":"Style DNA","M":"Media management","A":"Local AI","U":"Script and audio","R":"Reliability"}
+    working = [{"id":item["id"],"stage":item["status"],"workstream":workstreams.get(item["child"][:1],"Studio"),
+                "elapsed_seconds":max(0,now-run.get(item["id"],{}).get("started_at",now))}
+               for item in auto["items"] if auto.get("running")
+               and item["status"] in {"Preparing","Running","Reviewing"}]
+    from .discovery import POLICY as development_lane
+    from .rolling_policy import BATCH as standing_scopes
+    standing = [item for item in auto["items"] if item["id"] in standing_scopes]
+    derived = [item for item in auto["items"] if item.get("lane")==development_lane]
+    batch = standing or derived or auto["items"]
+    available = Counter(item["status"] for item in batch)
+    outcomes = {"Checkpointed", "Set aside", "Already satisfied"}
+    progress = {"finished":sum(available.get(state,0) for state in outcomes),
+                "completed":available.get("Checkpointed",0), "parked":available.get("Set aside",0),
+                "scoped":len(batch),"eligible":available.get("Ready",0)}
+    rank = {task["id"]:task["updated"] for task in tasks}
+    history = [
+        {"id":item["id"],"status":item["status"],"commit":item["commit"],
+         "at":rank.get("auto-"+item["id"].lower().replace(".","-"))}
+        for item in auto["items"] if item["status"] in outcomes
+    ]
+    history.sort(key=lambda item:item["at"] or 0,reverse=True)
+    worker_status = last_session.get("status")
+    idle_messages = {"Waiting for eligible work":"Waiting for eligible work",
+                     "Waiting for resources":"Waiting for CPU, memory or disk headroom",
+                     "Waiting for another local worker":"Waiting for the current local job",
+                     "Standing policy approval required":"Waiting for an authorized scope",
+                     "Starting":"Starting and checking Docker isolation"}
     return {"updated":now,"paused":queue.state["paused"],"session":{
              "status":"Paused" if queue.state["paused"] and not any(s.get("mode")=="review" for s in live)
-             else "Active" if active or any(s.get("status")=="Running" for s in live)
+             else "Active" if active or working or any(s.get("status")=="Running" for s in live)
              else "Idle" if live else "Watcher offline",
              "runtime_seconds":max(0,(now if live else int(last_session.get("heartbeat",now)))
                                    -int(last_session.get("started",now))) if last_session else None,
-             "last_activity":last_activity or None,"watcher_online":any(s.get("mode")=="watcher" for s in live)},
+             "last_activity":last_activity or None,"watcher_online":any(s.get("mode") in {"watcher","autonomous"} for s in live)},
+            "worker_detail":idle_messages.get(worker_status,"Worker is between tasks") if live and not active
+                            and not queue.state["paused"] else "",
+            "queue_progress":progress,"history":history[:40],"development_active":working,
+            "implementation_benchmark":{"inference_seconds":round(model_work["seconds"],1),
+                                        "attempts":model_work["attempts"],"passed":model_work["passed"]},
             "autonomous":auto,"ready":ready,"review_remaining":len(set(SCOPES)-set(review.get("items",{}))) if review else 0,
             "roadmap":roadmap,"counts":dict(Counter(item["status"] for item in roadmap)),
             "expansion":groups,"resources":metrics,"ollama":llm,"active":active[:8],

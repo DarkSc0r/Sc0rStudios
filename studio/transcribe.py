@@ -49,8 +49,22 @@ def caption_cues(segments: list[dict]) -> list[dict]:
     return [cue for cue in cues if cue["text"].strip() and cue["end"] > cue["start"]]
 
 
+def analysis_ranges(duration, windows):
+    windows = windows if windows is not None else [(0, duration)]
+    merged = []
+    for start, end in sorted(windows):
+        start, end = max(0, start), min(end, duration)
+        if end <= start:
+            continue
+        if merged and start <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+        else:
+            merged.append((start, end))
+    return merged
+
+
 def transcribe(source: Path, output_dir: Path, vocabulary: list[str],
-               progress=None, should_cancel=None, windows=None, corrections=None) -> dict:
+               progress=None, should_cancel=None, windows=None, corrections=None, *, audio_track=0) -> dict:
     """Transcribe only with a model already stored on this computer."""
     from .media import Cancelled
 
@@ -63,21 +77,22 @@ def transcribe(source: Path, output_dir: Path, vocabulary: list[str],
     model_path = model_directory()
     if not model_path.is_dir():
         raise RuntimeError("Set a local Whisper model folder in Settings; no download will start")
-    duration = core.probe(source)["duration"]
+    media_info = core.probe(source)
+    duration = media_info["duration"]
+    core.audio_track({"media": media_info, "analysis_audio_track": audio_track}, "analysis")
     if duration <= 0:
         raise ValueError("Audio duration is unknown")
     output_dir.mkdir(parents=True, exist_ok=True)
     weights = model_path / "model.bin"
     metadata = weights.stat()
     cache_identity = [core.fingerprint(source), str(model_path.resolve()),
-                      metadata.st_size, metadata.st_mtime_ns, vocabulary, 2]
+                      metadata.st_size, metadata.st_mtime_ns, vocabulary, 3, audio_track]
     cache_key = hashlib.sha256(json.dumps(cache_identity).encode()).hexdigest()[:24]
     cache_dir = core.DATA / "TranscriptionCache" / cache_key
     model = None
     chunk_length = 300
     ranges = []
-    for start, end in windows if windows is not None else [(0, duration)]:
-        start, end = max(0, start), min(end, duration)
+    for start, end in analysis_ranges(duration, windows):
         ranges.extend((start + i * chunk_length, min(chunk_length, end-start-i*chunk_length))
                       for i in range(math.ceil(max(0, end-start) / chunk_length)))
     all_segments = []
@@ -101,7 +116,7 @@ def transcribe(source: Path, output_dir: Path, vocabulary: list[str],
             wav = output_dir / f"chunk-{index:04d}.wav"
             command = [core.FFMPEG, "-hide_banner", "-loglevel", "error",
                        "-ss", start, "-t", length, "-i", source,
-                       "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", "-y", wav]
+                       "-map", f"0:a:{audio_track}", "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", "-y", wav]
             result = core.run_capture(command, timeout=900)
             if result.returncode:
                 raise RuntimeError("Could not prepare audio chunk: " + result.stderr[-500:])
@@ -135,7 +150,7 @@ def transcribe(source: Path, output_dir: Path, vocabulary: list[str],
         del model
         for intermediate in output_dir.glob("chunk-*.wav"):
             intermediate.unlink(missing_ok=True)
-    transcript = {"source": str(source), "language": language, "segments": all_segments,
+    transcript = {"source": str(source), "audio_track": audio_track, "language": language, "segments": all_segments,
                   "coverage": "sampled" if windows is not None else "full",
                   "note": "Machine transcript; uncertain speech requires human review"}
     core.atomic_json(output_dir / "transcript.json", transcript)

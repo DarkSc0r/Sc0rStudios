@@ -2,6 +2,37 @@
 
 Updated after the Maximum Automation development pass. Resume from this checkpoint and the JSON test report before repeating any media render.
 
+## 0.3.0 production development
+
+- For an OBS stem import, select Microphone or Game Audio from the recording role control and verify its actual OBS recording start. Separate gameplay audio must cover the whole clip and requires approved source audio in Settings. Multiple matching stems are treated as ambiguous. Microphone stems are used for transcript analysis and are never selected as gameplay export stems.
+- Set the creator episode duration preference to `short`, `standard`, `extended`, or a value such as `12 min`. Studio prioritizes marked progression while keeping footage chronological. The budget guides selection within the evidence available.
+- A locally installed vision-capable model is needed to name changes from screenshots. Visual differences alone remain unverified. Human style references require explicitly confirmed source ranges and an edited reference video.
+- The 0.3.0 backend queue remains scoped to exact reviewed changes in visual analysis, editorial planning, and Shorts selection. Formal roadmap verification and the Pillow stable-release hold remain separate.
+
+### Measure a reference cut
+
+Create a private JSON mapping locally and run `python tools/measure_style_reference.py edit.mp4 mapping.json`. Time values are seconds. Label source files with identifiers that are safe to display locally.
+
+```json
+{
+  "creator_confirmed": true,
+  "sources": {"gameplay": "raw-gameplay.mkv"},
+  "clips": [
+    {"source": "gameplay", "source_start": 15, "source_end": 21, "cut_start": 0, "cut_end": 6}
+  ]
+}
+```
+
+The report measures mapped coverage, shot duration, speed, and reused original footage. Confirm the timing from your own edit before setting the confirmation flag. The tool prints the report locally and leaves the media and preferences intact.
+
+## Clean-gameplay and overnight development checkpoint
+
+- Local integration commits: `1a47bdc` (clean-gameplay production), `debf257` (reviewed autonomous changes), and `e92d258` (overnight toolkit and scopes). No release or public synchronization was performed.
+- The combined code passed 42 Studio tests, 38 Sc0rDev tests, and Docker Chromium checks. The real NeoTech proof used two clean gameplay recordings and four matched InfoWriter markers. It produced an 84.02-second first cut. The deeper screening evaluated 36 windows and kept seven visual leads for manual review.
+- The watcher resumed at `e92d258` with 14 ready scopes and one technical prerequisite. It rechecks scope applicability and dependencies after each checkpoint. The installed primary and fallback passed live structured inference at the configured 16K context. The worker uses the configured resource profile and keeps all prior repair records.
+- Resume by checking the private `Sc0rDev/runs/MORNING_REVIEW.md` and the `sc0rdev/autonomous-review` branch. Review the accumulated patches together before integration. The formal Pillow release hold is active.
+- The standing policy enumerates reviewed exact edits or approved function boundaries. The audit covers all 392 proposals, but the remaining ambitious features need narrower implementation scopes and feature-specific acceptance checks. The next engineering milestone is end-to-end audio stem discovery and recording/marker alignment against the existing clean-gameplay proof.
+
 ## 0.2.1-beta.1 infrastructure checkpoint
 
 Sc0rDev 0.1.0 is included as a separate Python toolkit. See Sc0rDev/DEVELOPMENT_STATUS.md, MODEL_BENCHMARKS.md and DEVELOPMENT_WORKFLOW.md for verified local inference, worktree rollback and next steps. This checkpoint preserves Studio functionality. The previous Short detector work remains paused with local source and sample caches retained.
@@ -56,3 +87,15 @@ Sc0rDev 0.1.0 is included as a separate Python toolkit. See Sc0rDev/DEVELOPMENT_
 
 - `.venv/Scripts/python.exe -m unittest discover -s tests -v`
 - `.venv/Scripts/python.exe -m tests.e2e_smoke --video ../../Episode_00/Selects/01_cold_open_hall.mkv --narration ../../Episode_00/Analysis/final_audio_00_15.mp3 --commentary ../../Episode_00/Analysis/final_audio_00_15.mp3 --marker tests/fixtures/episode00-review-markers.txt --recording-start "2026-01-01 12:00:00"`
+
+
+## 0.3.0 evidence development checkpoint
+
+Independent branch feature/studio-030-evidence keeps new recording analysis separate from the running autonomous branch and the stable release hold.
+
+- InfoWriter record and stream counters are parsed separately. Inactive timers stay unset, stop events close their clocks, and explicit timer values only refine corroborating source clocks.
+- Clean gameplay, commentary and vertical sources can overlap even when their starts are separated by more than 12 seconds. Ambiguous coverage remains unassigned. Audio correlation remains a refinement around the timestamp estimate. The cache now checks the identities of both source files.
+- Sparse video screening reads at most 48 small grayscale frames per analysis pass. It flags sustained visual changes for review, rejects static samples and repeated transitions, and uses explicit away scenes for clocked VODs. Episode and Shorts selection avoid duplicate overlapping coverage from aligned clean and VOD sources. Plans retain the applied creator preferences in a versioned snapshot.
+- Real validation used a clean 18,822-second recording and its stream log. All three hotkeys matched. The Potential Short landed at clean offset 12,149 seconds, 93 seconds after converting from the stream clock. The original unclocked 16-second edit was not treated as the source recording.
+- With audio excluded, the detector found one candidate in two known gameplay excerpts. It excluded one static window and found no visual-only candidate in a 12-window pass over the 18,822- and 35,590-second originals. A second pass reused all 12 cached windows. Sparse scoring cannot establish quest semantics or reliably discover brief events in long material. Add targeted event localization and verify synchronized camera/audio pairs before advancing the corresponding roadmap gates.
+- 31 Studio regression tests passed. The stable Pillow release hold remains active.

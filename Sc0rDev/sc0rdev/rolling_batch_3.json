@@ -1,0 +1,432 @@
+{
+  "S03.04-script-stale-response": {
+    "child": "S03.04",
+    "title": "Discard a stale Script Studio response when the user switches drafts",
+    "file": "web/workspace.js",
+    "edits": [
+      [
+        "    const all=await api(\"/api/scripts\");\n    if(state.view!==\"scripts\")return;",
+        "    const requested=scriptState.id;\n    const all=await api(\"/api/scripts\");\n    if(state.view!==\"scripts\"||scriptState.id!==requested)return;"
+      ]
+    ],
+    "requires": []
+  },
+  "S03.04-script-save-revision": {
+    "child": "S03.04",
+    "title": "Keep the current revision when a follow-up script action fails",
+    "file": "web/workspace.js",
+    "edits": [
+      [
+        "        if(draft&&(action!==\"generate\"||dirty))saved=await post(\"/api/scripts\",readDraft());",
+        "        if(draft&&(action!==\"generate\"||dirty)){\n          saved=await post(\"/api/scripts\",readDraft());\n          draft.revision=saved.revision;\n        }"
+      ]
+    ],
+    "requires": []
+  },
+  "S03.04-script-empty-query": {
+    "child": "S03.04",
+    "title": "Reject an empty script topic before submitting a generation job",
+    "file": "web/workspace.js",
+    "edits": [
+      [
+        "    async function generate(action,index){\n      await act(async()=>{",
+        "    async function generate(action,index){\n      await act(async()=>{\n        if(!String(readBrief().topic||\"\").trim())throw new Error(\"Enter a script topic before generating\");"
+      ]
+    ],
+    "requires": []
+  },
+  "S03.04-script-attach-revision": {
+    "child": "S03.04",
+    "title": "Maintain the saved revision if attaching the script fails",
+    "file": "web/workspace.js",
+    "edits": [
+      [
+        "      await post(\"/api/scripts\",readDraft());\n      await post(\"/api/scripts/\"+draft.id+\"/attach\",{project_id});",
+        "      const saved=await post(\"/api/scripts\",readDraft());\n      draft.revision=saved.revision;\n      await post(\"/api/scripts/\"+draft.id+\"/attach\",{project_id});"
+      ]
+    ],
+    "requires": []
+  },
+  "S03.04-script-no-episodes": {
+    "child": "S03.04",
+    "title": "Disable attaching a script when there are no eligible episodes",
+    "file": "web/workspace.js",
+    "edits": [
+      [
+        "<button class=\"secondary\" id=\"attach-script\">Attach to episode</button>",
+        "<button class=\"secondary\" id=\"attach-script\" '+(state.bootstrap.projects.length?\"\":\"disabled\")+'>Attach to episode</button>"
+      ]
+    ],
+    "requires": []
+  },
+  "S03.04-script-label-count": {
+    "child": "S03.04",
+    "title": "Expose the Script Studio word-count result as a restrained status region",
+    "file": "web/workspace.js",
+    "edits": [
+      [
+        "<p id=\"script-count\" class=\"muted\"></p>",
+        "<p id=\"script-count\" class=\"muted\" role=\"status\"></p>"
+      ]
+    ],
+    "requires": []
+  },
+  "S03.04-script-count-input": {
+    "child": "S03.04",
+    "title": "Update the speaking estimate only when a section body changes",
+    "file": "web/workspace.js",
+    "edits": [
+      [
+        "    $(\"script-editor\").oninput=count;",
+        "    $(\"script-editor\").oninput=event=>{\n      if(event.target.matches(\"[data-script-section] textarea\"))count();\n    };"
+      ]
+    ],
+    "requires": [
+      "S03.04-script-label-count"
+    ]
+  },
+  "S03.02-copy-unavailable": {
+    "child": "S03.02",
+    "title": "Explain when the browser has no clipboard API",
+    "file": "web/app.js",
+    "edits": [
+      [
+        "function copyField(value){navigator.clipboard.writeText(value).then(()=>notice(\"Copied\")).catch(e=>notice(e.message,true))}",
+        "function copyField(value){\n  if(!navigator.clipboard?.writeText){notice(\"Clipboard unavailable. Select and copy the text directly.\",true);return}\n  navigator.clipboard.writeText(value).then(()=>notice(\"Copied\")).catch(e=>notice(e.message,true));\n}"
+      ]
+    ],
+    "requires": []
+  },
+  "S03.02-copy-empty": {
+    "child": "S03.02",
+    "title": "Avoid clearing the clipboard with an empty publishing field",
+    "file": "web/app.js",
+    "edits": [
+      [
+        "  if(!navigator.clipboard?.writeText){notice(\"Clipboard unavailable. Select and copy the text directly.\",true);return}",
+        "  if(!value.trim()){notice(\"This publishing field is empty\",true);return}\n  if(!navigator.clipboard?.writeText){notice(\"Clipboard unavailable. Select and copy the text directly.\",true);return}"
+      ]
+    ],
+    "requires": [
+      "S03.02-copy-unavailable"
+    ]
+  },
+  "S03.02-chapter-empty": {
+    "child": "S03.02",
+    "title": "Show when a publishing draft has no generated chapters",
+    "file": "web/app.js",
+    "edits": [
+      [
+        "esc((d.chapters||[]).map(x=>x.time+\" \"+x.label).join(\"\\n\"))",
+        "esc((d.chapters||[]).map(x=>x.time+\" \"+x.label).join(\"\\n\")||\"No chapters yet\")"
+      ]
+    ],
+    "requires": []
+  },
+  "S03.03-music-clear-action": {
+    "child": "S03.03",
+    "title": "Clear music search with one click and return focus to search",
+    "file": "web/workspace.js",
+    "edits": [
+      [
+        "<label>Search <input id=\"track-search\" data-filter></label>",
+        "<label>Search <input id=\"track-search\" type=\"search\" data-filter></label><button type=\"button\" id=\"track-clear\" class=\"secondary\" onclick=\"const field=document.getElementById(\\'track-search\\');field.value=\\'\\';field.dispatchEvent(new Event(\\'input\\'));field.focus()\">Clear search</button>"
+      ]
+    ],
+    "requires": []
+  },
+  "S03.03-music-excluded-filter": {
+    "child": "S03.03",
+    "title": "Exclude blocked tracks from the approved music filter",
+    "file": "web/workspace.js",
+    "edits": [
+      [
+        "return match&&(filter===\"all\"||(filter===\"unreviewed\"?!track.approved:track[filter]));",
+        "return match&&(filter===\"all\"||(filter===\"unreviewed\"?!track.approved:filter===\"approved\"?track.approved&&!track.excluded:track[filter]));"
+      ]
+    ],
+    "requires": []
+  },
+  "S03.03-music-keywords": {
+    "child": "S03.03",
+    "title": "Match multiword music searches across metadata fields",
+    "file": "web/workspace.js",
+    "edits": [
+      [
+        "const match=[track.title,track.artist,track.mood,track.suggested_mood].join(\" \").toLowerCase().includes(query);",
+        "const metadata=[track.title,track.artist,track.mood,track.suggested_mood].join(\" \").toLowerCase();\n        const match=query.split(/\\s+/).every(word=>metadata.includes(word));"
+      ]
+    ],
+    "requires": []
+  },
+  "S03.03-music-empty-library": {
+    "child": "S03.03",
+    "title": "Distinguish an empty music library from an empty search result",
+    "file": "web/workspace.js",
+    "edits": [
+      [
+        "matching.map(track=>musicCard(track)).join(\"\")||'<p>No matching tracks.</p>'",
+        "matching.map(track=>musicCard(track)).join(\"\")||(tracks.length?'<p>No matching tracks.</p>':'<p>No tracks imported yet.</p>')"
+      ]
+    ],
+    "requires": []
+  },
+  "S03.03-music-dedup-path": {
+    "child": "S03.03",
+    "title": "Deduplicate repeated paths in a music import request",
+    "file": "web/workspace.js",
+    "edits": [
+      [
+        "const paths=$(\"music-local\").value.split(/\\r?\\n/).map(s=>s.trim()).filter(Boolean);",
+        "const paths=[...new Set($(\"music-local\").value.split(/\\r?\\n/).map(s=>s.trim()).filter(Boolean))];"
+      ]
+    ],
+    "requires": []
+  },
+  "S03.03-music-keyboard-focus": {
+    "child": "S03.03",
+    "title": "Confirm cancellation of a music import picker",
+    "file": "web/workspace.js",
+    "edits": [
+      [
+        "function pickMusic(picker){act(async()=>queued(await post(\"/api/music/import\",{picker})))}",
+        "function pickMusic(picker){act(async()=>{\n  const result=await post(\"/api/music/import\",{picker});\n  if(result.cancelled){notice(\"No music selected\");return}\n  queued(result);\n})}"
+      ]
+    ],
+    "requires": []
+  },
+  "S03.05-music-attribution-search": {
+    "child": "S03.05",
+    "title": "Include attribution and license metadata in music searches",
+    "file": "web/workspace.js",
+    "edits": [
+      [
+        "[track.title,track.artist,track.mood,track.suggested_mood]",
+        "[track.title,track.artist,track.mood,track.suggested_mood,track.license,track.attribution]"
+      ]
+    ],
+    "requires": []
+  },
+  "S03.05-music-license-trim": {
+    "child": "S03.05",
+    "title": "Trim whitespace around user-entered music license and attribution",
+    "file": "web/workspace.js",
+    "edits": [
+      [
+        "        changes.platforms=values.getAll(\"platforms\");",
+        "        for(const field of [\"license\",\"attribution\"])changes[field]=String(changes[field]||\"\").trim();\n        changes.platforms=values.getAll(\"platforms\");"
+      ]
+    ],
+    "requires": []
+  },
+  "S02.04-import-dedup-paths": {
+    "child": "S02.04",
+    "title": "Remove duplicate pasted recording paths before submitting an import",
+    "file": "web/app.js",
+    "edits": [
+      [
+        "const paths=$(\"path-list\").value.split(/\\r?\\n/).map(s=>s.trim()).filter(Boolean);",
+        "const paths=[...new Set($(\"path-list\").value.split(/\\r?\\n/).map(s=>s.trim()).filter(Boolean))];"
+      ]
+    ],
+    "requires": []
+  },
+  "S02.01-import-empty-upload": {
+    "child": "S02.01",
+    "title": "Treat an empty recording drop as a cancellation",
+    "file": "web/app.js",
+    "edits": [
+      [
+        "async function uploadFiles(files){await act(async()=>queued(await uploadWithProgress(\"/api/projects/\"+state.projectId+\"/upload\",files)))}",
+        "async function uploadFiles(files){\n  if(!files?.length){notice(\"Drop at least one recording file\",true);return}\n  await act(async()=>queued(await uploadWithProgress(\"/api/projects/\"+state.projectId+\"/upload\",files)));\n}"
+      ]
+    ],
+    "requires": []
+  },
+  "S02.01-import-progress-bounds": {
+    "child": "S02.01",
+    "title": "Clamp upload progress to the valid percent range",
+    "file": "web/workspace.js",
+    "edits": [
+      [
+        "Math.round(100*event.loaded/event.total)+\"%\"",
+        "Math.min(100,Math.max(0,Math.round(100*event.loaded/event.total)))+\"%\""
+      ]
+    ],
+    "requires": []
+  },
+  "S02.01-import-abort": {
+    "child": "S02.01",
+    "title": "Settle an interrupted upload with an actionable message",
+    "file": "web/workspace.js",
+    "edits": [
+      [
+        "    request.onload=()=>{",
+        "    request.onabort=()=>reject(new Error(\"Transfer cancelled. You can retry the import.\"));\n    request.onload=()=>{"
+      ]
+    ],
+    "requires": []
+  },
+  "S02.01-import-server-error": {
+    "child": "S02.01",
+    "title": "Preserve a useful HTTP status when the upload returns a non-JSON error",
+    "file": "web/workspace.js",
+    "edits": [
+      [
+        "catch(_){return reject(new Error(\"Unexpected upload response\"))}",
+        "catch(_){return reject(new Error(request.status>=400?\"Upload failed (HTTP \"+request.status+\")\":\"Unexpected upload response\"))}"
+      ]
+    ],
+    "requires": []
+  },
+  "S02.01-import-detail-type": {
+    "child": "S02.01",
+    "title": "Extract useful upload errors from validation response arrays",
+    "file": "web/workspace.js",
+    "edits": [
+      [
+        "else reject(new Error(result.detail||\"File upload failed\"));",
+        "else reject(new Error(typeof result.detail===\"string\"?result.detail:(result.detail?.[0]?.msg||\"File upload failed\")));"
+      ]
+    ],
+    "requires": []
+  },
+  "S02.01-job-empty-progress": {
+    "child": "S02.01",
+    "title": "Avoid invalid percent values in the job queue",
+    "file": "web/app.js",
+    "edits": [
+      [
+        "const pct = n => Math.round(Number(n || 0) * 100);",
+        "const pct = n => Math.round(Math.max(0,Math.min(1,Number(n)||0))*100);"
+      ]
+    ],
+    "requires": []
+  },
+  "S01.03-search-stale-results": {
+    "child": "S01.03",
+    "title": "Drop a pending search when the library view changes",
+    "file": "web/app.js",
+    "edits": [
+      [
+        "    const clips=await api(\"/api/clips?q=\"+encodeURIComponent(query));",
+        "    const target=$(\"clip-results\");\n    const clips=await api(\"/api/clips?q=\"+encodeURIComponent(query));\n    if(!target?.isConnected||$(\"clip-results\")!==target||$(\"clip-query\").value.trim()!==query)return;"
+      ]
+    ],
+    "requires": []
+  },
+  "S01.03-search-enter-key": {
+    "child": "S01.03",
+    "title": "Announce updated gameplay search results",
+    "file": "web/workspace.js",
+    "edits": [
+      [
+        "<div id=\"clip-results\"></div></section>'+",
+        "<div id=\"clip-results\" role=\"status\"></div></section>'+"
+      ]
+    ],
+    "requires": []
+  },
+  "S01.03-search-keyboard-action": {
+    "child": "S01.03",
+    "title": "Run gameplay clip search from the keyboard",
+    "file": "web/workspace.js",
+    "edits": [
+      [
+        "    '<dialog id=\"project-dialog\" aria-labelledby=\"manage-title\"><form id=\"project-management\" class=\"stack\"></form></dialog>';\n  try{",
+        "    '<dialog id=\"project-dialog\" aria-labelledby=\"manage-title\"><form id=\"project-management\" class=\"stack\"></form></dialog>';\n  $(\"clip-query\").onkeydown=event=>{if(event.key===\"Enter\"){event.preventDefault();findClips()}};\n  try{"
+      ]
+    ],
+    "requires": [
+      "S01.03-search-enter-key"
+    ]
+  },
+  "S01.04-job-action-tense": {
+    "child": "S01.04",
+    "title": "Give clear status feedback for queued job control actions",
+    "file": "web/app.js",
+    "edits": [
+      [
+        "notice(\"Job \"+action+\" requested\")",
+        "notice(({pause:\"Pause requested\",resume:\"Resume requested\",cancel:\"Cancellation requested\"})[action]||\"Job action requested\")"
+      ]
+    ],
+    "requires": []
+  },
+  "S01.05-media-fit": {
+    "child": "S01.05",
+    "title": "Keep imported detail controls within narrow panels",
+    "file": "web/style.css",
+    "edits": [
+      [
+        "input,select,textarea,button,audio{max-width:100%}",
+        "input,select,textarea,button,audio{max-width:100%;box-sizing:border-box}"
+      ]
+    ],
+    "requires": []
+  },
+  "S02.01-job-active-toggle": {
+    "child": "S02.01",
+    "title": "Expose the active-project filter in the production queue",
+    "file": "web/app.js",
+    "edits": [
+      [
+        "  const items=state.bootstrap.jobs||[];",
+        "  const jobs=state.bootstrap.jobs||[];\n  const items=p&&sessionStorage.getItem(\"studio-active-project-jobs\")===\"1\"?jobs.filter(job=>job.project_id===p.id):jobs;"
+      ],
+      [
+        "  c.innerHTML='<div class=\"panel\"><h2>Background jobs</h2><p",
+        "  c.innerHTML='<div class=\"panel\"><h2>Background jobs</h2>'+(p?'<label class=\"check-row\"><input type=\"checkbox\" '+(sessionStorage.getItem(\"studio-active-project-jobs\")===\"1\"?\"checked\":\"\")+' onchange=\"sessionStorage.setItem(\\'studio-active-project-jobs\\',this.checked?\\'1\\':\\'0\\');render()\">Active project only</label>':'')+'<p"
+      ]
+    ],
+    "requires": []
+  },
+  "S03.04-script-blank-title": {
+    "child": "S03.04",
+    "title": "Normalize whitespace in blank-script titles",
+    "file": "web/workspace.js",
+    "edits": [
+      [
+        "title:readBrief().topic||\"Untitled script\"",
+        "title:String(readBrief().topic||\"\").trim()||\"Untitled script\""
+      ]
+    ],
+    "requires": []
+  },
+  "S03.04-script-sanitized-topic": {
+    "child": "S03.04",
+    "title": "Normalize the submitted script brief topic before generation",
+    "file": "web/workspace.js",
+    "edits": [
+      [
+        "    function readBrief(){return Object.fromEntries(new FormData($(\"script-brief\")))}",
+        "    function readBrief(){\n      const brief=Object.fromEntries(new FormData($(\"script-brief\")));\n      brief.topic=String(brief.topic||\"\").trim();\n      return brief;\n    }"
+      ]
+    ],
+    "requires": []
+  },
+  "S03.02-publishing-chapter-validity": {
+    "child": "S03.02",
+    "title": "Skip missing chapter entries in partially generated publishing drafts",
+    "file": "web/app.js",
+    "edits": [
+      [
+        "(d.chapters||[]).map(x=>",
+        "(d.chapters||[]).filter(x=>x?.time&&x?.label).map(x=>"
+      ]
+    ],
+    "requires": []
+  },
+  "S01.03-search-blank-request": {
+    "child": "S01.03",
+    "title": "Avoid submitting a blank gameplay search",
+    "file": "web/app.js",
+    "edits": [
+      [
+        "    const query=$(\"clip-query\").value.trim();",
+        "    const query=$(\"clip-query\").value.trim();\n    if(!query){$(\"clip-results\").textContent=\"Enter a gameplay search term.\";return}"
+      ]
+    ],
+    "requires": []
+  }
+}

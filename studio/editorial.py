@@ -24,7 +24,7 @@ def plan_episode(data: dict, candidates: list[dict], should_cancel) -> dict:
     if mode in {"shorts", "repurpose"}:
         marked = [clip for clip in candidates if clip["format"] == "short"]
         if not marked:
-            raise ValueError("Studio found no strong short-form candidate. Add a Potential Short marker or import a recording with clearer commentary.")
+            raise ValueError("Studio found no short-form candidate from markers, speech or sparse visual screening. Add a Potential Short marker or import a source covering the event.")
         candidates = marked
     pace = preferences.get("pacing", "").casefold()
     if any(word in pace for word in ("fast", "quick", "tight")):
@@ -37,15 +37,29 @@ def plan_episode(data: dict, candidates: list[dict], should_cancel) -> dict:
                             "end": min(clip["end"], pivot + 13)}
             tightened.append(clip)
         candidates = tightened
+    if mode not in {"shorts", "repurpose"}:
+        progression = ("progress", "quest", "automation", "showcase")
+        candidates = sorted(candidates, key=lambda clip: (
+            not (clip.get("marker") and any(word in clip["label"].casefold() for word in progression)),
+            -clip["score"]))
     plan = core.create_plan(data, candidates, target)
+    plan["style_snapshot"] = {
+        "version": 1, "series_id": data["series_id"], "mode": mode,
+        "episode_duration": target, "pacing": preferences.get("pacing", ""),
+        "narration_style": preferences.get("narration_style", ""),
+        "thumbnail_word_target": preferences["learned_thumbnail_words"],
+        "music_gain": preferences["learned_music_gain"],
+    }
     evidence = [item for item in plan["segments"] if item["confidence"] >= 0.55
                 and any(text.startswith("Transcript:") and len(text.split()) >= 8
                         for text in item["evidence"])]
     if plan["segments"]:
         plan["story_beats"] = [{"id": item["candidate_id"],
-                                "role": "opening" if i == 0 else
+                                "role": "standalone" if len(plan["segments"]) == 1 else
+                                        "opening" if i == 0 else
                                         "closing" if i == len(plan["segments"]) - 1 else "development",
-                                "label": item["label"]}
+                                "label": item["label"],
+                                "seconds": round(item["end"] - item["start"], 3)}
                                for i, item in enumerate(plan["segments"])]
     if not evidence or not data.get("ollama_preflight", {}).get("available", True):
         return plan

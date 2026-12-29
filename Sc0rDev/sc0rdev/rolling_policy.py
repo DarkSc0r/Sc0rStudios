@@ -1,0 +1,124 @@
+"""Standing authorization for reviewed, exact Studio improvements."""
+import json
+from collections import Counter
+from pathlib import Path
+
+from .roadmap import digest
+
+POLICY = "studio-routine-implementation-v5"
+RECEIPT = "autonomous-standing-v5.json"
+WINDOW = 30
+FILES = {"web/app.js", "web/workspace.js", "web/style.css", "studio/scripts.py"}
+PARENTS = {"S01", "S02", "S03"}
+PRODUCTION_FILES = {
+    "F03": {"studio/visual.py"},
+    "F04": {"studio/editorial.py"},
+    "F05": {"studio/editorial.py", "studio/media.py"},
+}
+ACTIVE = {"Preparing", "Running", "Reviewing"}
+FINAL = {"Checkpointed", "Set aside"}
+SCOPES = json.loads(Path(__file__).with_name("rolling_scopes.json").read_text(encoding="utf8"))
+EXACT_SCOPES = {}
+for name in ("rolling_batch_3.json", "rolling_batch_4.json", "rolling_batch_5.json"):
+    BATCH = json.loads(Path(__file__).with_name(name).read_text(encoding="utf8"))
+    if SCOPES.keys() & BATCH.keys():
+        raise ValueError("Duplicate standing scope identifier")
+    SCOPES.update(BATCH)
+    EXACT_SCOPES.update(BATCH)
+
+
+def scope(key):
+    item = SCOPES[key]
+    return item["child"], item["title"], item["file"], item["edits"]
+
+
+def fingerprint(queue, rows, checks):
+    return digest({"policy": POLICY, "catalog": queue.state["catalog_digest"], "expansion": rows,
+                   "scopes": SCOPES, "files": sorted(FILES), "parents": sorted(PARENTS),
+                   "production_files": {parent: sorted(files) for parent, files in PRODUCTION_FILES.items()},
+                   "window": WINDOW, "checks": checks, "max_repairs": 2,
+                   "max_anchor_bytes": 1800, "max_replacement_bytes": 2200})
+
+
+def approved(base, queue, rows, checks):
+    receipt = base / RECEIPT
+    return receipt.is_file() and json.loads(receipt.read_text(encoding="utf8")).get("policy_sha256") == fingerprint(queue, rows, checks)
+
+
+def allowed(key, row):
+    item = SCOPES[key]
+    edits = item["edits"]
+    parent, filename = row["parent_id"], item["file"]
+    stable_ui = parent in PARENTS and row["version"] == "0.2.2" and filename in FILES
+    production = key in BATCH and row["version"] == "0.3.0" and filename in PRODUCTION_FILES.get(parent, ())
+    return ((stable_ui or production) and row["parent_risk"] in {"low", "medium"}
+            and row["work_type"] == "bounded_implementation" and row["preferred_routing"] == "ollama-first"
+            and key.startswith(row["id"]+"-")
+            and 1 <= len(edits) <= 2 and all(
+                0 < len(old.encode()) <= 1800 and 0 < len(new.encode()) <= 2200 and old != new
+                for old, new in edits)
+            and all(dep in SCOPES and dep != key for dep in item["requires"]))
+
+
+def applicability(body, changes):
+    """Require unique source anchors and avoid re-applying a completed transformation."""
+    # An edit can append to its own original anchor. Detect the final text first.
+    if all(body.count(new) == 1 for _,new in changes):
+        return "Already satisfied"
+    if any(body.count(old) != 1 for old,_ in changes):
+        return "Source anchor pending"
+    return "Ready"
+
+
+def plan(items, rows, *, authorized, local_window, files=None):
+    result = []
+    for key, item in SCOPES.items():
+        child = item["child"]
+        record = items.get(key, {})
+        saved = record.get("status")
+        waiting = [dep for dep in item["requires"] if items.get(dep, {}).get("status") != "Checkpointed"]
+        if saved in FINAL:
+            status = saved
+        elif not authorized:
+            status = "Policy approval required"
+        elif child not in rows or not allowed(key, rows[child]):
+            status = "Scope requires review"
+        elif not local_window:
+            status = "Bootstrap evidence required"
+        elif waiting:
+            status = "Technical prerequisite"
+        elif not saved and files is not None and key in EXACT_SCOPES:
+            status = applicability(files[SCOPES[key]["file"]],SCOPES[key]["edits"])
+        else:
+            status = saved or "Ready"
+        result.append({"id": key, "child": child, "title": item["title"], "status": status,
+                       "blocked_by": waiting, "lane": POLICY, "commit": record.get("commit", "")[:12]})
+    slots = max(0, WINDOW - sum(row["status"] in ACTIVE for row in result))
+    for row in result:
+        if row["status"] == "Ready":
+            if slots:
+                slots -= 1
+            else:
+                row["status"] = "Ready reserve"
+    return result
+
+
+def audit(queue, rows, scheduled, reconciled):
+    bound = {item["child"] for item in scheduled}
+    result = {}
+    for key, row in rows.items():
+        parent = row["parent_id"]
+        if key in reconciled:
+            decision = reconciled[key]
+        elif queue.entries.get(parent, {}).get("state") == "Verified":
+            decision = "Verified parent; child evidence not independently credited"
+        elif key in bound:
+            decision = "Bound independent slice; formal acceptance pending"
+        elif row["parent_risk"] == "high" or row["work_type"] == "architecture_or_high_risk_implementation":
+            decision = "Independent review required"
+        elif queue.blockers(parent):
+            decision = "Formal dependencies pending"
+        else:
+            decision = "Reviewed execution scope needed"
+        result[key] = decision
+    return {"total": len(result), "counts": dict(Counter(result.values())), "proposals": result}

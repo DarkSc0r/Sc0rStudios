@@ -1,0 +1,108 @@
+{
+  "F05.01-short-min-duration": {
+    "child": "F05.01",
+    "title": "Drop intervals too short for a usable Short before ranking",
+    "file": "studio/media.py",
+    "edits": [
+      [
+        "                and score >= .7 and 0 <= start < end",
+        "                and score >= .7 and start >= 0 and end - start >= 3"
+      ]
+    ],
+    "requires": []
+  },
+  "F03.05-visual-review-diversity": {
+    "child": "F03.05",
+    "title": "Prevent overlapping windows on one recording from consuming visual-review slots",
+    "file": "studio/visual.py",
+    "edits": [
+      [
+        "    signatures=[]\n    try:\n        for strength,asset,second,state,before,after in sorted(leads,key=lambda lead:-lead[0]):",
+        "    signatures=[]\n    inspected=[]\n    try:\n        for strength,asset,second,state,before,after in sorted(leads,key=lambda lead:-lead[0]):"
+      ],
+      [
+        "            signatures.append((before,after))\n            if not model",
+        "            if any(asset[\"id\"] == identity and abs(second - point) < 20 for identity, point in inspected):\n                report[\"rejected\"].append({**rejected,\"reason\":\"Overlapping visual review window\"})\n                continue\n            signatures.append((before,after))\n            inspected.append((asset[\"id\"], second))\n            if not model"
+      ]
+    ],
+    "requires": []
+  },
+  "F05.02-plan-duration-explain": {
+    "child": "F05.02",
+    "title": "Record how much of the requested episode budget the evidence could fill",
+    "file": "studio/editorial.py",
+    "edits": [
+      [
+        "    plan = core.create_plan(data, candidates, target)\n    plan[\"style_snapshot\"]",
+        "    plan = core.create_plan(data, candidates, target)\n    plan[\"duration_coverage\"] = round(min(1.0, plan[\"duration\"] / plan[\"target_seconds\"]), 3)\n    plan[\"style_snapshot\"]"
+      ]
+    ],
+    "requires": []
+  },
+  "F05.03-decision-unused-footage": {
+    "child": "F05.03",
+    "title": "Record the number of eligible candidates left out of the planned edit",
+    "file": "studio/editorial.py",
+    "edits": [
+      [
+        "    plan[\"duration_coverage\"] = round(min(1.0, plan[\"duration\"] / plan[\"target_seconds\"]), 3)",
+        "    plan[\"duration_coverage\"] = round(min(1.0, plan[\"duration\"] / plan[\"target_seconds\"]), 3)\n    selected = {segment[\"candidate_id\"] for segment in plan[\"segments\"]}\n    plan[\"unused_evidence_count\"] = len({clip[\"id\"] for clip in candidates\n                                         if clip[\"confidence\"] >= .55 and clip[\"id\"] not in selected})"
+      ]
+    ],
+    "requires": [
+      "F05.02-plan-duration-explain"
+    ]
+  },
+  "F05.01-distinct-marker-short-priority": {
+    "child": "F05.01",
+    "title": "Prefer intentional InfoWriter Short marks when similar candidate scores tie",
+    "file": "studio/media.py",
+    "edits": [
+      [
+        "    for clip in sorted(valid, key=lambda item: -item[\"score\"]):",
+        "    for clip in sorted(valid, key=lambda item: (-item[\"score\"], not bool(item.get(\"marker\")))):"
+      ]
+    ],
+    "requires": []
+  },
+  "F03.01-unavailable-visual-cache": {
+    "child": "F03.01",
+    "title": "Keep an unavailable footage source from discarding all completed visual evidence",
+    "file": "studio/visual.py",
+    "edits": [
+      [
+        "        spans = away_ranges(data,asset)\n        stat = source.stat()",
+        "        spans = away_ranges(data,asset)\n        try:\n            stat = source.stat()\n        except OSError:\n            report[\"rejected\"].append({\"source\":asset[\"name\"],\"at\":0,\"reason\":\"Source unavailable\"})\n            continue"
+      ]
+    ],
+    "requires": []
+  },
+  "F03.04-visual-method-diagnostics": {
+    "child": "F03.04",
+    "title": "Record whether semantic review had an installed visual model",
+    "file": "studio/visual.py",
+    "edits": [
+      [
+        "    accepted=[]\n    signatures=[]",
+        "    report[\"vision_status\"] = (\"available\" if model else \"model unavailable\" if vision else \"disabled\")\n    accepted=[]\n    signatures=[]"
+      ]
+    ],
+    "requires": []
+  },
+  "F04.03-progression-beat-classification": {
+    "child": "F04.03",
+    "title": "Expose the marker-grounded gameplay role of each selected story beat",
+    "file": "studio/editorial.py",
+    "edits": [
+      [
+        "    if plan[\"segments\"]:\n        plan[\"story_beats\"]",
+        "    if plan[\"segments\"]:\n        marker_labels = {clip[\"id\"]: clip[\"label\"].casefold() for clip in candidates if clip.get(\"marker\")}\n        plan[\"story_beats\"]"
+      ],
+      [
+        "                                \"label\": item[\"label\"],\n                                \"seconds\":",
+        "                                \"label\": item[\"label\"],\n                                \"event\": next((kind for kind in (\"quest\", \"automation\", \"progress\", \"showcase\", \"failure\")\n                                               if kind in marker_labels.get(item[\"candidate_id\"], \"\")), None),\n                                \"seconds\":"
+      ]
+    ],
+    "requires": []
+  }
+}

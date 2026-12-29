@@ -8,7 +8,7 @@ import uuid
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import core, media, publishing, resources, transcribe, local_ai, music, sync
+from . import core, media, publishing, resources, transcribe, local_ai, music, sync, visual
 
 _running: dict[str, dict] = {}
 _guard = threading.RLock()
@@ -256,16 +256,23 @@ def _worker(job_id: str, cancel: threading.Event, pause: threading.Event) -> Non
                     if cancel.wait(2 ** attempt):
                         raise media.Cancelled()
             _update(job_id, checkpoint=index + 1, progress=(index + 1) / len(stages))
+            if job["kind"] == "produce" and stage == "plan":
+                data = core.project(project_id)
+                if data.get("production_quality") == "diagnostic":
+                    data["status"] = "needs_evidence"
+                    core.save_project(data)
+                    _update(job_id,state="needs_evidence",stage="plan",
+                            message="Analysis finished without enough verified progression. Review the evidence and retry.")
+                    return
         data = core.project(project_id)
         quality = data.get("production_quality")
         if job["kind"] == "produce":
-            data["status"] = "needs_evidence" if quality == "diagnostic" else "awaiting_voiceover"
+            data["status"] = "awaiting_voiceover"
         else:
             data["status"] = "diagnostic_review" if quality == "diagnostic" else "ready_for_review"
         core.save_project(data)
         _update(job_id, state="complete", stage="complete", progress=1.0,
-                message=("Diagnostic preview needs stronger footage evidence" if quality == "diagnostic"
-                         else "Voiceover session ready") if job["kind"] == "produce"
+                message="First cut and voiceover session ready" if job["kind"] == "produce"
                 else "Finished outputs ready for review")
     except media.Cancelled:
         _update(job_id, state="cancelled", message="Stopped without changing source files")
@@ -303,23 +310,31 @@ def transcription_windows(data: dict, asset: dict):
     return merged
 
 
+def analysis_audio_sources(data):
+    return [asset for asset in data["assets"] if asset["kind"] in {"audio", "video"}
+            and asset.get("media", {}).get("audio_streams")
+            and asset.get("role") != "game_audio"
+            and (asset.get("role") not in {"clean", "vertical", "replay"}
+                 or "analysis_audio_track" in asset)]
+
+
 def _stage(stage: str, project_id: str, progress, should_cancel) -> None:
     data = core.project(project_id)
     folder = core.project_path(project_id)
     if stage in {"transcribe", "analyze", "rough", "final", "shorts"}:
         core.check_sources(data)
     if stage == "transcribe":
+        targets = analysis_audio_sources(data)
+        if not targets:
+            data["transcription_status"] = "No commentary track selected. Using markers and visuals."
+            core.save_project(data)
+            progress(1.0, data["transcription_status"])
+            return
         if not transcribe.ready():
             data["transcription_status"] = "Unavailable: install local faster-whisper and select an existing model folder"
             core.save_project(data)
             progress(1.0, data["transcription_status"])
             return
-        targets = [asset for asset in data["assets"] if
-                   asset["kind"] in {"video", "audio"} and asset["media"].get("audio_streams")
-                   and asset.get("role") not in {"vertical", "replay", "clean", "game_audio"}]
-        if not targets:
-            targets = [asset for asset in data["assets"] if
-                       asset["kind"] == "video" and asset["media"].get("audio_streams")]
         for index, asset in enumerate(targets):
             if should_cancel():
                 raise media.Cancelled()
@@ -327,7 +342,8 @@ def _stage(stage: str, project_id: str, progress, should_cancel) -> None:
             transcribe.transcribe(
                 Path(asset["path"]), output, core.profile_for(data["series_id"]).get("vocabulary", []),
                 lambda fraction: progress((index + fraction) / len(targets), "Transcribing locally"),
-                should_cancel, windows=transcription_windows(data, asset))
+                should_cancel, windows=transcription_windows(data, asset),
+                audio_track=core.audio_track(asset,"analysis"))
             asset["transcript"] = str(output / "transcript.json")
             core.save_project(data)
         data["transcription_status"] = "Local transcript available" if targets else "No usable audio stream"
@@ -335,18 +351,27 @@ def _stage(stage: str, project_id: str, progress, should_cancel) -> None:
         progress(1.0, "Transcription complete")
     elif stage == "analyze":
         sync.build(data, should_cancel)
-        found = core.candidates(data)
-        core.atomic_json(folder / "Analysis" / "candidates.json", found)
-        core.atomic_json(folder / "Analysis" / "marker-matches.json", core.match_markers(data))
+        markers = core.match_markers(data)
+        discovered = []
+        if sum(marker["asset_id"] is not None for marker in markers) < 3:
+            discovered = core.session_marker_logs(data,core.settings().get("marker_directory"))
+            if discovered:
+                markers = core.match_markers(data,discovered)
+        found = core.candidates(data, markers=markers)
+        found, visual_stats = visual.screen(data, found, folder / "Analysis" / "visual-screen",
+                                            should_cancel, lambda fraction, message: progress(fraction * .45, message))
+        core.atomic_json(folder / "Analysis" / "marker-matches.json", markers)
+        speech_segments = 0
         assets = {a["id"]: a for a in data["assets"]}
         preflight = data.get("ollama_preflight", {})
         ai_ready = bool(preflight.get("selected_model")) if preflight else None
-        for asset in data["assets"]:
+        for asset in analysis_audio_sources(data):
             transcript_path = asset.get("transcript")
             if not transcript_path:
                 continue
             transcript = core.read_json(Path(transcript_path), {})
             segments = transcript.get("segments", [])
+            speech_segments += len(segments)
             for line in segments:
                 target, offset = core.gameplay_for(data, asset, line["start"])
                 if target is None:
@@ -392,9 +417,17 @@ def _stage(stage: str, project_id: str, progress, should_cancel) -> None:
                               "marker": None,
                               "format": "short" if moment["confidence"] >= .78 and end-start >= 10
                               else "episode"})
+        deep_report = {"ran":False,"rejected":[],"events":[]}
+        if sum(clip["confidence"] >= .55 for clip in found) < 3 or discovered:
+            found, deep_report = visual.deep_screen(data,found,folder/"Analysis"/"visual-screen",
+                                                    should_cancel,progress,
+                                                    vision=bool(core.settings().get("visual_analysis")))
+        found, inactive = visual.trim_inactive(data,found,should_cancel,
+                                                lambda _, message: progress(.90,message))
+        deep_report["rejected"].extend(inactive)
         found.sort(key=lambda candidate: -candidate["score"])
         visual_model = None
-        if core.settings().get("visual_analysis") and preflight.get("available", True):
+        if not deep_report["ran"] and core.settings().get("visual_analysis") and preflight.get("available", True):
             try:
                 local_ai.ensure_server()
                 visual_model = local_ai.vision_model()
@@ -425,11 +458,22 @@ def _stage(stage: str, project_id: str, progress, should_cancel) -> None:
                         data.setdefault("warnings", []).append("Visual tagging stopped: " + str(exc)[:140])
             except (RuntimeError, OSError) as exc:
                 candidate["evidence"].append("Frame unavailable: " + str(exc)[:100])
-            progress((index + 1) / max(1, min(len(found), 12)), "Inspecting sparse frames")
+            progress(.90 + .10 * (index + 1) / max(1, min(len(found), 12)), "Inspecting selected frames")
         if vision_loaded:
             local_ai.unload(vision_loaded)
         core.atomic_json(folder / "Analysis" / "candidates.json", found)
         data["candidate_count"] = len(found)
+        data["analysis_summary"] = {
+            "audio_streams": sum(a.get("media", {}).get("audio_streams", 0) for a in data["assets"]),
+            "microphone_sources": sum(a.get("role") == "microphone" for a in data["assets"]),
+            "transcribed_segments": speech_segments,
+            "markers_matched": sum(marker["asset_id"] is not None for marker in markers),
+            "markers_unmatched": sum(marker["asset_id"] is None for marker in markers),
+            "visual_screen": visual_stats,
+            "discovered_logs": [path.name for path in discovered],
+            "deep_screen": deep_report,
+            "shorts_candidates": len(media.short_candidates(found, data)),
+        }
         core.save_project(data)
     elif stage == "plan":
         found = core.read_json(folder / "Analysis" / "candidates.json", [])
@@ -439,6 +483,12 @@ def _stage(stage: str, project_id: str, progress, should_cancel) -> None:
             data["detected_mode"] = ("full_package" if any(clip["format"] == "short" for clip in strong)
                                      else "recap" if len(strong) >= 2 else "episode")
         plan = editorial.plan_episode(data, found, should_cancel)
+        video_seconds = sum(asset.get("media", {}).get("duration",0) for asset in data["assets"]
+                            if asset["kind"] == "video" and asset.get("role") not in {"vertical","replay"})
+        qualifies = sum(segment["confidence"] >= .55 for segment in plan["segments"])
+        if video_seconds >= 1800 and data.get("mode") not in {"shorts","repurpose"} and qualifies < 2:
+            plan["production_quality"] = "diagnostic"
+            plan["warnings"].append("A long episode needs at least two distinct footage events. Add a matching marker log or a commentary track and retry.")
         core.atomic_json(folder / "Analysis" / "plan.json", plan)
         data["production_quality"] = plan["production_quality"]
         data["voice_blocks"] = core.voice_blocks(plan, core.profile_for(data["series_id"]))
@@ -448,7 +498,7 @@ def _stage(stage: str, project_id: str, progress, should_cancel) -> None:
                 block["note"] = "Based on the cited footage. Record in your own words."
         if data.get("mode") != "episode":
             main_ids = set(item["candidate_id"] for item in plan["segments"])
-            for clip in media.short_candidates(found):
+            for clip in media.short_candidates(found, data):
                 if clip["id"] not in main_ids:
                     data["voice_blocks"].append({
                         "id": "short-" + clip["id"], "candidate_id": clip["id"],

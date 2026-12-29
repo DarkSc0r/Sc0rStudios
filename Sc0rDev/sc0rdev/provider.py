@@ -4,6 +4,24 @@ import json
 import time
 from urllib.parse import urlsplit
 
+class ModelUnavailable(RuntimeError):
+    """No approved local model is currently usable."""
+
+
+def configured_model(provider, settings, role, max_gb, *, installed=None):
+    if installed is None:
+        try:
+            installed = provider.models()
+        except (OSError, RuntimeError, ValueError, http.client.HTTPException) as exc:
+            raise ModelUnavailable("Cannot discover local Ollama models") from exc
+    for choice in settings.get("roles", {}).get(role, ()):
+        name = choice["name"]
+        if (name in installed and "edit" in choice.get("capabilities", ())
+                and installed[name]["size"] <= max_gb * 1e9):
+            return name
+    raise ModelUnavailable(f"No installed local model configured for {role} fits the resource profile")
+
+
 class Ollama:
     def __init__(self, endpoint, timeout, context):
         url = urlsplit(endpoint)

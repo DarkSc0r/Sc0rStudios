@@ -1,0 +1,332 @@
+{
+  "S02.01-job-progress": {
+    "child": "S02.01",
+    "title": "Expose live job progress to assistive technology",
+    "file": "web/app.js",
+    "edits": [
+      [
+        "'<div class=\"progress\"><span style=\"width:'+pct(j.progress)+'%\"></span></div>'+",
+        "'<div class=\"progress\" role=\"progressbar\" aria-label=\"'+esc(j.kind)+' progress\" aria-valuemin=\"0\" aria-valuemax=\"100\" aria-valuenow=\"'+pct(j.progress)+'\"><span style=\"width:'+pct(j.progress)+'%\"></span></div>'+"
+      ]
+    ],
+    "requires": []
+  },
+  "S02.01-job-state": {
+    "child": "S02.01",
+    "title": "Display readable multiword job states",
+    "file": "web/app.js",
+    "edits": [
+      [
+        "+esc(j.state)+'</span></div>'+",
+        "+esc(j.state.replaceAll(\"_\",\" \"))+'</span></div>'+"
+      ]
+    ],
+    "requires": []
+  },
+  "S02.01-job-action-names": {
+    "child": "S02.01",
+    "title": "Identify the job in pause and cancel button names",
+    "file": "web/app.js",
+    "edits": [
+      [
+        "onclick=\"controlJob(\\''+j.id+'\\',\\'pause\\')\">Pause</button><button class=\"danger\" onclick=",
+        "aria-label=\"Pause '+esc(j.kind)+' job\" onclick=\"controlJob(\\''+j.id+'\\',\\'pause\\')\">Pause</button><button class=\"danger\" aria-label=\"Cancel '+esc(j.kind)+' job\" onclick="
+      ]
+    ],
+    "requires": []
+  },
+  "S02.01-transfer-zero": {
+    "child": "S02.01",
+    "title": "Handle file upload progress events without a total",
+    "file": "web/workspace.js",
+    "edits": [
+      [
+        "if(event.lengthComputable)$(\"busy\").textContent=\"Transferring files · \"+Math.round(100*event.loaded/event.total)+\"%\";",
+        "if(event.lengthComputable&&event.total>0)$(\"busy\").textContent=\"Transferring files · \"+Math.round(100*event.loaded/event.total)+\"%\";"
+      ]
+    ],
+    "requires": []
+  },
+  "S02.01-transfer-feedback": {
+    "child": "S02.01",
+    "title": "Make failed transfer messages actionable",
+    "file": "web/workspace.js",
+    "edits": [
+      [
+        "The file transfer failed. Check Studio is open.",
+        "The file transfer failed. Check that Studio is open, then try the transfer again."
+      ]
+    ],
+    "requires": []
+  },
+  "S01.03-recording-label": {
+    "child": "S01.03",
+    "title": "Associate the recording start label with its input",
+    "file": "web/app.js",
+    "edits": [
+      [
+        "<label>Recording start, local time (for InfoWriter)</label><input id=\"recording-start-",
+        "<label for=\"recording-start-'+esc(a.id)+'\">Recording start, local time (for InfoWriter)</label><input id=\"recording-start-"
+      ]
+    ],
+    "requires": []
+  },
+  "S01.03-pasted-paths": {
+    "child": "S01.03",
+    "title": "Disable spelling and text correction in recording path inputs",
+    "file": "web/app.js",
+    "edits": [
+      [
+        "<textarea id=\"path-list\" placeholder=",
+        "<textarea id=\"path-list\" spellcheck=\"false\" autocapitalize=\"off\" autocomplete=\"off\" placeholder="
+      ]
+    ],
+    "requires": []
+  },
+  "S01.05-compact-copy": {
+    "child": "S01.05",
+    "title": "Keep description copy controls within narrow panels",
+    "file": "web/style.css",
+    "edits": [
+      [
+        ".copy-field{display:grid;grid-template-columns:1fr auto;",
+        ".copy-field{display:grid;grid-template-columns:minmax(0,1fr) auto;"
+      ]
+    ],
+    "requires": []
+  },
+  "S01.05-dialog-height": {
+    "child": "S01.05",
+    "title": "Keep project dialogs inside the visible mobile viewport",
+    "file": "web/style.css",
+    "edits": [
+      [
+        "max-height:85vh;overflow:auto}",
+        "max-height:85vh;max-height:85dvh;overflow:auto}"
+      ]
+    ],
+    "requires": []
+  },
+  "S01.05-project-cancel-focus": {
+    "child": "S01.05",
+    "title": "Focus Cancel first in destructive project previews",
+    "file": "web/workspace.js",
+    "edits": [
+      [
+        "'<div class=\"button-row\"><button type=\"button\" class=\"secondary\" data-close>Cancel</button>'+",
+        "'<div class=\"button-row\"><button type=\"button\" class=\"secondary\" data-close autofocus>Cancel</button>'+"
+      ]
+    ],
+    "requires": []
+  },
+  "S01.05-project-search": {
+    "child": "S01.05",
+    "title": "Label the gameplay clip search field and expose search keyboard hints",
+    "file": "web/workspace.js",
+    "edits": [
+      [
+        "<input id=\"clip-query\" aria-label=\"Search gameplay clips\">",
+        "<input id=\"clip-query\" type=\"search\" enterkeyhint=\"search\" aria-label=\"Search gameplay clips\">"
+      ]
+    ],
+    "requires": []
+  },
+  "S03.01-publication-title": {
+    "child": "S03.01",
+    "title": "Distinguish the publication title from the internal episode title",
+    "file": "web/app.js",
+    "edits": [
+      [
+        "const fields=[[\"title\",\"Title\"],[\"description\",\"Description\"]",
+        "const fields=[[\"title\",\"Publication title\"],[\"description\",\"Description\"]"
+      ]
+    ],
+    "requires": []
+  },
+  "S03.02-publishing-labels": {
+    "child": "S03.02",
+    "title": "Name publishing draft fields for screen readers",
+    "file": "web/app.js",
+    "edits": [
+      [
+        "'<textarea id=\"publish-'+key+'\">'+esc(d[key])",
+        "'<textarea id=\"publish-'+key+'\" aria-label=\"'+esc(label)+'\">'+esc(d[key])"
+      ]
+    ],
+    "requires": []
+  },
+  "S03.02-copy-labels": {
+    "child": "S03.02",
+    "title": "Identify the field each publishing copy button copies",
+    "file": "web/app.js",
+    "edits": [
+      [
+        "<button class=\"secondary\" data-copy=\"'+key+'\">Copy</button>",
+        "<button class=\"secondary\" data-copy=\"'+key+'\" aria-label=\"Copy '+esc(label.toLowerCase())+'\">Copy</button>"
+      ]
+    ],
+    "requires": []
+  },
+  "S03.03-music-path-text": {
+    "child": "S03.03",
+    "title": "Keep music reference paths free of text correction",
+    "file": "web/workspace.js",
+    "edits": [
+      [
+        "<textarea id=\"music-local\" data-filter>",
+        "<textarea id=\"music-local\" spellcheck=\"false\" autocapitalize=\"off\" autocomplete=\"off\" data-filter>"
+      ]
+    ],
+    "requires": []
+  },
+  "S03.03-music-search": {
+    "child": "S03.03",
+    "title": "Ignore incidental whitespace in music search",
+    "file": "web/workspace.js",
+    "edits": [
+      [
+        "const query=musicState.query.toLowerCase();",
+        "const query=musicState.query.trim().toLowerCase();"
+      ]
+    ],
+    "requires": []
+  },
+  "S03.03-list-summary": {
+    "child": "S03.03",
+    "title": "Expose music search result counts without announcing the whole track list",
+    "file": "web/workspace.js",
+    "edits": [
+      [
+        "<div id=\"track-list\">Loading tracks…</div>",
+        "<p id=\"track-summary\" class=\"muted small\" role=\"status\"></p><div id=\"track-list\">Loading tracks…</div>"
+      ]
+    ],
+    "requires": []
+  },
+  "S03.03-show-count": {
+    "child": "S03.03",
+    "title": "Show the number of tracks matching the current filter",
+    "file": "web/workspace.js",
+    "edits": [
+      [
+        "      $(\"track-list\").innerHTML=tracks.filter(track=>{",
+        "      const matching=tracks.filter(track=>{"
+      ],
+      [
+        "      }).map(track=>musicCard(track)).join(\"\")||'<p>No matching tracks.</p>';",
+        "      });\n      $(\"track-summary\").textContent=matching.length+\" of \"+tracks.length+\" tracks\";\n      $(\"track-list\").innerHTML=matching.map(track=>musicCard(track)).join(\"\")||'<p>No matching tracks.</p>';"
+      ]
+    ],
+    "requires": [
+      "S03.03-list-summary"
+    ]
+  },
+  "S03.03-name-previews": {
+    "child": "S03.03",
+    "title": "Name every track audio preview using its title",
+    "file": "web/workspace.js",
+    "edits": [
+      [
+        "<audio controls preload=\"none\" src=\"/api/music/",
+        "<audio controls preload=\"none\" aria-label=\"Preview '+esc(track.title)+'\" src=\"/api/music/"
+      ]
+    ],
+    "requires": []
+  },
+  "S03.04-duration-example": {
+    "child": "S03.04",
+    "title": "Give Script Studio duration a concrete example",
+    "file": "web/workspace.js",
+    "edits": [
+      [
+        "'<input name=\"'+key+'\" value=\"'+esc(brief[key]||\"\")+'\">')",
+        "'<input name=\"'+key+'\" '+(key===\"duration\"?'placeholder=\"For example, 60 seconds\" ':\"\")+'value=\"'+esc(brief[key]||\"\")+'\">')"
+      ]
+    ],
+    "requires": []
+  },
+  "S03.04-section-action": {
+    "child": "S03.04",
+    "title": "Name each regenerate button with its section number",
+    "file": "web/workspace.js",
+    "edits": [
+      [
+        "<button class=\"secondary\" data-regenerate=\"'+index+'\">Regenerate section</button>",
+        "<button class=\"secondary\" data-regenerate=\"'+index+'\" aria-label=\"Regenerate section '+(index+1)+'\">Regenerate section</button>"
+      ]
+    ],
+    "requires": []
+  },
+  "S03.04-script-title": {
+    "child": "S03.04",
+    "title": "Apply the saved-script title length limit in the editor",
+    "file": "web/workspace.js",
+    "edits": [
+      [
+        "<input id=\"script-title\" value=",
+        "<input id=\"script-title\" maxlength=\"150\" value="
+      ]
+    ],
+    "requires": []
+  },
+  "S03.04-section-title": {
+    "child": "S03.04",
+    "title": "Apply the saved section heading length limit in the editor",
+    "file": "web/workspace.js",
+    "edits": [
+      [
+        "<label class=\"field\">Section name<input value=",
+        "<label class=\"field\">Section name<input maxlength=\"160\" value="
+      ]
+    ],
+    "requires": []
+  },
+  "S03.04-validate-section": {
+    "child": "S03.04",
+    "title": "Return a useful validation error for malformed script sections",
+    "file": "studio/scripts.py",
+    "edits": [
+      [
+        "        if not isinstance(lines, list) or len(lines) > 40:\n            raise ValueError(\"Use up to 40 script sections\")",
+        "        if not isinstance(lines, list) or len(lines) > 40:\n            raise ValueError(\"Use up to 40 script sections\")\n        if any(not isinstance(item, dict) for item in lines):\n            raise ValueError(\"Each script section must contain a heading and text\")"
+      ]
+    ],
+    "requires": []
+  },
+  "S03.05-license-label": {
+    "child": "S03.05",
+    "title": "Distinguish track license and required attribution fields",
+    "file": "web/workspace.js",
+    "edits": [
+      [
+        "'<label class=\"field\">'+esc(key[0].toUpperCase()+key.slice(1))+",
+        "'<label class=\"field\">'+esc(({license:\"Track license\",attribution:\"Required attribution\"})[key]||key[0].toUpperCase()+key.slice(1))+"
+      ]
+    ],
+    "requires": []
+  },
+  "S03.05-excluded-track": {
+    "child": "S03.05",
+    "title": "Flag excluded tracks in their collapsed summaries",
+    "file": "web/workspace.js",
+    "edits": [
+      [
+        "(track.approved?\" · Approved\":\" · Needs review\")+'</summary>'+",
+        "(track.excluded?\" · Excluded\":track.approved?\" · Approved\":\" · Needs review\")+'</summary>'+"
+      ]
+    ],
+    "requires": []
+  },
+  "S01.05-mobile-status": {
+    "child": "S01.05",
+    "title": "Expose hardware diagnostic loading to screen readers",
+    "file": "web/app.js",
+    "edits": [
+      [
+        "<div class=\"panel\"><h2>Checking local tools...</h2></div>",
+        "<div class=\"panel\" role=\"status\"><h2>Checking local tools...</h2></div>"
+      ]
+    ],
+    "requires": []
+  }
+}

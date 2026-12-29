@@ -1,6 +1,7 @@
 """Local capacity checks and a process-held, per-user lock."""
 from contextlib import contextmanager
 import ctypes
+import errno
 import os
 from pathlib import Path
 import shutil
@@ -69,15 +70,29 @@ def check(root, profile, overrides):
         raise ResourceDeferred("Resource threshold exceeded: " + str(metrics))
     return policy, metrics
 
+class LockBusy(RuntimeError):
+    """The file opened successfully, but another process holds its lock."""
+
+    def __init__(self, path):
+        self.path = path
+        super().__init__(f"Another Sc0rDev process holds {path.name}. Wait for its task boundary.")
+
+
 @contextmanager
 def lock(path=None):
-    path = path or Path(__file__).resolve().parents[1]/".sc0rdev.lock"
+    path = Path(path) if path is not None else Path(__file__).resolve().parents[1]/".sc0rdev.lock"
+    # Keep errors from opening the file separate from a nonblocking lock conflict.
     with path.open("a+b") as file:
         file.seek(0)
-        if os.name == "nt":
-            import msvcrt
-            msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 1)
-        else:
-            import fcntl
-            fcntl.flock(file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        try:
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            if exc.errno in {errno.EACCES, errno.EAGAIN} or getattr(exc, "winerror", None) == 33:
+                raise LockBusy(path) from exc
+            raise
         yield
