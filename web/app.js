@@ -294,11 +294,14 @@ function episodeEvidence(project){
   const rows=(items,format)=>items.slice(0,50).map(item=>'<li>'+format(item)+'</li>').join("")+
     (items.length>50?'<li>Showing the first 50 of '+items.length+' items.</li>':"");
   const location=item=>esc(item.source)+' · '+sec(item.at);
+  const indexed=(summary.footage_index||[]).filter(item=>item.status==="indexed");
+  const samples=indexed.reduce((total,item)=>total+(Number(item.samples)||0),0);
   const logs=(summary.discovered_logs||[]).map(esc).join(", ");
   const markers=project.marker_matches||[];
   return '<section class="panel" style="margin-top:16px"><h2>Footage evidence</h2><p>'+
     esc(summary.markers_matched||0)+' matched markers · '+esc(summary.transcribed_segments||0)+' speech segments'+
-    (deep.ran?' · '+esc(deep.windows||0)+' deeper windows screened':"")+'</p>'+
+    (indexed.length?' · '+esc(samples)+' indexed frames':"")+
+    (deep.ran?' · '+esc(deep.reviewed_windows??deep.windows??0)+' windows reviewed':"")+'</p>'+
     (logs?'<p>Matched InfoWriter logs: '+logs+'</p>':"")+
     (markers.length?'<details><summary>'+markers.length+' InfoWriter events</summary><ul>'+
       rows(markers,item=>esc(item.label)+' · '+(item.asset_id?sec(item.offset):'Unmatched')+' · '+esc(item.reason))+

@@ -424,16 +424,25 @@ def short_candidates(candidates: list[dict], data=None) -> list[dict]:
     selected = []
     valid = []
     for clip in candidates:
+        if data and clip.get("asset_id") not in assets:
+            continue
         score, start, end = (clip.get(key) for key in ("score", "start", "end"))
         if (clip.get("format") == "short" and all(type(value) in (int, float) and math.isfinite(value)
                                                   for value in (score, start, end))
                 and score >= .7 and start >= 0 and end - start >= 3
                 and (not clip.get("requires_visual_review") or clip.get("marker") or clip.get("corroborated"))):
             valid.append(clip)
+    visual_events = set()
     for clip in sorted(valid, key=lambda item: (-item["score"], not bool(item.get("marker")))):
+        subject = clip.get("visual_subject") or clip.get("label", "")
+        identity = (clip.get("event_kind"), " ".join(subject.casefold().split()))
+        if clip.get("corroborated") and identity in visual_events:
+            continue
         if any(core.overlapping_candidates(clip, old, assets) for old in selected):
             continue
         selected.append(clip)
+        if clip.get("corroborated") and identity[1]:
+            visual_events.add(identity)
     return selected[:5]
 
 

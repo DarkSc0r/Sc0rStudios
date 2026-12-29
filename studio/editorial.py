@@ -25,8 +25,37 @@ def duration_review(plan):
     seconds = sum(item["end"] - item["start"] for item in usable)
     target = plan["target_seconds"]
     return {"evidence_seconds":round(seconds, 3), "budget_seconds":target,
-            "status":"short_on_evidence" if seconds < target * .70 else "within_budget",
-            "needs_visual_review":sum(item["requires_visual_review"] for item in usable)}
+            "status":("no_qualified_footage" if not usable else
+                      "short_on_evidence" if seconds < target * .70 else "within_budget"),
+            "needs_visual_review":sum(item["requires_visual_review"] for item in usable),
+            "visual_review_seconds":round(sum(item["end"] - item["start"] for item in usable
+                                               if item["requires_visual_review"]), 3)}
+
+
+def coverage_alternate(data, candidates, target):
+    """Try a bounded evidence-only plan before accepting a shortfall."""
+    limit=core.episode_target_seconds(target)
+    assets={asset["id"]:asset for asset in data["assets"]}
+    pool=[clip for clip in candidates if clip["confidence"]>=.55 and
+          0 < clip["end"]-clip["start"] <= limit and clip["asset_id"] in assets][:72]
+    variants=[(0.0,0.0,())]
+    for candidate in pool:
+        length=candidate["end"]-candidate["start"]
+        additions=[]
+        for used,merit,chosen in variants:
+            if used+length>limit or len(chosen)>=24:
+                continue
+            if any(core.overlapping_candidates(candidate,item,assets) for item in chosen):
+                continue
+            if candidate.get("corroborated") and any(item.get("corroborated") and
+                    (item.get("event_kind"),(item.get("visual_subject") or item["label"]).casefold()) ==
+                    (candidate.get("event_kind"),(candidate.get("visual_subject") or candidate["label"]).casefold())
+                    for item in chosen):
+                continue
+            credit=length*candidate["confidence"] + (5 if candidate.get("marker") else 0)
+            additions.append((used+length,merit+credit,chosen+(candidate,)))
+        variants=sorted([*variants,*additions],key=lambda variant:(-(variant[0]+variant[1]),-len(variant[2])))[:16]
+    return core.create_plan(data,list(variants[0][2]),target)
 
 
 def plan_episode(data: dict, candidates: list[dict], should_cancel) -> dict:
@@ -49,7 +78,7 @@ def plan_episode(data: dict, candidates: list[dict], should_cancel) -> dict:
     if mode == "recap" and options["target_minutes"] is None:
         target = "short"
     if mode in {"shorts", "repurpose"}:
-        marked = [clip for clip in candidates if clip["format"] == "short"]
+        marked = media.short_candidates(candidates, data)
         if not marked:
             raise ValueError("Studio found no short-form candidate from markers, speech or sparse visual screening. Add a Potential Short marker or import a source covering the event.")
         candidates = marked
@@ -75,9 +104,7 @@ def plan_episode(data: dict, candidates: list[dict], should_cancel) -> dict:
             and options["replan_attempts"] and mode not in {"shorts", "repurpose"}):
         if should_cancel():
             raise media.Cancelled()
-        ranked = sorted(candidates,key=lambda clip: (clip["confidence"] < .55,
-                         bool(clip.get("requires_visual_review")), -(clip["end"] - clip["start"]), -clip["score"]))
-        alternate = core.create_plan(data, ranked, target)
+        alternate = coverage_alternate(data, candidates, target)
         revised = duration_review(alternate)
         adopted = (len(alternate["segments"]) >= len(plan["segments"])
                    and revised["evidence_seconds"] > review["evidence_seconds"] + 5
@@ -90,8 +117,9 @@ def plan_episode(data: dict, candidates: list[dict], should_cancel) -> dict:
         plan["warnings"].append("The footage evidence falls short of the episode target. Review unused events or add confirmed evidence.")
     plan["duration_coverage"] = round(min(1.0, plan["duration"] / plan["target_seconds"]), 3)
     selected = {segment["candidate_id"] for segment in plan["segments"]}
-    plan["unused_evidence_count"] = len({clip["id"] for clip in candidates
-                                         if clip["confidence"] >= .55 and clip["id"] not in selected})
+    unused = {clip["id"]:clip for clip in candidates if clip["confidence"] >= .55 and clip["id"] not in selected}
+    plan["unused_evidence_count"] = len(unused)
+    plan["unused_evidence_seconds_unmerged"] = round(sum(clip["end"] - clip["start"] for clip in unused.values()),3)
     plan["style_snapshot"] = {
         "version": 1, "series_id": data["series_id"], "mode": mode,
         "episode_duration": target, "pacing": preferences.get("pacing", ""),
@@ -110,6 +138,9 @@ def plan_episode(data: dict, candidates: list[dict], should_cancel) -> dict:
                                         "opening" if i == 0 else
                                         "closing" if i == len(plan["segments"]) - 1 else "development",
                                 "label": item["label"],
+                                "provenance": ("visual review" if item["requires_visual_review"] else
+                                               "creator marker" if item["candidate_id"] in marker_labels else
+                                               "transcript" if any(text.startswith("Transcript:") for text in item["evidence"]) else "other evidence"),
                                 "event": next((kind for kind in ("quest", "automation", "progress", "showcase", "failure")
                                                if kind in marker_labels.get(item["candidate_id"], "")), item.get("event_kind")),
                                 "seconds": round(item["end"] - item["start"], 3)}

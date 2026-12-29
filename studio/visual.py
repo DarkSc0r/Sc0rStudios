@@ -43,6 +43,8 @@ def away_ranges(data, asset):
                 if first < last:
                     spans.append((first, last))
                 away_since = None
+        if away_since is not None and max(0, away_since) < duration:
+            spans.append((max(0, away_since), duration))
     return spans
 
 
@@ -224,6 +226,8 @@ FOCUS_WINDOWS = 5
 
 def focus_centers(length, coarse, signals, markers, limit=FOCUS_WINDOWS):
     """Spend a small second pass near author marks and sustained visual changes."""
+    if length < 24 or limit <= 0:
+        return []
     anchors = []
     for start, end in markers:
         anchors.extend((start - 22, end + 24))
@@ -325,7 +329,11 @@ def deep_screen(data, candidates, cache_dir, should_cancel, progress=lambda *_: 
                 report["rejected"].append({"source":asset["name"],"at":second,"reason":reason})
             if i == budget - 1 and length >= 120:
                 centers.extend(focus_centers(length, coarse, signals, anchors))
-        current=source.stat()
+        try:
+            current=source.stat()
+        except OSError:
+            report["rejected"].append({"source":asset["name"],"at":0,"reason":"Source disappeared during scan"})
+            continue
         if (current.st_size,current.st_mtime_ns)==tuple(identity[1:3]):
             core.atomic_json(cache_path,{"source":identity,"scan":stored})
 
@@ -392,10 +400,14 @@ def deep_screen(data, candidates, cache_dir, should_cancel, progress=lambda *_: 
     finally:
         if model:
             local_ai.unload(model)
+    report["corroborated_events"] = sum(item["corroborated"] for item in report["events"])
+    report["single_view_leads"] = len(report["events"]) - report["corroborated_events"]
+    report["repetition_skips"] = sum(item["reason"] in {"Repeated visual transition", "Overlapping visual review window"}
+                                     for item in report["rejected"])
     return candidates+accepted,report
 
 
-def confirm_progress(source, asset_id, second, cache_dir, model, *, spread=5):
+def confirm_progress(source, asset_id, second, cache_dir, model, *, spread=5, detail=False):
     from io import BytesIO
     from PIL import Image
     from . import local_ai
@@ -405,11 +417,12 @@ def confirm_progress(source, asset_id, second, cache_dir, model, *, spread=5):
     for offset,path in zip((-spread,spread),paths):
         if not path.is_file():
             media.frame(source,second+offset,path)
-    sheet=Image.new("RGB",(864,243))
+    width,height = (768,432) if detail else (432,243)
+    sheet=Image.new("RGB",(width*2,height))
     for index,path in enumerate(paths):
         with Image.open(path) as frame_image:
-            frame_image.thumbnail((432,243))
-            sheet.paste(frame_image,(432*index,0))
+            frame_image.thumbnail((width,height))
+            sheet.paste(frame_image,(width*index,0))
     prompt=("Compare the left (earlier) and right (later) gameplay frames. Return JSON with kind, subject, before, after. "
             "Use kind build, automation, quest, discovery, or none. Mark none unless you can name a specific visible block, "
             "machine, or legible quest outcome and describe its changed state in the two frames. A new camera "

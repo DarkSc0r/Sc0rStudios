@@ -25,6 +25,15 @@ Create a private JSON mapping locally and run `python tools/measure_style_refere
 
 The report measures mapped coverage, shot duration, speed, and reused original footage. Confirm the timing from your own edit before setting the confirmation flag. The tool prints the report locally and leaves the media and preferences intact.
 
+### Complete-recording footage index checkpoint
+
+- Studio scans video packets sequentially and stores sampled grayscale frames at their source timestamps. Each five-minute proxy segment is reusable. A fixed-rate decode fills gaps when source keyframes provide inadequate cadence.
+- Proxy bundles are private in `Data/FootageIndex`. Studio derives a timestamped activity and event index from them. Cancelling a job keeps finished bundles. Source size or modification time changes invalidate the previous identity. Full-resolution exports continue to use original footage.
+- The real NeoTech cold run indexed both originals covering 22,857.95 seconds in 210.78 seconds. It retained 5,487 frames with a maximum gap of 4.167 seconds across 77 bundles. Compressed proxies occupied 16,263,923 bytes, plus the small event index. Reopening the cached index avoided source decoding.
+- The rebuilt index found 211 persistent change cues. Two of four real creator marks were within 30 seconds of a cue. This measures proximity to known marks rather than precision or recall over all gameplay. Repeated layouts and long static stretches are leads for editorial exclusion, and short events between sampled source frames can still be missed.
+- Qwen vision checks the shortlisted cues on native-source frames. A standalone visual event needs agreement across two temporal views before automatic selection. Marker and commentary overlaps can corroborate the story. A duration shortfall triggers at most one bounded alternate plan before Studio reports insufficient evidence.
+- The latest reviewed Sc0rDev scopes cover proxy integrity, source recurrence, editorial quality, commentary inputs, and Style DNA comparison and profile metadata. Existing high-risk approvals and the Pillow stable-release hold remain separate.
+
 ### Adaptive footage and Style DNA checkpoint
 
 - The real 6h21m NeoTech test screened 44 windows, including eight adaptive samples. It reused 36 cached observations. Four candidate visual transitions failed semantic confirmation. An 84-second evidence-based first cut remained appropriate for the existing markers. The three-minute target was reported as short on evidence and one deterministic plan comparison kept the original.

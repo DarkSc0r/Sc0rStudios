@@ -1,0 +1,202 @@
+{
+  "F03.01-index-gaps-audit": {
+    "child": "F03.01",
+    "title": "Distinguish timestamp gap count and uncovered seconds in the persistent index",
+    "file": "studio/footage_index.py",
+    "edits": [
+      [
+        "    gaps = gap_lengths(all_times,0,duration)\n    updated = source.stat()",
+        "    gaps = gap_lengths(all_times,0,duration)\n    outages = [gap for gap in gaps if gap > MAX_GAP_SECONDS]\n    updated = source.stat()"
+      ],
+      [
+        "              \"cadence_coverage\":round(1-sum(gap for gap in gaps if gap>MAX_GAP_SECONDS)/duration,5),",
+        "              \"cadence_coverage\":round(1-sum(outages)/duration,5),\n              \"oversized_gaps\":len(outages),\"uncovered_seconds\":round(sum(outages),3),"
+      ]
+    ],
+    "requires": []
+  },
+  "F03.04-provenance-hud": {
+    "child": "F03.04",
+    "title": "Track native-review outcomes by proxy cue type for accuracy review",
+    "file": "studio/footage_intel.py",
+    "edits": [
+      [
+        "    report[\"corroborated_events\"]=sum(event[\"corroborated\"] for event in report[\"events\"])",
+        "    report[\"corroborated_events\"]=sum(event[\"corroborated\"] for event in report[\"events\"])\n    report[\"outcomes_by_cue\"] = dict(Counter(item[\"signal\"]+(\": corroborated\" if item[\"corroborated\"] else \": unconfirmed\")\n                                            for item in report[\"events\"]))"
+      ]
+    ],
+    "requires": []
+  },
+  "F03.02-proxy-cadence-timestamps": {
+    "child": "F03.02",
+    "title": "Reject NaN or out-of-range cached proxy timestamps before they feed the index",
+    "file": "studio/footage_index.py",
+    "edits": [
+      [
+        "            or times != sorted(set(times))):\n        raise ValueError(\"Corrupt footage proxy\")",
+        "            or any(not isinstance(point,(int,float)) or not math.isfinite(point) or\n                   not info.get(\"start\",0)-.01 <= point <= info.get(\"end\",math.inf)+.01 for point in times)\n            or times != sorted(set(times))):\n        raise ValueError(\"Corrupt footage proxy\")"
+      ]
+    ],
+    "requires": []
+  },
+  "F03.05-filename-source-priority": {
+    "child": "F03.05",
+    "title": "Retain separate recordings while avoiding a second proxy pass for the same imported source",
+    "file": "studio/footage_intel.py",
+    "edits": [
+      [
+        "    return primary or videos",
+        "    chosen = {}\n    for asset in primary or videos:\n        chosen.setdefault(asset.get(\"fingerprint\") or asset[\"id\"],asset)\n    return list(chosen.values())"
+      ]
+    ],
+    "requires": []
+  },
+  "F03.03-stable-review-prefilter": {
+    "child": "F03.03",
+    "title": "Exclude scene changes immediately surrounded by recurring source activity from unmarked visual review",
+    "file": "studio/footage_intel.py",
+    "edits": [
+      [
+        "            spoken = any(not clip.get(\"marker\") and clip[\"start\"] <= at <= clip[\"end\"] for clip in support)\n            score",
+        "            spoken = any(not clip.get(\"marker\") and clip[\"start\"] <= at <= clip[\"end\"] for clip in support)\n            recurrence = sum(state==\"recurrent\" and abs(second-at)<=12 for second,state,_ in index[\"states\"])\n            if recurrence >= 2 and not (marked or spoken):\n                continue\n            score"
+      ]
+    ],
+    "requires": []
+  },
+  "L04.01-editor-coverage-delta": {
+    "child": "L04.01",
+    "title": "Compare mapped coverage in percentage points beside the unitless metric",
+    "file": "studio/style_import.py",
+    "edits": [
+      [
+        "    return {key:{\"reference\":reference[key],\"studio\":studio[key],\n                 \"difference\":round(studio[key]-reference[key],4)} for key in keys}",
+        "    result = {key:{\"reference\":reference[key],\"studio\":studio[key],\n                   \"difference\":round(studio[key]-reference[key],4)} for key in keys}\n    result[\"mapped_fraction\"][\"difference_percentage_points\"] = round(result[\"mapped_fraction\"][\"difference\"]*100,2)\n    return result"
+      ]
+    ],
+    "requires": []
+  },
+  "L01.02-editor-preference-version": {
+    "child": "L01.02",
+    "title": "Version confirmed preference records without changing the applied editorial fields",
+    "file": "studio/style_import.py",
+    "edits": [
+      [
+        "    profile = {\"editor\":editor,\"confirmed\":True,\"measured\":metrics,\"preferences\":preferences,\"updated_at\":core.now()}",
+        "    profile = {\"schema_version\":1,\"editor\":editor,\"confirmed\":True,\"measured\":metrics,\n               \"preferences\":preferences,\"updated_at\":core.now()}"
+      ]
+    ],
+    "requires": []
+  },
+  "L03.05-normalize-confirmed-style": {
+    "child": "L03.05",
+    "title": "Compare approved editor preferences after trimming harmless input whitespace",
+    "file": "studio/style_import.py",
+    "edits": [
+      [
+        "    shared_preferences = {key:value for key,value in profiles[0][\"preferences\"].items()\n                          if all(key in p[\"preferences\"] and p[\"preferences\"][key]==value for p in profiles[1:])}",
+        "    normalized = [{key:value.strip() if isinstance(value,str) else value\n                   for key,value in profile[\"preferences\"].items()} for profile in profiles]\n    shared_preferences = {key:value for key,value in normalized[0].items()\n                          if all(key in preferences and preferences[key]==value for preferences in normalized[1:])}"
+      ]
+    ],
+    "requires": []
+  },
+  "F04.02-transcript-window-validation": {
+    "child": "F04.02",
+    "title": "Skip malformed recording starts when scheduling commentary windows",
+    "file": "studio/jobs.py",
+    "edits": [
+      [
+        "    stamp = asset.get(\"recording_start_local\")\n    if stamp:\n        start = datetime.fromisoformat(stamp)",
+        "    start = core.recording_clock(asset.get(\"recording_start_local\"))\n    if start:"
+      ]
+    ],
+    "requires": []
+  },
+  "F05.02-story-support-metrics": {
+    "child": "F05.02",
+    "title": "Count isolated corroborated picture events separately from creator-marked beats",
+    "file": "studio/editorial.py",
+    "edits": [
+      [
+        "    plan[\"editorial_review\"] = review",
+        "    review[\"creator_marked_clips\"] = sum(clip.get(\"marker\") is not None and\n                                         any(segment[\"candidate_id\"]==clip[\"id\"] for segment in plan[\"segments\"])\n                                         for clip in candidates)\n    plan[\"editorial_review\"] = review"
+      ]
+    ],
+    "requires": []
+  },
+  "F05.01-short-verified-metadata": {
+    "child": "F05.01",
+    "title": "Keep an evidence class for Shorts candidates rendered from independently checked gameplay cues",
+    "file": "studio/media.py",
+    "edits": [
+      [
+        "                        \"requires_visual_review\": bool(c.get(\"requires_visual_review\")),",
+        "                        \"requires_visual_review\": bool(c.get(\"requires_visual_review\")),\n                        \"evidence_kind\": (\"creator marker\" if c.get(\"marker\") else\n                                          \"corroborated visual cue\" if c.get(\"corroborated\") else \"commentary\"),"
+      ]
+    ],
+    "requires": []
+  },
+  "F03.01-report-uncovered": {
+    "child": "F03.01",
+    "title": "Expose intervals with oversized timestamp gaps in per-source production diagnostics",
+    "file": "studio/footage_intel.py",
+    "edits": [
+      [
+        "                        \"proxy_signals\":len(index[\"signals\"]),\"cached\":cached,",
+        "                        \"proxy_signals\":len(index[\"signals\"]),\"cached\":cached,\n                        \"uncovered_seconds\":index.get(\"uncovered_seconds\",0),\n                        \"oversized_gaps\":index.get(\"oversized_gaps\",0),"
+      ]
+    ],
+    "requires": [
+      "F03.01-index-gaps-audit"
+    ]
+  },
+  "F05.03-quality-review-criteria": {
+    "child": "F05.03",
+    "title": "Record the cut-duration shortfall for each evidence-qualified editorial plan",
+    "file": "studio/editorial.py",
+    "edits": [
+      [
+        "    target = plan[\"target_seconds\"]\n    return {\"evidence_seconds\":round(seconds, 3), \"budget_seconds\":target,",
+        "    target = plan[\"target_seconds\"]\n    return {\"evidence_seconds\":round(seconds, 3), \"budget_seconds\":target,\n            \"shortfall_seconds\":round(max(0,target-seconds),3),"
+      ]
+    ],
+    "requires": []
+  },
+  "F04.01-transcript-input-validation": {
+    "child": "F04.01",
+    "title": "Validate commentary cue time and text before looking for gameplay events",
+    "file": "studio/jobs.py",
+    "edits": [
+      [
+        "            segments = transcript.get(\"segments\", [])\n            speech_segments += len(segments)",
+        "            segments = [line for line in transcript.get(\"segments\", []) if isinstance(line,dict)\n                        and isinstance(line.get(\"text\"),str) and line[\"text\"].strip()\n                        and all(type(line.get(field)) in (int,float) for field in (\"start\",\"end\"))\n                        and 0 <= line[\"start\"] < line[\"end\"] < float(\"inf\")]\n            speech_segments += len(segments)"
+      ]
+    ],
+    "requires": []
+  },
+  "F03.01-refresh-cadence-index": {
+    "child": "F03.01",
+    "title": "Rebuild cadence audit statistics from existing proxies after their index format changes",
+    "file": "studio/footage_index.py",
+    "edits": [
+      [
+        "INDEX_VERSION = 2",
+        "INDEX_VERSION = 3"
+      ]
+    ],
+    "requires": [
+      "F03.01-index-gaps-audit"
+    ]
+  },
+  "F03.03-repeat-stable-layout": {
+    "child": "F03.03",
+    "title": "Deduplicate recurring visual cues using a quantized post-change layout signature",
+    "file": "studio/footage_index.py",
+    "edits": [
+      [
+        "                                        \"strength\":round(strength,4),\"key\":fingerprint_frame(after).hex()\n                                        if len(after)==FRAME_BYTES else hashlib.sha256(after).hexdigest()[:20]})",
+        "                                        \"strength\":round(strength,4),\"key\":fingerprint_frame(recent[-1][1]).hex()})"
+      ]
+    ],
+    "requires": []
+  }
+}

@@ -357,9 +357,16 @@ def _stage(stage: str, project_id: str, progress, should_cancel) -> None:
             discovered = core.session_marker_logs(data,core.settings().get("marker_directory"))
             if discovered:
                 markers = core.match_markers(data,discovered)
+        from . import footage_intel
         found = core.candidates(data, markers=markers)
-        found, visual_stats = visual.screen(data, found, folder / "Analysis" / "visual-screen",
-                                            should_cancel, lambda fraction, message: progress(fraction * .45, message))
+        indexes, footage_reports = footage_intel.index_sources(
+            data, should_cancel, lambda fraction,message: progress(fraction * .60,message))
+        visual_stats = {"indexed frames":sum(index["samples"] for index in indexes.values())}
+        if indexes:
+            found = [clip for clip in found if clip["asset_id"] not in indexes or clip["confidence"] >= .5]
+        else:
+            found, visual_stats = visual.screen(data, found, folder / "Analysis" / "visual-screen",
+                                                should_cancel, lambda fraction,message: progress(fraction * .60,message))
         core.atomic_json(folder / "Analysis" / "marker-matches.json", markers)
         speech_segments = 0
         assets = {a["id"]: a for a in data["assets"]}
@@ -421,11 +428,15 @@ def _stage(stage: str, project_id: str, progress, should_cancel) -> None:
         clean_seconds = sum(float(asset["media"]["duration"]) for asset in data["assets"]
                             if asset["kind"] == "video" and asset.get("role") in {"clean", "gameplay"}
                             and asset.get("media", {}).get("duration"))
-        if (sum(clip["confidence"] >= .55 for clip in found) < 3 or discovered
+        use_vision = bool(core.settings().get("visual_analysis"))
+        if indexes:
+            found, deep_report = footage_intel.inspect(
+                data,indexes,found,folder/"Analysis"/"visual-screen",should_cancel,
+                lambda fraction,message: progress(.60 + fraction * .29,message),vision=use_vision)
+        elif (sum(clip["confidence"] >= .55 for clip in found) < 3 or discovered
                 or (speech_segments == 0 and clean_seconds >= 1800)):
             found, deep_report = visual.deep_screen(data,found,folder/"Analysis"/"visual-screen",
-                                                    should_cancel,progress,
-                                                    vision=bool(core.settings().get("visual_analysis")))
+                                                    should_cancel,progress,vision=use_vision)
         found, inactive = visual.trim_inactive(data,found,should_cancel,
                                                 lambda _, message: progress(.90,message))
         deep_report["rejected"].extend(inactive)
@@ -474,6 +485,7 @@ def _stage(stage: str, project_id: str, progress, should_cancel) -> None:
             "markers_matched": sum(marker["asset_id"] is not None for marker in markers),
             "markers_unmatched": sum(marker["asset_id"] is None for marker in markers),
             "visual_screen": visual_stats,
+            "footage_index": footage_reports,
             "discovered_logs": [path.name for path in discovered],
             "deep_screen": deep_report,
             "shorts_candidates": len(media.short_candidates(found, data)),

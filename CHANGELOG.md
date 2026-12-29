@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Build reusable timestamped visual proxies and indexes across complete recordings. Review distinct changes using higher-resolution original frames, OBS markers and available speech evidence.
+- Compare a bounded alternative evidence sequence before reporting a duration shortfall. Use the same evidence gates for Shorts discovery and rendering.
+- Queue new backend scopes for footage integrity, editorial quality, audio analysis and confirmed Style DNA profiles.
+
 - Focus additional footage samples around persistent changes and marked events. Require repeat temporal evidence before using a visual-only progression event in the first cut.
 - Review episode coverage against a project target and optionally compare one bounded alternate plan.
 - Import cuts-only reference timelines and match reference shots to bounded original-footage ranges. Add confirmed editor profiles, approved style combinations and metric comparisons.
