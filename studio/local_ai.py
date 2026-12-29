@@ -262,8 +262,13 @@ def structured(prompt: str, required: list[str], cache_kind: str = "inference", 
     if not model:
         raise RuntimeError("No installed Ollama model is available; no model was downloaded")
     cfg = core.settings()
+    schema = {"type": "object", "required": required,
+              "properties": {name: {"type": "array" if name == "moments" else "string"}
+                             for name in required}}
     identity = [_endpoint(), model, prompt, required, cfg.get("ollama_context", 16384),
                 hashlib.sha256(image).hexdigest() if image else None]
+    if image:
+        identity.append("vision-structured-v2")
     key = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
     with closing(__import__("sqlite3").connect(core.DB)) as db:
         row = db.execute("SELECT data FROM cache WHERE cache_key=?", (key,)).fetchone()
@@ -294,6 +299,8 @@ def structured(prompt: str, required: list[str], cache_kind: str = "inference", 
                             "temperature": 0.3}}
             if image:
                 payload["images"] = [base64.b64encode(image).decode("ascii")]
+                payload["format"] = schema
+                payload["options"].update(num_ctx=min(context, 4096), num_predict=384)
             response = _request("/api/generate", payload, timeout=int(cfg.get("ollama_inference_timeout", DEFAULT_INFERENCE_TIMEOUT)))
             raw = response.get("response", "").strip()
             if not response.get("done") or response.get("done_reason") == "length" or not raw.endswith("}"):
@@ -301,10 +308,7 @@ def structured(prompt: str, required: list[str], cache_kind: str = "inference", 
             parsed = json.loads(raw)
             if not isinstance(parsed, dict) or any(k not in parsed for k in required):
                 raise ValueError("Incomplete JSON fields")
-            validate(parsed, {"type": "object",
-                              "required": required,
-                              "properties": {name: {"type": "array" if name == "moments"
-                                                     else "string"} for name in required}})
+            validate(parsed, schema)
             with closing(__import__("sqlite3").connect(core.DB)) as db:
                 db.execute("INSERT OR REPLACE INTO cache VALUES(?,?,?,?)",
                            (key, cache_kind, json.dumps(parsed), core.now()))

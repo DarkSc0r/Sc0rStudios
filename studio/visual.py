@@ -310,8 +310,10 @@ def deep_screen(data, candidates, cache_dir, should_cancel, progress=lambda *_: 
                      "Checking gameplay event evidence")
             try:
                 event=confirm_progress(Path(asset["path"]),asset["id"],second,cache_dir,model)
-            except (OSError,ValueError,RuntimeError):
+            except (OSError,ValueError,RuntimeError) as error:
                 report["rejected"].append({**rejected,"reason":"Local visual review unavailable"})
+                report["vision_issue"] = ("Resources temporarily unavailable" if "memory" in str(error).casefold()
+                                          else "Model response, connection, or frame extraction failed")
                 break
             if event is None:
                 report["rejected"].append({**rejected,"reason":"No corroborated progression across both frames"})
