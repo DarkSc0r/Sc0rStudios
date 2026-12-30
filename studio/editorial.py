@@ -124,7 +124,7 @@ def recording_slots(plan, candidates):
         start = segment["timeline_start"] + 0.5
         note = clip.get("confirmed_observation", "") if clip.get("human_annotation") else ""
         draft = segment.get("narration") or note
-        if segment["requires_visual_review"] or len(draft.split()) > words:
+        if segment.get("requires_visual_review", True) or not isinstance(draft,str) or len(draft.split()) > words:
             draft = ""
         prompt = {
             "setup": "Explain the starting state visible in this clip.",

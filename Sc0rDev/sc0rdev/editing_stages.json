@@ -1,0 +1,106 @@
+{
+  "T03.01-draft-short-clip-rounding": {
+    "child": "T03.01",
+    "title": "Keep subframe source ranges from creating invalid zero-frame timeline drafts",
+    "file": "studio/cut_model.py",
+    "edits": [
+      [
+        "        end = frame_count(segment[\"timeline_start\"]+(segment[\"end\"]-segment[\"start\"]),fps)\n        clips.append",
+        "        end = frame_count(segment[\"timeline_start\"]+(segment[\"end\"]-segment[\"start\"]),fps)\n        if end<=at:\n            continue\n        clips.append"
+      ]
+    ],
+    "requires": []
+  },
+  "T03.01-draft-clip-mark-range": {
+    "child": "T03.01",
+    "title": "Expose visible draft-picture source coverage for source timecode lookup",
+    "file": "studio/cut_model.py",
+    "edits": [
+      [
+        "    return {\"duration_frames\":duration,\"picture_gaps\":gaps,",
+        "    return {\"duration_frames\":duration,\"picture_gaps\":gaps,\n            \"covered_picture_frames\":duration-sum(right-left for left,right in gaps),"
+      ]
+    ],
+    "requires": []
+  },
+  "M02.04-draft-unique-media": {
+    "child": "M02.04",
+    "title": "Report unique imported source IDs used by a draft across multiple tracks",
+    "file": "studio/cut_model.py",
+    "edits": [
+      [
+        "    distance = 0\n    for left,right in sorted(picture):",
+        "    used_assets = sorted({clip[\"asset\"] for track in cut[\"tracks\"] for clip in track[\"clips\"]})\n    distance = 0\n    for left,right in sorted(picture):"
+      ],
+      [
+        "            \"active_audio_clips\":len(audio),\"render_ready\":bool(picture),",
+        "            \"active_audio_clips\":len(audio),\"asset_ids\":used_assets,\"render_ready\":bool(picture),"
+      ]
+    ],
+    "requires": []
+  },
+  "R04.01-draft-preview-portrait": {
+    "child": "R04.01",
+    "title": "Make Short program previews show the portrait composition used by export",
+    "file": "studio/cut_playback.py",
+    "edits": [
+      [
+        "EXPORT_SIZE = (1920,1080)",
+        "EXPORT_SIZE = (1920,1080)\nPORTRAIT_PREVIEW_SIZE = (540,960)"
+      ],
+      [
+        "    size = PREVIEW_SIZE if preview else (1080,1920) if cut.get(\"portrait\") else EXPORT_SIZE",
+        "    if cut.get(\"portrait\"):\n        size = PORTRAIT_PREVIEW_SIZE if preview else (1080,1920)\n    else:\n        size = PREVIEW_SIZE if preview else EXPORT_SIZE"
+      ]
+    ],
+    "requires": []
+  },
+  "R04.03-draft-audio-limiter-headroom": {
+    "child": "R04.03",
+    "title": "Preserve full-scale headroom when loud draft tracks are mixed",
+    "file": "studio/cut_playback.py",
+    "edits": [
+      [
+        "alimiter=limit=0.95:latency=1[mix]",
+        "alimiter=limit=0.89:level=0:latency=1[mix]"
+      ]
+    ],
+    "requires": []
+  },
+  "R04.03-draft-transient-waveform": {
+    "child": "R04.03",
+    "title": "Balance waveform bins across the selected source window without dropping impulses",
+    "file": "studio/cut_playback.py",
+    "edits": [
+      [
+        "    chunk = max(1,math.ceil(len(samples)/120))\n    return [round(max(map(abs,samples[i:i+chunk]))/32768,4) for i in range(0,len(samples),chunk)]",
+        "    size = len(samples)\n    bins = min(120,size)\n    return [round(max(map(abs,samples[i*size//bins:(i+1)*size//bins]))/32768,4) for i in range(bins)]"
+      ]
+    ],
+    "requires": []
+  },
+  "R04.02-validate-editorial-placement": {
+    "child": "R04.02",
+    "title": "Report invalid timeline placement clocks during editorial QA",
+    "file": "studio/edit_quality.py",
+    "edits": [
+      [
+        "        if abs(segment.get(\"timeline_start\",cursor)-cursor)>.10:",
+        "        placement = segment.get(\"timeline_start\",cursor)\n        if type(placement) not in (int,float) or not math.isfinite(placement) or placement<0:\n            concerns.append({\"clip\":number,\"reason\":\"Invalid timeline placement\"})\n        elif abs(placement-cursor)>.10:"
+      ]
+    ],
+    "requires": []
+  },
+  "R04.02-unknown-alignment": {
+    "child": "R04.02",
+    "title": "Distinguish missing alignment measurements from perfect zero-offset alignment",
+    "file": "studio/edit_quality.py",
+    "edits": [
+      [
+        "            \"largest_boundary_delta_ms\":round(max((abs(t) for t in (start,end) if t is not None),default=0)*1000,2),",
+        "            \"largest_boundary_delta_ms\":round(max(abs(t) for t in (start,end) if t is not None)*1000,2)\n            if start is not None or end is not None else None,"
+      ]
+    ],
+    "requires": []
+  }
+}

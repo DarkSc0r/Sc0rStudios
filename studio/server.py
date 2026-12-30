@@ -412,6 +412,38 @@ def update_timeline_draft(project_id: str, kind: str, payload: dict):
         handle(exc)
 
 
+@app.post("/api/projects/{project_id}/workspace/{action}")
+def request_workspace_job(project_id: str, action: str, payload: dict):
+    from . import cut_drafts, workspace_render
+    try:
+        if action=="align_stem":
+            return workspace_render.stem_position(project_id,payload.get("asset"),payload.get("picture"),
+                                                  payload.get("source_at"),payload.get("edit_at"))
+        return workspace_render.request_job(project_id,action,payload)
+    except cut_drafts.DraftConflict as exc:
+        raise HTTPException(409,str(exc)) from exc
+    except Exception as exc:
+        handle(exc)
+
+
+@app.get("/api/projects/{project_id}/workspace-results/{job_id}")
+def workspace_result(project_id: str, job_id: str):
+    from . import workspace_render
+    try:
+        return workspace_render.result(project_id,job_id)
+    except Exception as exc:
+        handle(exc)
+
+
+@app.get("/api/projects/{project_id}/workspace-media/{job_id}")
+def workspace_media(project_id: str, job_id: str):
+    from . import workspace_render
+    try:
+        return FileResponse(workspace_render.file(project_id,job_id),media_type="video/mp4")
+    except Exception as exc:
+        handle(exc)
+
+
 @app.post("/api/projects/{project_id}/import")
 def import_paths(project_id: str, payload: ImportPaths):
     try:

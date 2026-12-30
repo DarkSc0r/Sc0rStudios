@@ -44,9 +44,12 @@ def validate(cut, assets):
         kind = track.get("kind")
         if not _identifier(key) or key in used_tracks or kind not in ("picture","audio"):
             raise ValueError("Invalid or duplicate track identity")
-        for field in ("locked","muted"):
+        for field in ("locked","muted","solo"):
             if field in track and type(track[field]) is not bool:
                 raise ValueError("Track flags must be boolean")
+        gain = track.get("gain_db",0)
+        if type(gain) not in (int,float) or not math.isfinite(gain) or not -60<=gain<=12:
+            raise ValueError("Track gain must be between -60 and +12 dB")
         used_tracks.add(key)
         clips = track.get("clips")
         if not isinstance(clips,list) or len(used_clips)+len(clips)>MAX_CLIPS:
@@ -66,6 +69,9 @@ def validate(cut, assets):
                 raise ValueError("An audio track requires media with audio")
             if not all(_frame(clip.get(field)) for field in ("in","out","at")) or clip["in"]>=clip["out"]:
                 raise ValueError("Clip source range must contain at least one frame")
+            fades = [clip.get(field,0) for field in ("fade_in","fade_out")]
+            if not all(_frame(value) for value in fades) or sum(fades)>clip["out"]-clip["in"]:
+                raise ValueError("Audio fades must fit inside the clip")
             duration = (source.get("media") or {}).get("duration")
             if clip["out"]>frame_count(duration,fps) or _bounds(clip)[1]>MAX_FRAMES:
                 raise ValueError("Clip extends beyond its source or timeline bounds")
@@ -96,8 +102,8 @@ def execute(cut, command, assets):
         track["locked"] = command.get("value")
     elif track.get("locked"):
         raise ValueError("Unlock the track before editing")
-    elif action=="mute":
-        track["muted"] = command.get("value")
+    elif action in ("mute","solo","gain"):
+        track[{"mute":"muted","solo":"solo","gain":"gain_db"}[action]] = command.get("value")
     elif action=="insert":
         track["clips"].append({key:command.get(key) for key in ("id","asset","at","in","out")})
     else:
@@ -108,14 +114,18 @@ def execute(cut, command, assets):
             clip["at"] = command.get("at")
         elif action=="trim":
             clip.update({key:command.get(key,clip[key]) for key in ("in","out","at")})
+        elif action=="fades":
+            clip.update(fade_in=command.get("fade_in",0),fade_out=command.get("fade_out",0))
         elif action=="split":
             point = command.get("at")
             left,right = _bounds(clip)
             if not _frame(point) or not left<point<right:
                 raise ValueError("Split must land inside the clip")
             offset = clip["in"]+point-left
-            track["clips"].append({**clip,"id":command.get("new_id"),"at":point,"in":offset})
-            clip["out"] = offset
+            if (clip.get("fade_in",0)>point-left or clip.get("fade_out",0)>right-point):
+                raise ValueError("Move the split beyond the outer fades")
+            track["clips"].append({**clip,"id":command.get("new_id"),"at":point,"in":offset,"fade_in":0})
+            clip.update(out=offset,fade_out=0)
         elif action in ("remove","ripple-delete"):
             start,end = _bounds(clip)
             track["clips"].remove(clip)
@@ -136,12 +146,17 @@ def draft_review(cut):
     picture = []
     audio = []
     duration = 0
+    solo = any(track["kind"]=="audio" and track.get("solo") and not track.get("muted") for track in cut["tracks"])
     for track in cut["tracks"]:
         for clip in track["clips"]:
             left,right = _bounds(clip)
             duration = max(duration,right)
-            if not track.get("muted"):
-                (picture if track["kind"]=="picture" else audio).append((left,right))
+            if track.get("muted"):
+                continue
+            if track["kind"]=="picture":
+                picture.append((left,right))
+            elif not solo or track.get("solo"):
+                audio.append((left,right))
     gaps = []
     distance = 0
     for left,right in sorted(picture):
@@ -151,8 +166,8 @@ def draft_review(cut):
     if distance<duration:
         gaps.append([distance,duration])
     return {"duration_frames":duration,"picture_gaps":gaps,
-            "active_audio_clips":len(audio),"render_ready":False,
-            "render_blocker":"Draft playback and export still require an approved track adapter"}
+            "active_audio_clips":len(audio),"render_ready":bool(picture),
+            "render_blocker":"" if picture else "Add a visible picture clip before rendering"}
 
 
 def from_episode(plan, assets, fps):

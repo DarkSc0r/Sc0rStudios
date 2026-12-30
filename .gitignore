@@ -59,6 +59,7 @@
 !Sc0rDev/sc0rdev/*.py
 !Sc0rDev/tasks/
 !Sc0rDev/tasks/*.json
+!/Sc0rDev/sc0rdev/editing_stages.json
 !Sc0rDev/tests/
 !Sc0rDev/tests/*.py
 Sc0rDev/runs/

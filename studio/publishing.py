@@ -24,7 +24,8 @@ def generate(data: dict, plan: dict, final_video: Path | None = None) -> dict:
         title = title[:97].rstrip() + "..."
     goal = series.get("long_term_goal", "")
     rules = series.get("rules", [])
-    evidence = [s["label"] for s in plan.get("segments", []) if s["confidence"] >= 0.8]
+    evidence = [s["label"] for s in plan.get("segments", [])
+                if s["confidence"] >= 0.8 and not s.get("requires_visual_review")]
     chapters = []
     rendered_segments = [core.project_path(data["id"]) / "Final" / "segments" / f"segment-{i+1:03d}.mp4"
                          for i in range(len(plan.get("segments", [])))] if final_video else []

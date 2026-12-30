@@ -1,7 +1,7 @@
 const state = {view:"dashboard", projectId:null, bootstrap:null, project:null,
                recorder:null, stream:null, voiceIndex:0, jobStates:null};
 const titles = {dashboard:"Dashboard",import:"Import Stream",queue:"Production Queue",
-  episodes:"Episodes",shorts:"Shorts",voice:"Voiceover Studio",thumbnails:"Thumbnails",
+  episodes:"Episodes",editor:"Editing Workspace",shorts:"Shorts",voice:"Voiceover Studio",thumbnails:"Thumbnails",
   publishing:"Publishing",library:"Project Library",settings:"Settings",diagnostics:"Diagnostics",music:"Music Library",scripts:"Script Studio"};
 const $ = id => document.getElementById(id);
 const esc = value => String(value == null ? "" : value).replace(/[&<>"']/g,
@@ -68,7 +68,7 @@ function previewVideo(path, captions=""){
     (captions?'<track kind="captions" srclang="en" label="English" src="'+mediaUrl(captions)+'">':"")+
     '</video>';
 }
-function projectOption(p) {return '<option value="'+esc(p.id)+'">'+esc(p.title)+" Â· "+esc(p.status)+"</option>"}
+function projectOption(p) {return '<option value="'+esc(p.id)+'">'+esc(p.title)+" · "+esc(p.status)+"</option>"}
 async function refresh() {
   state.bootstrap=await api("/api/bootstrap");
   const projects=state.bootstrap.projects;
@@ -127,6 +127,7 @@ function render() {
   if(state.view==="import") return importView(c,p);
   if(state.view==="queue") return queueView(c,p);
   if(state.view==="episodes") return episodesView(c,p);
+  if(state.view==="editor") return editWorkspace(c,p);
   if(state.view==="shorts") return shortsView(c,p);
   if(state.view==="voice") return voiceView(c,p);
   if(state.view==="thumbnails") return thumbnailView(c,p);

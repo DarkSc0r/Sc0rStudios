@@ -6,8 +6,8 @@ from pathlib import Path
 from .roadmap import digest
 from .standing_checks import CHECKED_SCOPES
 
-POLICY = "studio-routine-implementation-v13"
-RECEIPT = "autonomous-standing-v13.json"
+POLICY = "studio-routine-implementation-v14"
+RECEIPT = "autonomous-standing-v14.json"
 WINDOW = 30
 FILES = {"web/app.js", "web/workspace.js", "web/style.css", "studio/scripts.py"}
 PARENTS = {"S01", "S02", "S03"}
@@ -32,11 +32,15 @@ REVIEWED_BACKEND = {
     "M02.03": "studio/timeline.py",
 
 }
+DRAFT_CONTRACTS = {
+    "T03.01": "studio/cut_model.py", "M02.04": "studio/cut_model.py",
+    "R04.01": "studio/cut_playback.py", "R04.03": "studio/cut_playback.py",
+}
 ACTIVE = {"Preparing", "Running", "Reviewing"}
 FINAL = {"Checkpointed", "Set aside"}
 SCOPES = json.loads(Path(__file__).with_name("rolling_scopes.json").read_text(encoding="utf8"))
 EXACT_SCOPES = {}
-for name in ("rolling_batch_3.json", "rolling_batch_4.json", "rolling_batch_5.json", "rolling_batch_6.json", "rolling_batch_7.json", "rolling_batch_8.json", "rolling_batch_9.json", "rolling_batch_10.json", "rolling_batch_11.json", "rolling_batch_12.json", "production_stages.json"):
+for name in ("rolling_batch_3.json", "rolling_batch_4.json", "rolling_batch_5.json", "rolling_batch_6.json", "rolling_batch_7.json", "rolling_batch_8.json", "rolling_batch_9.json", "rolling_batch_10.json", "rolling_batch_11.json", "rolling_batch_12.json", "production_stages.json", "editing_stages.json"):
     BATCH = json.loads(Path(__file__).with_name(name).read_text(encoding="utf8"))
     if SCOPES.keys() & BATCH.keys():
         raise ValueError("Duplicate standing scope identifier")
@@ -63,6 +67,7 @@ def validate_dependencies(scopes):
         check(key)
 
 
+EDITING_SCOPES = frozenset(json.loads(Path(__file__).with_name("editing_stages.json").read_text(encoding="utf8")))
 validate_dependencies(SCOPES)
 if not set(CHECKED_SCOPES).issubset(EXACT_SCOPES):
     raise ValueError("A standing fixture has no bounded implementation scope")
@@ -77,7 +82,7 @@ def fingerprint(queue, rows, checks):
     return digest({"policy": POLICY, "catalog": queue.state["catalog_digest"], "expansion": rows,
                    "scopes": SCOPES, "files": sorted(FILES), "parents": sorted(PARENTS),
                    "production_files": {parent: sorted(files) for parent, files in PRODUCTION_FILES.items()},
-                   "reviewed_backend": REVIEWED_BACKEND, "style_parents": sorted(STYLE_PARENTS), "style_file": STYLE_FILE,
+                   "reviewed_backend": REVIEWED_BACKEND, "draft_contracts": DRAFT_CONTRACTS, "style_parents": sorted(STYLE_PARENTS), "style_file": STYLE_FILE,
                    "narrative_scope": NARRATIVE_SCOPE,
                    "quality_scopes": sorted(QUALITY_SCOPES), "quality_files": sorted(QUALITY_FILES),
                    "window": WINDOW, "checks": checks, "max_repairs": 2,
@@ -99,6 +104,7 @@ def allowed(key, row):
     narrative = key in EXACT_SCOPES and (row["id"], row["version"], filename) == NARRATIVE_SCOPE
     quality = key in EXACT_SCOPES and row["version"] == "0.9.0" and row["id"] in QUALITY_SCOPES and filename in QUALITY_FILES
     reviewed = key in EXACT_SCOPES and REVIEWED_BACKEND.get(row["id"]) == filename
+    reviewed = reviewed or (key in EDITING_SCOPES and DRAFT_CONTRACTS.get(row["id"]) == filename)
     return ((stable_ui or production or style or narrative or quality or reviewed) and row["parent_risk"] in {"low", "medium"}
             and row["work_type"] == "bounded_implementation" and row["preferred_routing"] == "ollama-first"
             and key.startswith(row["id"]+"-")

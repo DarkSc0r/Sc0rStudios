@@ -31,14 +31,19 @@ def intervals(log, kind, duration):
 
 
 def av_alignment(info):
-    video=info.get("video_start")
-    audio=info.get("audio_start")
-    vlength=info.get("video_duration")
-    alength=info.get("audio_duration")
+    def measured(field):
+        value = info.get(field)
+        return value if type(value) in (int,float) and math.isfinite(value) else None
+
+    video=measured("video_start")
+    audio=measured("audio_start")
+    vlength=measured("video_duration")
+    alength=measured("audio_duration")
     start = audio-video if video is not None and audio is not None else None
     end = start+alength-vlength if all(t is not None for t in (start,vlength,alength)) else None
     return {"start_delta_seconds":round(start,4) if start is not None else None,
             "end_delta_seconds":round(end,4) if end is not None else None,
+            "measurement_complete":start is not None and end is not None,
             "largest_boundary_delta_ms":round(max((abs(t) for t in (start,end) if t is not None),default=0)*1000,2),
             "timing_warning":any(t is not None and abs(t)>.12 for t in (start,end))}
 
@@ -48,8 +53,12 @@ def timeline_concerns(plan):
     concerns=[]
     cursor=0.0
     for number,segment in enumerate(plan.get("segments",[]),1):
-        start,end=segment["start"],segment["end"]
-        asset=segment["asset_id"]
+        start,end=segment.get("start"),segment.get("end")
+        asset=segment.get("asset_id")
+        if (not isinstance(asset,str) or not all(type(value) in (int,float) and math.isfinite(value)
+                                                 for value in (start,end)) or not 0 <= start < end):
+            concerns.append({"clip":number,"reason":"Invalid original source range"})
+            continue
         if end-start<2:
             concerns.append({"clip":number,"reason":"Very short cut needs continuity review"})
         if start<prior_end.get(asset,start)-.05:

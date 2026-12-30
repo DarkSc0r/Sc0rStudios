@@ -38,7 +38,7 @@ class CutModelTests(TestCase):
         review = cut_model.draft_review(cut)
         self.assertEqual(review["picture_gaps"],[[0,15],[135,150]])
         self.assertEqual(review["active_audio_clips"],1)
-        self.assertFalse(review["render_ready"])
+        self.assertTrue(review["render_ready"])
 
     def test_locked_tracks_and_asset_limits(self):
         cut = cut_model.from_episode(EPISODE,ASSETS,30)

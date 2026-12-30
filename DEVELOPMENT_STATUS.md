@@ -152,3 +152,13 @@ Independent branch feature/studio-030-evidence keeps new recording analysis sepa
 - Real validation used a clean 18,822-second recording and its stream log. All three hotkeys matched. The Potential Short landed at clean offset 12,149 seconds, 93 seconds after converting from the stream clock. The original unclocked 16-second edit was not treated as the source recording.
 - With audio excluded, the detector found one candidate in two known gameplay excerpts. It excluded one static window and found no visual-only candidate in a 12-window pass over the 18,822- and 35,590-second originals. A second pass reused all 12 cached windows. Sparse scoring cannot establish quest semantics or reliably discover brief events in long material. Add targeted event localization and verify synchronized camera/audio pairs before advancing the corresponding roadmap gates.
 - 31 Studio regression tests passed. The stable Pillow release hold remains active.
+
+## Professional Editing Workspace Phase 1
+
+Open **Editing Workspace** from the Studio sidebar with a project selected. Create an Episode draft from the current cut, or start a blank Short or a ranked Short candidate. Draft commands autosave with undo/redo and preserve the original project production plan.
+
+Select imported media and load a 15-second proxy around the requested source second. Choose a timeline track and insert at the playhead. Use the Inspector to edit the exclusive source out-point and the timeline position in frames. Build the Program Preview again after editing. Render Edited Draft produces a separate artifact from the saved revision. Render review reports picture gaps and measured A/V warnings.
+
+Use an audio track for an imported OBS microphone or gameplay recording. Align and insert uses the project recording clocks and a matching cached correlation when available. Track gain, mute, solo and clip fades are applied when rebuilding previews and exports. The existing Settings source-audio permission controls remain in effect.
+
+The program monitor plays a rendered revision, the source monitor reads 15-second proxy windows, and this render adapter accepts up to 24 audible clips. Picture layers cut to the uppermost visible track. A fast chapter-style workflow is available while immediate live multitrack playback, scrub audio, continuous waveforms and mix automation remain future work. Logo B was unavailable in this checkout. The gate for stable release remains closed.

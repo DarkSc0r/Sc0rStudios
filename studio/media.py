@@ -115,6 +115,7 @@ def ffmpeg(args: list[str], output: Path, duration: float, progress: Progress,
             if proc.poll() is None:
                 proc.terminate()
                 proc.wait(timeout=5)
+            proc.stdout.close()
     if code:
         details = log.read_text(encoding="utf-8", errors="replace")[-2000:]
         if not _fallback and "h264_amf" in args and "amf" in details.casefold():
@@ -740,10 +741,10 @@ def verify_video(path: Path, expected: tuple[int, int] | None = None,
 
 def verify_subtitles(path: Path, video_duration: float) -> dict:
     text = path.read_text(encoding="utf-8-sig")
-    stamps = re.findall(r"(\d\d):(\d\d):(\d\d),(\d\d\d) --> "
-                        r"(\d\d):(\d\d):(\d\d),(\d\d\d)", text)
+    clock = r"(?:(\d{2}):)?(\d{2}):(\d{2})[,.](\d{3})"
+    stamps = re.findall(r"(?m)^" + clock + r"\s+-->\s+" + clock, text)
     def seconds(parts):
-        h, m, s, ms = map(int, parts)
+        h, m, s, ms = (int(part or 0) for part in parts)
         return h * 3600 + m * 60 + s + ms / 1000
     warnings = []
     last_start = -1.0

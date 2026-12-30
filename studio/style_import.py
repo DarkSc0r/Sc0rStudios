@@ -231,14 +231,17 @@ def approved_preferences(editor: str) -> dict:
     if not profile.get("confirmed") or profile.get("editor") != editor:
         raise ValueError("The requested Style DNA profile needs explicit confirmation")
     keys = {"pacing","narration_style","humor"}
-    return {key:value.strip()[:200] for key,value in profile.get("preferences",{}).items()
-            if key in keys and isinstance(value,str) and value.strip()}
+    preferences = profile.get("preferences")
+    return {key:value.strip()[:200] for key,value in preferences.items()
+            if key in keys and isinstance(value,str) and value.strip()} if isinstance(preferences,dict) else {}
 
 
 def approved_shot_seconds(editor: str) -> float | None:
     approved_preferences(editor)
     profile=core.read_json(profile_path(editor),{})
-    measured=profile.get("measured",{})
+    measured=profile.get("measured")
+    if not isinstance(measured,dict):
+        return None
     seconds=measured.get("median_shot_seconds")
     count=measured.get("clip_count")
     coverage=measured.get("mapped_fraction")

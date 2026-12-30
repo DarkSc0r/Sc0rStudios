@@ -1,0 +1,128 @@
+"""Workspace job orchestration and safe serving of its own generated artifacts."""
+from pathlib import Path
+import re
+import time
+
+from . import core, cut_drafts, cut_playback, jobs, media, resources
+
+KINDS = {"draft_preview","draft_export","source_proxy"}
+JOB_ID = re.compile(r"[a-f0-9]{12}")
+
+
+def storage(project_id, folder):
+    root = core.project_path(project_id).resolve()
+    if not root.is_relative_to(core.PROJECTS.resolve()):
+        raise ValueError("Workspace is outside project storage")
+    directory = root/"WorkspaceRenders"
+    target = directory/folder
+    for item in (directory,target):
+        try:
+            status = item.lstat()
+        except FileNotFoundError:
+            continue
+        if item.is_symlink() or getattr(status,"st_file_attributes",0)&0x400:
+            raise ValueError("Linked workspace storage is not supported")
+    if not target.resolve().is_relative_to(root):
+        raise ValueError("Workspace render directory is invalid")
+    return target
+
+
+def approved_audio():
+    settings = core.settings()
+    return bool(settings.get("use_source_audio") and settings.get("source_audio_rights_confirmed"))
+
+
+def request_job(project_id, action, payload):
+    if action not in KINDS:
+        raise ValueError("Unknown workspace operation")
+    if action=="source_proxy":
+        project = core.project(project_id)
+        if not any(asset["id"]==payload.get("asset") and asset["kind"] in {"video","audio"} for asset in project["assets"]):
+            raise ValueError("Select imported picture or audio")
+        request = {"asset":payload.get("asset"),"at":payload.get("at",0)}
+    else:
+        kind = payload.get("kind")
+        draft = cut_drafts.load(project_id,kind)
+        if not draft or draft["revision"]!=payload.get("revision"):
+            raise cut_drafts.DraftConflict("Reload the current draft before rendering")
+        request = {"revision":draft["revision"],"cut":{**draft["cut"],"portrait":kind=="short"}}
+    return jobs.create(project_id,action,request)
+
+
+def result(project_id, job_id):
+    if not JOB_ID.fullmatch(job_id):
+        raise FileNotFoundError("Workspace result not found")
+    job = jobs.get(job_id)
+    if job["project_id"]!=project_id or job["kind"] not in KINDS:
+        raise FileNotFoundError("Workspace result not found")
+    if job["state"]!="complete":
+        return {"state":job["state"],"progress":job["progress"],"message":job["message"]}
+    payload = core.read_json(storage(project_id,job_id)/"result.json")
+    if not isinstance(payload,dict):
+        raise FileNotFoundError("Workspace result not found")
+    return {"state":"complete",**payload}
+
+
+def file(project_id, job_id):
+    info = result(project_id,job_id)
+    if info["state"]!="complete":
+        raise FileNotFoundError("Workspace result not found")
+    name = info.get("proxy")
+    if name and not re.fullmatch(r"[a-f0-9]{24}",name):
+        raise FileNotFoundError("Workspace result not found")
+    root = storage(project_id,"source" if name else job_id)
+    path = root/(name+".mp4" if name else "review.mp4")
+    if path.is_symlink() or not path.is_file() or not path.resolve().is_relative_to(root.resolve()):
+        raise FileNotFoundError("Workspace result not found")
+    return path
+
+
+def execute(job, payload, progress, stopped):
+    project_id, action, job_id = job["project_id"],job["kind"],job["id"]
+    while True:
+        if stopped():
+            raise media.Cancelled()
+        okay, reason = resources.can_start_heavy(core.settings().get("mode","balanced"))
+        if okay:
+            break
+        progress(0,reason)
+        time.sleep(2)
+    directory = storage(project_id,job_id)
+    assets = {asset["id"]:asset for asset in core.project(project_id)["assets"]}
+    audio_allowed = approved_audio()
+    if action=="source_proxy":
+        source = assets.get(payload["asset"])
+        if not source:
+            raise ValueError("The imported source is missing")
+        proxy = cut_playback.proxy(source,storage(project_id,"source"),payload["at"],audio_allowed,progress,stopped)
+        peaks = cut_playback.waveform(Path(source["path"]),proxy["start"],proxy["duration"]) if audio_allowed else []
+        data = {"proxy":proxy["id"],"start":proxy["start"],"duration":proxy["duration"],"peaks":peaks}
+    else:
+        report = cut_playback.render(payload["cut"],assets,directory,preview=action=="draft_preview",
+                                     audio_allowed=audio_allowed,progress=progress,stopped=stopped)
+        data = {"revision":payload["revision"],"qa":report}
+    core.atomic_json(directory/"result.json",data)
+    return "Source proxy ready" if action=="source_proxy" else "Edited timeline passed export validation"
+
+
+def stem_position(project_id, asset_id, picture_id, source_at, edit_at):
+    """Return a preview of an OBS timestamp/correlation map without modifying a draft."""
+    if any(type(value) not in (int,float) or not 0<=value<24*3600 for value in (source_at,edit_at)):
+        raise ValueError("Source and edit positions must be finite nonnegative seconds")
+    project = core.project(project_id)
+    assets = {asset["id"]:asset for asset in project["assets"]}
+    source,picture = assets.get(asset_id),assets.get(picture_id)
+    if not source or not picture or source.get("kind")!="audio" or picture.get("kind")!="video":
+        raise ValueError("Select an imported OBS audio stem and picture source")
+    offset = core.recording_offset(source,picture)
+    if offset is None:
+        raise ValueError("Set recording start timestamps before aligning the stem")
+    cached = project.get("audio_sync",{}).get(source["id"]+":"+picture["id"],{})
+    method = "OBS recording start timestamps"
+    adjustment = cached.get("offset")
+    if (cached.get("timestamp_offset")==offset and type(adjustment) in (int,float)
+            and -24*3600 < adjustment < 24*3600):
+        offset = adjustment
+        method = cached.get("method",method)
+    at = edit_at+offset-source_at
+    return {"source_in":max(0,-at),"edit_at":max(0,at),"method":method}

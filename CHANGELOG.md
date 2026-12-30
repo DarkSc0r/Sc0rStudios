@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add a professional editing workspace with source proxies, a rendered program monitor, multitrack editing, a frame inspector and revision-based exports.
+- Mix explicitly selected, approved audio tracks with gain, mute, solo and clip fades. Validate exported frames, duration, dimensions and A/V boundaries.
+
 - Create and edit isolated episode and Shorts drafts with multitrack frame positions, clip operations, autosaved history and undo/redo recovery.
 - Preserve production plans and source media while experimenting with draft edits.
 

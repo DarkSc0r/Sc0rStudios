@@ -12,7 +12,8 @@ project = {"id":"fixture","title":"Synthetic episode","status":"importing","asse
 bootstrap = {"projects":[project],"profiles":[{"id":"fixture","name":"Fixture"}],"jobs":[],
              "settings":{},"preferences":{}}
 static = {"/":("index.html","text/html"),"/static/app.js":("app.js","text/javascript"),
-          "/static/workspace.js":("workspace.js","text/javascript"),"/static/style.css":("style.css","text/css")}
+          "/static/workspace.js":("workspace.js","text/javascript"),"/static/style.css":("style.css","text/css"),
+          "/static/editor.js":("editor.js","text/javascript"),"/static/editor.css":("editor.css","text/css")}
 with sync_playwright() as pw:
     browser = pw.chromium.launch(headless=True,args=["--disable-dev-shm-usage"])
     page = browser.new_page(viewport={"width":1024,"height":850})
@@ -54,7 +55,7 @@ with sync_playwright() as pw:
                     draft_payloads.append(payload)
                     cut = {"fps":30,"tracks":[{"id":"picture","kind":"picture","clips":[]}]}
                     if payload["action"]=="edit":
-                        cut["tracks"].append({"id":"audio-test","kind":"audio","clips":[]})
+                        cut["tracks"].append({"id":payload["command"]["track"],"kind":"audio","clips":[]})
                     request.fulfill(json={"revision":"fixture-revision","cut":cut,"can_undo":True})
                 return
             if url.path == "/api/music":
@@ -239,7 +240,7 @@ with sync_playwright() as pw:
         page.get_by_role("button",name="Create draft").click()
         expect(page.get_by_text("Draft saved.",exact=True)).to_be_visible()
         page.get_by_role("button",name="Add audio track").click()
-        expect(page.get_by_text("audio-test",exact=False)).to_be_visible()
+        expect(page.get_by_text(draft_payloads[1]["command"]["track"],exact=False)).to_be_visible()
         assert draft_payloads[0]["revision"] is None
         assert draft_payloads[1]["revision"]=="fixture-revision"
         assert draft_payloads[1]["command"]["kind"]=="audio"
@@ -247,6 +248,20 @@ with sync_playwright() as pw:
 
 
 
+    if (web/"editor.js").is_file():
+        nav.get_by_role("button",name="Editing Workspace").click()
+        editor=page.get_by_role("region",name="Editing workspace")
+        expect(editor.locator("[data-ed=status]")).to_have_text("Create a draft to start editing")
+        editor.get_by_role("button",name="Create draft").click()
+        expect(editor.locator("[data-ed=status]")).to_have_text("Draft created and saved")
+        editor.get_by_role("button",name="Add audio track").click()
+        expect(editor.get_by_role("button",name="A1 · audio")).to_be_visible()
+        expect(editor.get_by_role("button",name="Mute",exact=True)).to_be_visible()
+        assert draft_payloads[-1]["command"]["kind"]=="audio"
+        page.set_viewport_size({"width":390,"height":850})
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        expect(editor.get_by_role("region",name="Multitrack timeline")).to_be_visible()
+        print("Editing workspace draft creation, versioned track commands, inspector and mobile overflow passed.")
     assert not errors, errors
     print("Studio Chromium: named navigation, Enter/Space, canceled dirty navigation, current-page state and four viewport checks passed.")
     monitor = Path("/sc0r-input/monitor-ui")
