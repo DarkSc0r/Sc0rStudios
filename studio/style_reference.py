@@ -58,4 +58,8 @@ def summarize(cut_duration: float, sources: dict[str, float], spans: list[dict])
             "unmapped_seconds": round(sum(gaps), 3),
             "longest_unmapped_seconds": round(max(gaps, default=0), 3),
             "unmapped_interval_count": len(gaps),
-            "unique_source_seconds": kept, "decisions": dict(counts)}
+            "unique_source_seconds": kept,
+            "reused_source_seconds": {source: round(max(0, sum(end-start for start,end in intervals)
+                                                        - kept[source]), 3)
+                                      for source, intervals in reuse.items()},
+            "decisions": dict(counts)}

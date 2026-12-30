@@ -1,5 +1,10 @@
 # Sc0rDev checkpoint
 
+## 0.4.0 autonomous planning
+
+Run the existing autonomous watcher. A standing development receipt binds the roadmap catalog, seven interface contracts, function boundaries and acceptance fixtures. The worker offers Ollama only independently eligible capability IDs. Once admitted, a slice uses the existing AST restrictions, Docker validation, review, repair budget and checkpoint process. The planning journal survives restarts and limits rejected proposals. High-risk undo, multitrack audio and automation integration remain review-only. See `sc0rdev/planning.py` for the four decomposition stages and `sc0rdev/development_checks.py` for executable acceptance checks.
+
+
 ## 0.3.0 monitor and development contracts
 
 - Run the local monitor on its existing loopback endpoint. The private HTTPS route keeps owner checks and starts read-only unless remote controls are explicitly enabled. The manifest supports adding the online monitor to a home screen. It does not store or serve stale private data offline.

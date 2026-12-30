@@ -4,17 +4,30 @@ from collections import Counter
 import json
 import re
 
-from . import repository as repo
+from . import planning, repository as repo
 from .development_checks import CHECKS as INVARIANTS
 from .roadmap import digest
 
-RECEIPT = "development-readiness-v4.json"
-POLICY = "studio-function-implementation-v4"
+RECEIPT = "development-readiness-v5.json"
+POLICY = "studio-function-implementation-v5"
 TERMINAL = {"Checkpointed","Set aside","Already satisfied"}
 BOOTSTRAP = tuple(f"D{i:02}" for i in range(1,8))
 
 # Capabilities specify existing execution boundaries and acceptance, not patches.
 CAPABILITIES = {
+    "T03.01": ("studio/timeline.py", "project_marker",
+               "Project a source marker only for finite, nonnegative numeric clocks and a half-open source range. Return None for invalid inputs. Preserve rounding to milliseconds and reject overflow.",
+               (), ()),
+    "M02.04": ("studio/timeline.py", "source_usage",
+               "Keep unique_seconds and unused_seconds and add coverage_fraction for a valid positive duration, clamped to 0..1. Return None for coverage when duration is unknown or zero. Validate finite nonnegative duration and used values. Keep rounded unused seconds.",
+               (), ()),
+    "L04.01": ("studio/style_import.py", "compare_metrics",
+               "Compare legacy Style DNA profiles that may lack optional metrics. Keep all four existing keys. Return None for an absent or nonfinite value and for its difference. Preserve percentage point math for comparable coverage. Keep valid existing rounding and do not mutate profiles.",
+               (), ()),
+    "C04.02": ("studio/publishing.py", "_stamp",
+               "Format whole seconds as MM:SS, or H:MM:SS after an hour. Round down on valid values. Raise ValueError for negative, nonfinite or nonnumeric timestamps, including bool. Preserve legitimate chapter strings.",
+               (), ()),
+
     "F04.02": ("studio/transcribe.py", "analysis_ranges",
                "Merge overlapping or touching transcript windows after clamping. Drop empty intervals. Keep explicit empty and default full-source behavior.",
                (), ()),
@@ -80,12 +93,12 @@ def recipe(child, before):
 # Independent prototypes can consume the existing Studio interfaces; they do not certify the parents.
 BASELINE_CAPABILITIES = {"F02": ("studio/core.py","recording_offset")}
 CALLS = {"any","all","len","min","max","sum","sorted","enumerate","zip","range",
-         "bytes","float","int","isinstance","abs","bool"}
+         "bytes","float","int","isinstance","abs","bool","round","type","ValueError","divmod"}
 METHODS = {"get","append","strip","endswith","join"}
 NODES = (ast.Module,ast.FunctionDef,ast.arguments,ast.arg,ast.Name,ast.Load,ast.Store,
          ast.Assign,ast.AugAssign,ast.Return,ast.If,ast.For,ast.Break,ast.Continue,ast.Expr,
          ast.Compare,ast.BoolOp,ast.BinOp,ast.UnaryOp,ast.IfExp,ast.List,ast.Dict,ast.Tuple,
-         ast.Constant,ast.Call,ast.keyword,ast.Attribute,ast.Subscript,ast.Slice,ast.ListComp,
+         ast.Constant,ast.JoinedStr,ast.FormattedValue,ast.Raise,ast.Call,ast.keyword,ast.Attribute,ast.Subscript,ast.Slice,ast.ListComp,
          ast.DictComp,ast.GeneratorExp,ast.comprehension,ast.Lambda,ast.operator,ast.unaryop,
          ast.boolop,ast.cmpop)
 
@@ -93,7 +106,7 @@ NODES = (ast.Module,ast.FunctionDef,ast.arguments,ast.arg,ast.Name,ast.Load,ast.
 def fingerprint(queue, rows, checks):
     return digest({"policy": POLICY,"catalog":queue.state["catalog_digest"],"expansion":rows,
                    "capabilities":CAPABILITIES,"interfaces":BASELINE_CAPABILITIES,"checks":checks,
-                   "max_changed_lines":32,"max_repairs":2,"post_checks":INVARIANTS,"recipes":RECIPES,
+                   "planning_contracts":planning.CONTRACTS,"planning_limit":planning.MAX_PROPOSALS,"max_changed_lines":32,"max_repairs":2,"post_checks":INVARIANTS,"recipes":RECIPES,
                    "syntax":[node.__name__ for node in NODES],"calls":sorted(CALLS),
                    "methods":sorted(METHODS)})
 
@@ -110,7 +123,8 @@ def receipt(base, queue, rows, checks):
     return data
 
 
-def rows_for(items, rows, readiness):
+def rows_for(items, rows, readiness, admission=None):
+    admission = admission or {}
     result = []
     for key, proposal in rows.items():
         if key not in CAPABILITIES:
@@ -121,7 +135,7 @@ def rows_for(items, rows, readiness):
         waiting = [name for name in interfaces if name not in readiness.get("interfaces",())]
         waiting.extend(name for name in siblings if items.get(name+"-derived",{}).get("status") != "Checkpointed")
         if not (proposal["work_type"]=="bounded_implementation" and proposal["preferred_routing"]=="ollama-first"
-                and proposal["parent_risk"] in {"low","medium"} and proposal["version"] in {"0.2.2","0.3.0"}):
+                and proposal["parent_risk"] in {"low","medium"} and (proposal["version"] in {"0.2.2","0.3.0"} or key in planning.MANAGED)):
             status = "Scope requires review"
         elif record.get("status") in TERMINAL:
             status = record["status"]
@@ -129,6 +143,9 @@ def rows_for(items, rows, readiness):
             status = "Development evidence required"
         elif waiting:
             status = "Technical prerequisite"
+        elif key in planning.MANAGED and key not in admission.get("admitted",{}):
+            status = ("Planning limit reached" if admission.get("failed",{}).get(key,0) >= planning.MAX_PROPOSALS
+                      else "Awaiting planning")
         else:
             status = record.get("status","Ready")
         result.append({"id":run_id,"child":key,"title":proposal["title"],"status":status,

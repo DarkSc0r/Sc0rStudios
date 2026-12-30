@@ -3,7 +3,7 @@ from collections import Counter
 import json
 from statistics import median
 
-from . import discovery, expansion, rolling_policy as rolling
+from . import discovery, expansion, planning, rolling_policy as rolling
 from .roadmap import Queue, digest
 
 GATE = "GATE-0.2.1"
@@ -132,7 +132,7 @@ def plan(base, *, include_audit=False):
     scheduled = rolling.plan(items,rows,authorized=rolling_approved,
                              local_window=local_window or verified_gate,files=sources)
     readiness = discovery.receipt(base,queue,rows,CHECKS)
-    derived = discovery.rows_for(items,rows,readiness)
+    derived = discovery.rows_for(items,rows,readiness,planning.read(base) if readiness else {})
     all_items = result + scheduled + derived
     roots = discovery.roots(queue,all_items,readiness)
     edges = roots.pop("edges")
@@ -141,6 +141,7 @@ def plan(base, *, include_audit=False):
                "items":all_items, "roadmap":priorities,
                "availability":dict(Counter(row["status"] for row in all_items)),
                "proposals_reviewed":len(rows), "window":rolling.WINDOW}
+    payload["planning"] = planning.summary(base,derived)
     payload["workload"] = workload(folder, items, payload["availability"])
     if include_audit:
         existing = {child:"Existing reviewed implementation" for child in reviewed

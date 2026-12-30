@@ -40,13 +40,18 @@ const pages={
     ];
   },
   "/queue":s=>{
-    const a=s.autonomous, w=a.workload||{};
+    const a=s.autonomous, w=a.workload||{}, p=a.planning;
     const tasks=a.items.filter(x=>!["Checkpointed","Already satisfied","Set aside"].includes(x.status)&&matches(x.id,x.title,x.status));
     return [
       group("stats",stat("Ready to run",w.ready??0),stat("Estimated workload",elapsed(w.estimated_ready_seconds),
         (w.samples||0)+" measured checkpoints"),stat("Completed in current batch",s.queue_progress.completed+" / "+s.queue_progress.scoped)),
       panel("Eligible and waiting",list(tasks,t=>[text("strong",t.title),badge(t.status),
         text("small",[t.id,...(t.blocked_by||[]).map(x=>"Requires "+x)].join(" · "))])),
+      p&&panel("Contract planning",note(p.contracts+" reviewed contracts · "+p.review_only+" review-only"),
+        note(p.admitted+" admitted · "+p.eligible+" eligible for planning · "+p.exhausted+" planning budgets exhausted"),
+        note(p.completed+" checkpointed · "+p.implementation_parked+" implementation scopes parked"),
+        list(p.recent_proposals.slice().reverse(),item=>[text("strong",item.child),badge(item.status),
+          text("small",item.seconds+"s · "+clock(item.at))],"No planning proposals yet")),
       panel("Root blockers",...blockers(s))
     ];
   },
@@ -142,7 +147,7 @@ function graph(s,label,key,unit,ceiling){
 function render(){
   if(!latest)return;
   const sections=pages[route](latest);
-  by("view").replaceChildren(...(sections.length?sections:[note("No matching entries")]));
+  by("view").replaceChildren(...(sections.length?sections.filter(Boolean):[note("No matching entries")]));
   const s=latest;
   by("controls").hidden=!s.controls&&!s.autonomous_local;
   by("start").hidden=!s.autonomous_local;

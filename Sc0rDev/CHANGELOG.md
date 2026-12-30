@@ -1,3 +1,8 @@
+# 0.4.0-beta.1
+
+- Replenish isolated work from a persistent contract-planning journal and expose each proposal in the monitor.
+- Bind Ollama selection to reviewed capability IDs and keep implementation behind fixed signatures, acceptance fixtures and Docker checks.
+
 # 0.3.0-beta.1
 
 - Add an industrial eight-page monitor with mobile navigation, measured resource graphs, searchable review history and a home-screen manifest.

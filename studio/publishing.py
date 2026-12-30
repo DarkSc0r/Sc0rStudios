@@ -72,8 +72,9 @@ def generate(data: dict, plan: dict, final_video: Path | None = None) -> dict:
         "alternatives": [title + " | Episode", series.get("name", "") + " — " + title],
         "description": description,
         "chapters": chapters,
-        "chapters_note": "Timed from rendered segments; review chapter names" if precise else
-                         "Provisional timings; retimestamp against final rendered video",
+        "chapters_note": ("Timed from rendered segments; review chapter names" if precise else
+                          "Provisional timings; retimestamp against final rendered video" if chapters else
+                          "Create a first cut to generate draft chapters"),
         "tags": [t for t in tags if t], "hashtags": hashtags,
         "playlist": series.get("name", ""),
         "pinned_comment": "Which part of this episode would you have handled differently?",

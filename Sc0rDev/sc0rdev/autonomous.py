@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 import time
 
-from . import autonomous_policy as policy, discovery, repository as repo, telemetry
+from . import autonomous_policy as policy, discovery, planning, repository as repo, telemetry
 from .batch import ERRORS, bind_files, proposal_diff, review
 from .provider import ModelUnavailable, Ollama, configured_model
 from .resources import LockBusy, ResourceDeferred, check, lock
@@ -263,6 +263,51 @@ def finish_checkpoint(folder, tree, path, state):
     return {"status":"Checkpointed","id":key,"commit":head}
 
 
+def replenish(root, base, config, upcoming):
+    if not upcoming["development_ready"] or not upcoming["planning"]["eligible"]:
+        return None
+    if any(row["child"] in planning.MANAGED and row["status"] in {"Ready","Preparing","Running","Reviewing"}
+           for row in upcoming["items"]):
+        return None
+    queue, rows = policy.catalog(base)
+    _, tree, _, state = setup(root,base)
+    readiness = discovery.receipt(base,queue,rows,policy.CHECKS)
+    if repo.git(tree,"status","--porcelain") or repo.git(tree,"rev-parse","HEAD").strip() != state["head"]:
+        raise ValueError("Preserve independent changes before planning")
+    repo.git(tree,"merge-base","--is-ancestor",readiness["baseline"],state["head"])
+    try:
+        limits,_ = check(base,config.get("profile","balanced"),config.get("resources",{}))
+        local = Ollama(config["endpoint"],config["timeout_seconds"],config["context_tokens"])
+        model = configured_model(local,config,"Sc0rLead",limits["model_gb"])
+        preloaded = {item.get("name") for item in local.request("/api/ps").get("models",[])}
+    except ModelUnavailable:
+        return {"status":"Waiting for local Ollama models"}
+    except ResourceDeferred:
+        return {"status":"Waiting for resources"}
+    except (OSError,RuntimeError,ValueError,http.client.HTTPException):
+        return {"status":"Waiting for local Ollama models"}
+
+    def generate(choices):
+        schema = {"type":"object","additionalProperties":False,"required":["capability"],
+                  "properties":{"capability":{"type":"string","enum":list(choices)}}}
+        try:
+            result,_ = local.generate(model,"Choose one independent Studio implementation slice from these "
+                                     "reviewed contracts. Prefer the slice with the broadest useful effect. "
+                                     "Return only its capability ID. Do not propose changes to policy or tests. "
+                                     + json.dumps(choices),schema)
+            return result
+        except (OSError,http.client.HTTPException) as exc:
+            raise RuntimeError("Local planning inference interrupted") from exc
+        finally:
+            if model not in preloaded:
+                try:
+                    local.unload(model)
+                except (OSError,RuntimeError,ValueError,http.client.HTTPException):
+                    pass
+
+    return planning.prepare(base,upcoming["items"],generate)
+
+
 def advance(root, base, config):
     upcoming = policy.plan(base)
     if upcoming["paused"]:
@@ -271,9 +316,12 @@ def advance(root, base, config):
         return {"status":"Standing policy approval required"}
     state_path = base/"autonomous"/"state.json"
     recovery = state_path.is_file() and "pending" in json.loads(state_path.read_text(encoding="utf8"))
-    if not recovery and not any(row["status"] in {"Ready","Preparing","Running","Reviewing"}
-                                for row in upcoming["items"]):
-        return {"status":"Waiting for eligible work","availability":upcoming["availability"]}
+    if not recovery and not any(row["status"] in {"Preparing","Running","Reviewing"} for row in upcoming["items"]):
+        prepared = replenish(root,base,config,upcoming)
+        if prepared and prepared["status"] in {"Scope prepared","Planning proposal rejected"}:
+            return prepared
+        if not any(row["status"]=="Ready" for row in upcoming["items"]):
+            return prepared or {"status":"Waiting for eligible work","availability":upcoming["availability"]}
     queue,rows = policy.catalog(base)
     folder,tree,path,state = setup(root,base)
     if "pending" in state:
@@ -405,6 +453,7 @@ def write_review_report(base):
     model_path = base/"autonomous-model-status.json"
     models = json.loads(model_path.read_text(encoding="utf8")) if model_path.is_file() else {}
     workload = plan["workload"]
+    planning_status = plan["planning"]
     lines = ["# Sc0rDev morning review", "",
              f"Updated {datetime.now().astimezone().isoformat(timespec='seconds')}",
              f"Worker status: {monitor.get('status', 'Unknown')} | Session elapsed: {elapsed // 60} min",
@@ -413,6 +462,8 @@ def write_review_report(base):
              (f"Estimated ready work: {(workload['estimated_ready_seconds']+59)//60} min "
               f"from {workload['samples']} recent checkpoints" if workload["samples"] else
               "Estimated ready work: awaiting measured checkpoints"),
+             f"Contract planning: {planning_status['admitted']} admitted, {planning_status['eligible']} still eligible, "
+             f"{planning_status['exhausted']} exhausted",
              f"Roadmap proposals reviewed: {plan['proposals_reviewed']}",
              f"Development readiness: {'verified baseline' if plan['development_ready'] else 'evidence pending'}",
              f"Release status and root blockers: {json.dumps(roots, ensure_ascii=False)}", "",
@@ -464,7 +515,7 @@ def run_loop(root, base, config, *, watch=False):
                     print(f"Could not update autonomous review report: {error}",flush=True)
                 print(json.dumps(result,ensure_ascii=True),flush=True)
                 previous = result
-            if result["status"] in discovery.TERMINAL:
+            if result["status"] in discovery.TERMINAL | {"Scope prepared","Planning proposal rejected"}:
                 continue
             if not watch:
                 return result

@@ -7,6 +7,19 @@ def _time(value):
     return type(value) in (int, float) and math.isfinite(value) and value >= 0
 
 
+def project_marker(source_time, start, end, edit):
+    """Project one marker from a half-open source interval to the edit clock."""
+    if start <= source_time < end:
+        return round(edit + (source_time - start), 3)
+    return None
+
+
+def source_usage(used, duration):
+    """Describe known source usage in seconds without touching the recording."""
+    return {"unique_seconds": used, "unused_seconds": round(max(0, duration - used), 3)
+            if _time(duration) else None}
+
+
 def picture_index(plan, assets, markers):
     """Map source marks onto each selected occurrence and measure unique footage usage."""
     names = {item["id"]: item.get("name", item["id"]) for item in assets}
@@ -39,7 +52,7 @@ def picture_index(plan, assets, markers):
             "label": shot.get("label") or "Untitled clip", "source_start": start, "source_end": end,
             "edit_start": edit, "edit_end": round(edit + (end-start), 3),
             "markers": [{"label": marker.get("label", "Marker"), "source_time": marker["offset"],
-                         "edit_time": round(edit + (marker["offset"]-start), 3)}
+                         "edit_time": project_marker(marker["offset"], start, end, edit)}
                         for marker in marks.get(asset, [])[left:right]],
         })
     for asset, intervals in used.items():
@@ -58,5 +71,10 @@ def picture_index(plan, assets, markers):
     durations = {asset["id"]: (asset.get("media") or {}).get("duration") for asset in assets}
     for row in result["sources"]:
         duration = durations.get(row["asset_id"])
-        row["unused_seconds"] = round(max(0, duration-row["unique_seconds"]), 3) if _time(duration) else None
+        row.update(source_usage(row["unique_seconds"], duration))
+    for asset in assets:
+        if asset.get("kind") == "video" and asset["id"] not in used:
+            duration = durations.get(asset["id"])
+            result["sources"].append({"asset_id": asset["id"], "name": names[asset["id"]],
+                                      "shot_count": 0, **source_usage(0, duration)})
     return result

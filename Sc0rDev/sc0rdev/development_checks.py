@@ -1,6 +1,46 @@
 """Trusted post-change checks for locally prepared data-processing capabilities."""
 
 CHECKS = {
+    "T03.01": """
+from studio.timeline import project_marker
+assert project_marker(5.125,5,8,1) == 1.125
+assert project_marker(8,5,8,1) is None
+assert project_marker(5,5,8,float('inf')) is None
+assert project_marker(5,5,8,-1) is None
+assert project_marker(True,0,8,1) is None
+""",
+    "M02.04": """
+from studio.timeline import source_usage
+assert source_usage(8,20) == dict(unique_seconds=8,unused_seconds=12,coverage_fraction=.4)
+assert source_usage(20,8)['coverage_fraction'] == 1
+assert source_usage(0,0)['coverage_fraction'] is None
+assert source_usage(8,None)['unused_seconds'] is None
+assert source_usage(8,float('inf'))['coverage_fraction'] is None
+assert source_usage(float('nan'),10)['coverage_fraction'] is None
+""",
+    "L04.01": """
+from studio.style_import import compare_metrics
+result = compare_metrics({'mapped_fraction':.5,'median_shot_seconds':float('nan')},
+                         {'mapped_fraction':.75,'median_speed_ratio':1})
+assert result['mapped_fraction']['difference_percentage_points'] == 25
+assert result['median_speed_ratio'] == dict(reference=None,studio=1,difference=None)
+assert result['median_shot_seconds'] == dict(reference=None,studio=None,difference=None)
+assert result['unmapped_seconds']['difference'] is None
+assert compare_metrics({}, {})['mapped_fraction']['difference_percentage_points'] is None
+""",
+    "C04.02": """
+from studio.publishing import _stamp
+assert _stamp(12.9) == '00:12'
+assert _stamp(3601.9) == '1:00:01'
+for value in (-1, True, float('inf'), float('nan'), '12'):
+    try:
+        _stamp(value)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Invalid chapter timestamp accepted")
+""",
+
     "S03.04": """
 from studio.scripts import script_title
 assert script_title(None) == ""
