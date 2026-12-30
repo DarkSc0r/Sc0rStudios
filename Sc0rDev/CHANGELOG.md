@@ -1,3 +1,9 @@
+## Mobile Monitor Beta 2
+
+- Add safe-area-aware bottom navigation, a More hub, and a compact live overview. Keep the desktop sidebar and all private access restrictions.
+- Add home-screen PNG icons, outline navigation icons, expandable task details and responsive resource graphs.
+- Reverify standing contract prerequisites with Docker and automatically admit dependent scopes. Parked attempts and release decisions remain separate from the prerequisite evidence.
+
 # 0.4.0-beta.1
 
 - Replenish isolated work from a persistent contract-planning journal and expose each proposal in the monitor.

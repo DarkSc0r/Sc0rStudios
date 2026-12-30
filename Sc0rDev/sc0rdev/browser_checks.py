@@ -91,7 +91,7 @@ with sync_playwright() as pw:
         expect(create).to_be_focused()
         bounds = create.bounding_box()
         assert bounds and bounds["x"] >= 0 and bounds["x"] + bounds["width"] <= width
-        assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         if width <= 760:
             assert page.locator(".form-actions").evaluate("(el)=>getComputedStyle(el).flexDirection") == "column"
 
@@ -237,6 +237,9 @@ with sync_playwright() as pw:
                 {"id":"F03","kind":"task","status":"Blocked","version":"0.3.0","title":"Footage intelligence","blocked_by":["F02"]}],
             "queue_progress":{"completed":3,"scoped":5},"development_active":[],"active":[],
             "history":[{"id":"fixture-search","title":"Validate a timeline","status":"Set aside","failure":"Local review rejected"}],
+            "ollama":{"state":"Online","inference":"Idle","models":[]},"model_performance":[],
+            "implementation_benchmark":{"attempts":3,"passed":2,"inference_seconds":32},
+            "events":[],"escalations":[],
             "resources":{"cpu_percent":19},"samples":[{"at":1800000000,"cpu_percent":19},{"at":1800000008,"cpu_percent":25}]}
         outage = [False]
         def monitor_route(request):
@@ -257,29 +260,46 @@ with sync_playwright() as pw:
         expect(public.get_by_role("heading",name="Overview")).to_be_visible()
         expect(public.get_by_role("status").first).to_have_text("Connected")
         expect(public.get_by_role("button",name="Pause")).to_be_hidden()
-        assert public.evaluate("document.documentElement.scrollWidth === innerWidth")
+        assert public.evaluate("document.documentElement.scrollWidth <= innerWidth")
         public.keyboard.press("Tab")
         expect(public.get_by_role("link",name="Skip to content")).to_be_focused()
-        public.get_by_role("link",name="Roadmap").click()
+        public.get_by_role("navigation",name="Primary navigation").get_by_role("link",name="Roadmap").click()
         public.get_by_text("0.3.0",exact=False).last.click()
         expect(public.get_by_text("Footage intelligence")).to_be_visible()
+        public.get_by_role("navigation",name="Primary navigation").get_by_role("link",name="More").click()
         public.get_by_role("link",name="Checkpoints").click()
         public.get_by_role("searchbox").fill("nonexistent")
         expect(public.get_by_text("No matching entries")).to_be_visible()
         public.get_by_role("searchbox").fill("timeline")
+        public.get_by_text("Validate a timeline",exact=True).click()
         expect(public.get_by_text("Local review rejected")).to_be_visible()
         public.set_viewport_size({"width":1440,"height":900})
         public.get_by_role("link",name="System resources").click()
         expect(public.get_by_text("19%",exact=True)).to_be_visible()
         expect(public.get_by_text("GPU busiest engine")).to_be_visible()
         expect(public.locator("svg polyline")).to_have_count(1)
-        assert public.evaluate("document.documentElement.scrollWidth === innerWidth")
+        assert public.evaluate("document.documentElement.scrollWidth <= innerWidth")
         public.evaluate("Object.defineProperty(navigator, 'onLine', {value:true, configurable:true})")
         outage[0] = True
         expect(public.get_by_role("status").first).to_have_text("Connection lost",timeout=12000)
         outage[0] = False
         status["resources"]["cpu_percent"] = 26
+        status["updated"] += 8
         expect(public.get_by_text("26%",exact=True)).to_be_visible(timeout=12000)
+        addresses = ("/","/queue","/roadmap","/activity","/more","/checkpoints","/models","/resources","/settings")
+        for width in (320,375,390,430,768,1440,1920):
+            public.set_viewport_size({"width":width,"height":850})
+            for address in addresses:
+                public.goto("http://monitor.test"+address)
+                expect(public.get_by_role("status").first).to_have_text("Connected")
+                assert public.evaluate("document.documentElement.scrollWidth <= innerWidth"), (width,address)
+                navigation=public.locator(".dock" if width<=850 else ".desktop-nav")
+                expect(navigation).to_be_visible()
+                assert all(row["height"]>=44 for row in navigation.locator("a").evaluate_all(
+                    "items=>items.map(a=>({height:a.getBoundingClientRect().height}))")), (width,address)
+                if width<=850:
+                    assert public.locator(".dock").evaluate("bar=>getComputedStyle(bar).position==='fixed'")
+        print("Sc0rDev monitor: all nine routes, seven requested viewports and minimum navigation targets passed.")
         print("Sc0rDev monitor: phone and desktop layout, keyboard entry, roadmap, search, real-sample graph, read-only controls, loss and recovery passed.")
     browser.close()
 """

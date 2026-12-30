@@ -162,6 +162,10 @@ def snapshot(base, endpoint="http://127.0.0.1:11434"):
         groups = plan["other_children"]
     metrics = {"disk_free_gb":round(shutil.disk_usage(base).free/1e9,2),**windows_metrics(gpu_engines=True)}
     llm = ollama_status(endpoint)
+    assignments = read(base/"autonomous-model-status.json",base)
+    assigned = assignments.get("implementation")
+    if live and isinstance(assigned,str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,79}",assigned):
+        llm["worker_model"] = assigned
     llm["inference"] = "Local generation or review stage" if any(t["stage"] in INFERENCE for t in active) else "No Sc0rDev inference stage"
     last_activity = max([int(last_session.get("last_activity",0)),*[t["updated"] for t in tasks],
                          *[row["at"] for row in events]])

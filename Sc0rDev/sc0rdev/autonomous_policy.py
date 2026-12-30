@@ -81,7 +81,9 @@ def plan(base, *, include_audit=False):
     queue, rows = catalog(base)
     folder = base/"autonomous"
     path = folder/"state.json"
-    items = json.loads(path.read_text(encoding="utf8"))["items"] if path.is_file() else {}
+    state = json.loads(path.read_text(encoding="utf8")) if path.is_file() else {}
+    items = state.get("items",{})
+    evidence = state.get("dependency_evidence",{})
     reviewed_path = base/"review-v020"/"state.json"
     reviewed = json.loads(reviewed_path.read_text(encoding="utf8")).get("items",{}) if reviewed_path.is_file() else {}
     authorized = approved(base,queue)
@@ -132,7 +134,7 @@ def plan(base, *, include_audit=False):
     scheduled = rolling.plan(items,rows,authorized=rolling_approved,
                              local_window=local_window or verified_gate,files=sources)
     readiness = discovery.receipt(base,queue,rows,CHECKS)
-    derived = discovery.rows_for(items,rows,readiness,planning.read(base) if readiness else {})
+    derived = discovery.rows_for(items,rows,readiness,planning.read(base) if readiness else {}, evidence)
     all_items = result + scheduled + derived
     roots = discovery.roots(queue,all_items,readiness)
     edges = roots.pop("edges")
@@ -142,6 +144,8 @@ def plan(base, *, include_audit=False):
                "availability":dict(Counter(row["status"] for row in all_items)),
                "proposals_reviewed":len(rows), "window":rolling.WINDOW}
     payload["planning"] = planning.summary(base,derived)
+    payload["planning"]["verified_prerequisites"] = sorted(
+        key for key, proof in evidence.items() if discovery.satisfied_prerequisite(proof,readiness))
     payload["planning"]["decomposition"] = planning.decomposition(derived,ready=bool(readiness))
     payload["workload"] = workload(folder, items, payload["availability"])
     if include_audit:

@@ -1,5 +1,12 @@
 # Sc0rDev checkpoint
 
+## Mobile Monitor Beta 2
+
+The companion layout runs on the current 0.4 worker and uses the existing Tailscale HTTPS route. The mobile dock shows Overview, Queue, Roadmap, Activity and More. The placeholder monitor mark remains until the approved Logo B asset is supplied. The manifest and iPhone touch icon use that same mark.
+
+The current receipt lets the worker check a relevant blocked slice against a trusted Docker invariant. It records this prerequisite evidence separately, retains previous outcomes and can automatically offer newly independent work to Ollama. Dispatch verifies commit ancestry, the receipt and the invariant again if source changed. Formal roadmap and release approvals remain separate.
+
+
 ## 0.4.0 autonomous planning
 
 Run the existing autonomous watcher. A standing development receipt binds the roadmap catalog, seven interface contracts, function boundaries and acceptance fixtures. The worker offers Ollama only independently eligible capability IDs. Once admitted, a slice uses the existing AST restrictions, Docker validation, review, repair budget and checkpoint process. The planning journal survives restarts and limits rejected proposals. High-risk undo, multitrack audio and automation integration remain review-only. See `sc0rdev/planning.py` for the four decomposition stages and `sc0rdev/development_checks.py` for executable acceptance checks.

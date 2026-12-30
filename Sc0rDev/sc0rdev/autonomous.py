@@ -265,6 +265,44 @@ def finish_checkpoint(folder, tree, path, state):
     return {"status":"Checkpointed","id":key,"commit":head}
 
 
+def verify_prerequisite(tree, head, base, path, state, readiness, child, config):
+    """Store current Docker evidence without rewriting any prior attempt or approval."""
+    proof = engine_for(config,"studio-unittest").invariant_status(tree,child)
+    record = {**proof,"baseline":head,"policy_sha256":readiness["policy_sha256"]}
+    state.setdefault("dependency_evidence",{})[child] = record
+    write_json(path,state)
+    return discovery.satisfied_prerequisite(record,readiness)
+
+
+def promote_prerequisite(root, base, config, upcoming):
+    if not upcoming["development_ready"]:
+        return None
+    blockers = [dep for row in upcoming["items"] if row["status"]=="Technical prerequisite"
+                and row["child"] in planning.MANAGED for dep in row["blocked_by"]
+                if dep in discovery.INVARIANTS]
+    if not blockers:
+        return None
+    queue,rows = policy.catalog(base)
+    _,tree,path,state = setup(root,base)
+    head = repo.git(tree,"rev-parse","HEAD").strip()
+    if repo.git(tree,"status","--porcelain") or head != state["head"]:
+        raise ValueError("Preserve independent changes before verifying prerequisites")
+    readiness = discovery.receipt(base,queue,rows,policy.CHECKS)
+    repo.git(tree,"merge-base","--is-ancestor",readiness["baseline"],head)
+    evidence = state.get("dependency_evidence",{})
+    for child in dict.fromkeys(blockers):
+        old = evidence.get(child,{})
+        if old.get("baseline")==head and old.get("policy_sha256")==readiness["policy_sha256"]:
+            continue
+        try:
+            check(base,config.get("profile","balanced"),config.get("resources",{}))
+        except ResourceDeferred:
+            return {"status":"Waiting for resources"}
+        if verify_prerequisite(tree,head,base,path,state,readiness,child,config):
+            return {"status":"Prerequisite verified","id":child}
+    return None
+
+
 def replenish(root, base, config, upcoming):
     if not upcoming["development_ready"] or not upcoming["planning"]["eligible"]:
         return None
@@ -319,7 +357,10 @@ def advance(root, base, config):
     state_path = base/"autonomous"/"state.json"
     recovery = state_path.is_file() and "pending" in json.loads(state_path.read_text(encoding="utf8"))
     if not recovery and not any(row["status"] in {"Preparing","Running","Reviewing"} for row in upcoming["items"]):
-        prepared = replenish(root,base,config,upcoming)
+        promoted = promote_prerequisite(root,base,config,upcoming)
+        if promoted and promoted["status"]=="Prerequisite verified":
+            return promoted
+        prepared = promoted or replenish(root,base,config,upcoming)
         if prepared and prepared["status"] in {"Scope prepared","Planning proposal rejected"}:
             return prepared
         if not any(row["status"]=="Ready" for row in upcoming["items"]):
@@ -356,7 +397,17 @@ def advance(root, base, config):
                     file,function = discovery.BASELINE_CAPABILITIES[name]
                     discovery.function_source(repo.git(tree,"show",head+":"+file),function)
                 for name in siblings:
-                    repo.git(tree,"merge-base","--is-ancestor",state["items"][name+"-derived"]["commit"],head)
+                    predecessor = state["items"].get(name+"-derived",{})
+                    if predecessor.get("status") == "Checkpointed":
+                        repo.git(tree,"merge-base","--is-ancestor",predecessor["commit"],head)
+                    else:
+                        proof = state.get("dependency_evidence",{}).get(name,{})
+                        if not discovery.satisfied_prerequisite(proof,readiness):
+                            raise ValueError("Reviewed dependency evidence is missing")
+                        repo.git(tree,"merge-base","--is-ancestor",proof["baseline"],head)
+                        if proof["baseline"] != head and not verify_prerequisite(
+                                tree,head,base,path,state,readiness,name,config):
+                            raise ValueError("The dependency no longer passes isolated verification")
             else:
                 for dep in policy.rolling.SCOPES[key]["requires"]:
                     fact=state["items"].get(dep)
@@ -518,7 +569,7 @@ def run_loop(root, base, config, *, watch=False):
                     print(f"Could not update autonomous review report: {error}",flush=True)
                 print(json.dumps(result,ensure_ascii=True),flush=True)
                 previous = result
-            if result["status"] in discovery.TERMINAL | {"Scope prepared","Planning proposal rejected"}:
+            if result["status"] in discovery.TERMINAL | {"Scope prepared","Planning proposal rejected","Prerequisite verified"}:
                 continue
             if not watch:
                 return result

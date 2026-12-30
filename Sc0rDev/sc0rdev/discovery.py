@@ -8,13 +8,19 @@ from . import planning, repository as repo
 from .development_checks import CHECKS as INVARIANTS
 from .roadmap import digest
 
-RECEIPT = "development-readiness-v6.json"
-POLICY = "studio-function-implementation-v6"
+RECEIPT = "development-readiness-v7.json"
+POLICY = "studio-function-implementation-v7"
 TERMINAL = {"Checkpointed","Set aside","Already satisfied"}
 BOOTSTRAP = tuple(f"D{i:02}" for i in range(1,8))
 
 # Capabilities specify existing execution boundaries and acceptance, not patches.
 CAPABILITIES = {
+    "M04.02": ("studio/timeline.py", "source_usage",
+               "Preserve the three existing usage measurements. Add coverage_status: unknown for unknown or nonpositive duration or invalid use; unused for zero use with positive duration; complete for use at or above duration; partial otherwise. Do not round the used seconds. Use exact types and finite comparisons inline; do not call private helpers.",
+               (), ("M02.04",)),
+    "L03.01": ("studio/style_import.py", "compare_metrics",
+               "Preserve the existing four metric records and the percentage-point delta. For median_shot_seconds add relative_change_percent, rounded to two decimals using the unrounded source measurements; return None if either measure is missing or the baseline is zero. Never substitute zero for a missing measurement.",
+               (), ("L04.01",)),
     "F03.01": ("studio/footage_index.py", "gap_lengths",
                "Sort numeric in-range timestamps before measuring adjacent gaps. Exclude bool and nonfinite values. Use list concatenation for the endpoints, without starred unpacking. Preserve zero-length gaps for duplicate samples and endpoints.",
                ("F02",), ()),
@@ -129,8 +135,17 @@ def receipt(base, queue, rows, checks):
     return data
 
 
-def rows_for(items, rows, readiness, admission=None):
+def satisfied_prerequisite(proof, readiness):
+    """Require Docker evidence recorded under the current reviewed contract receipt."""
+    return (bool(readiness) and proof.get("satisfied") is True
+            and proof.get("policy_sha256") == readiness.get("policy_sha256")
+            and bool(re.fullmatch("[a-f0-9]{40}", proof.get("baseline","")))
+            and bool(re.fullmatch("[a-f0-9]{64}", proof.get("snapshot_sha256",""))))
+
+
+def rows_for(items, rows, readiness, admission=None, evidence=None):
     admission = admission or {}
+    evidence = evidence or {}
     result = []
     for key, proposal in rows.items():
         if key not in CAPABILITIES:
@@ -139,7 +154,9 @@ def rows_for(items, rows, readiness, admission=None):
         run_id = key + "-derived"
         record = items.get(run_id,{})
         waiting = [name for name in interfaces if name not in readiness.get("interfaces",())]
-        waiting.extend(name for name in siblings if items.get(name+"-derived",{}).get("status") != "Checkpointed")
+        waiting.extend(name for name in siblings
+                       if items.get(name+"-derived",{}).get("status") != "Checkpointed"
+                       and not satisfied_prerequisite(evidence.get(name,{}),readiness))
         if not (proposal["work_type"]=="bounded_implementation" and proposal["preferred_routing"]=="ollama-first"
                 and proposal["parent_risk"] in {"low","medium"} and (proposal["version"] in {"0.2.2","0.3.0"} or key in planning.MANAGED)):
             status = "Scope requires review"

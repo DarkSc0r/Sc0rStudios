@@ -35,3 +35,21 @@ class PlanningTests(TestCase):
         self.assertEqual(timeline[2]["depends_on"],["timeline-foundation","T03.01"])
         self.assertEqual(timeline[2]["status"],"Independent review")
         self.assertEqual(timeline[3]["depends_on"],["timeline-integration"])
+
+    def test_prerequisite_promotion_keeps_the_parked_outcome(self):
+        from sc0rdev import discovery
+
+        rows = {child:dict(title=child,work_type="bounded_implementation",
+                           preferred_routing="ollama-first",parent_risk="medium",version="0.4.5")
+                for child in ("M02.04","M04.02")}
+        items = {"M02.04-derived":{"status":"Set aside","report":"existing-escalation"}}
+        receipt = {"policy_sha256":"reviewed"}
+        admitted = {"admitted":{}}
+        proof = {"satisfied":True,"policy_sha256":"reviewed","baseline":"a"*40,"snapshot_sha256":"b"*64}
+        blocked = discovery.rows_for(items,rows,receipt,admitted)
+        self.assertEqual(blocked[1]["status"],"Technical prerequisite")
+        admitted_rows = discovery.rows_for(items,rows,receipt,admitted,{"M02.04":proof})
+        self.assertEqual(admitted_rows[0]["status"],"Set aside")
+        self.assertEqual(admitted_rows[1]["status"],"Awaiting planning")
+        self.assertEqual(discovery.rows_for(items,rows,{"policy_sha256":"changed"},admitted,{"M02.04":proof})[1]
+                         ["status"],"Technical prerequisite")

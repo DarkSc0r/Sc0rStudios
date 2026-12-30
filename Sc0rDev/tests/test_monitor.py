@@ -6,13 +6,21 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from sc0rdev.dashboard import remote_settings, request_identity
+from sc0rdev.dashboard import home_icon, remote_settings, request_identity
 from sc0rdev.notifications import message, tick
 from sc0rdev.monitor_status import ollama_status
 from sc0rdev.telemetry import session
 
 
 class MonitorTests(unittest.TestCase):
+    def test_home_screen_icon_has_expected_dimensions(self):
+        from struct import unpack
+
+        for size in (192,512):
+            png = home_icon(size)
+            self.assertEqual(png[:8], bytes.fromhex("89504e470d0a1a0a"))
+            self.assertEqual(unpack(">II",png[16:24]), (size,size))
+
     def test_private_auth_rejects_unknown_identity_origin_and_header_multiples(self):
         address = "127.0.0.1:8766"
         remote = ("work.tailnet.ts.net","owner@example.invalid")

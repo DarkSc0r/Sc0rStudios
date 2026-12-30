@@ -21,13 +21,13 @@ CONTRACTS = {
     },
     "style-dna": {
         "foundation": "Distinct source and edit clocks, explicit editor confirmation and nullable measurements",
-        "implementation": ["L04.01"],
+        "implementation": ["L04.01","L03.01"],
         "integration": "Show comparable traits without promoting unconfirmed preferences",
         "acceptance": "Mixed-generation profiles retain measured traits and explicitly identify missing metrics",
     },
     "asset-library": {
         "foundation": "Stable asset identity, duration in seconds, usage and rights kept separate",
-        "implementation": ["M02.04"],
+        "implementation": ["M02.04","M04.02"],
         "integration": "Read usage projections into the asset library without rescanning original media",
         "acceptance": "Unused assets are discoverable and invalid media durations never become estimates",
     },

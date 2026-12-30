@@ -1,6 +1,25 @@
 """Trusted post-change checks for locally prepared data-processing capabilities."""
 
 CHECKS = {
+    "M04.02": """
+from studio.timeline import source_usage
+assert source_usage(1.25,5) == dict(unique_seconds=1.25,unused_seconds=3.75,coverage_fraction=.25,coverage_status='partial')
+assert source_usage(0,4)['coverage_status'] == 'unused'
+assert source_usage(4,4)['coverage_status'] == 'complete'
+assert source_usage(5,4)['coverage_status'] == 'complete'
+assert source_usage(1,None)['coverage_status'] == 'unknown'
+assert source_usage(float('nan'),4)['coverage_status'] == 'unknown'
+""",
+    "L03.01": """
+from studio.style_import import compare_metrics
+result = compare_metrics({'mapped_fraction':.5,'median_shot_seconds':8},
+                         {'mapped_fraction':.75,'median_shot_seconds':6})
+assert result['median_shot_seconds']['relative_change_percent'] == -25
+assert result['mapped_fraction']['difference_percentage_points'] == 25
+assert compare_metrics({}, {})['median_shot_seconds']['relative_change_percent'] is None
+assert compare_metrics({'median_shot_seconds':0},{'median_shot_seconds':4})['median_shot_seconds']['relative_change_percent'] is None
+""",
+
     "F03.01": """
 from studio.footage_index import gap_lengths
 assert gap_lengths([8,2,2,7,0,10,50],0,10) == [0,2,0,5,1,2,0]

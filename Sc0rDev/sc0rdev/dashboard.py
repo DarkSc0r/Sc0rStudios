@@ -1,5 +1,6 @@
 """Loopback monitoring with optional authenticated Tailscale Serve access."""
 from collections import deque
+from functools import lru_cache
 import hmac
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -8,8 +9,10 @@ from pathlib import Path
 import subprocess
 import sys
 import re
+from struct import pack
 from threading import Lock
 import time
+import zlib
 
 from . import autonomous_policy
 from .monitor_status import snapshot
@@ -17,12 +20,33 @@ from .resources import LockBusy, lock
 from .roadmap import Queue
 
 ASSETS = Path(__file__).with_name("monitor_web")
-PAGES = {"/", "/queue", "/roadmap", "/activity", "/checkpoints", "/models", "/resources", "/settings"}
+PAGES = {"/", "/queue", "/roadmap", "/activity", "/checkpoints", "/models", "/resources", "/settings", "/more"}
 STATIC = {"/status.js": ("status.js", "text/javascript"),
           "/monitor.css": ("monitor.css", "text/css"),
           "/monitor.webmanifest": ("manifest.json", "application/manifest+json")}
 
 ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Sc0rDev">\n<rect width="512" height="512" rx="32" fill="#141618"/>\n<path d="M172 139h222l-28 93H144zm-33 126h222l-28 93H111z" fill="#FF9000"/>\n</svg>'
+
+
+@lru_cache(maxsize=2)
+def home_icon(size):
+    """Render the existing monitor mark to the two fixed home-screen sizes."""
+    def chunk(tag, content):
+        return pack(">I",len(content))+tag+content+pack(">I",zlib.crc32(tag+content))
+
+    pixels = bytearray()
+    for y in range(size):
+        sy = (y+.5)*512/size
+        pixels.append(0)
+        for x in range(size):
+            sx = (x+.5)*512/size
+            offset = sy-139 if sy<250 else sy-265
+            origin = 172 if sy<250 else 139
+            left = origin-offset*28/93
+            inside = 0<=offset<93 and left<=sx<left+222
+            pixels.extend((255,144,0) if inside else (20,22,24))
+    header = pack(">IIBBBBB",size,size,8,2,0,0,0)
+    return bytes.fromhex("89504e470d0a1a0a")+chunk(b"IHDR",header)+chunk(b"IDAT",zlib.compress(pixels))+chunk(b"IEND",b"")
 
 
 def remote_settings(config):
@@ -110,9 +134,9 @@ def serve(base, port, config, *, controls=False, config_path=None):
             super().setup()
 
         def send(self, content, mime):
-            payload = content.encode("utf8")
+            payload = content.encode("utf8") if isinstance(content,str) else content
             self.send_response(200)
-            self.send_header("Content-Type",mime+"; charset=utf-8")
+            self.send_header("Content-Type",mime+"; charset=utf-8" if isinstance(content,str) else mime)
             self.send_header("Content-Length",str(len(payload)))
             self.send_header("Cache-Control","no-store")
             self.send_header("Referrer-Policy","no-referrer")
@@ -127,6 +151,8 @@ def serve(base, port, config, *, controls=False, config_path=None):
                 self.send_error(403)
             elif self.path == "/monitor-icon.svg":
                 self.send(ICON,"image/svg+xml")
+            elif self.path in {"/monitor-icon-192.png","/monitor-icon-512.png"}:
+                self.send(home_icon(192 if self.path.endswith("192.png") else 512),"image/png")
             elif self.path in PAGES or self.path in STATIC:
                 name, mime = STATIC.get(self.path, ("index.html", "text/html"))
                 try:
