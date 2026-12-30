@@ -115,7 +115,7 @@ with sync_playwright() as pw:
         expect(picker).to_have_attribute("aria-busy","true")
         expect(picker).to_be_disabled()
         if "Opening file picker" in script:
-            expect(picker).to_have_text("Opening file picker…")
+            expect(picker).to_have_text("Opening file pickerâ€¦")
         pending_picker.pop().fulfill(json={"cancelled":True})
         expect(page.locator("#notice")).to_have_text("No files selected")
         expect(picker).to_be_enabled()

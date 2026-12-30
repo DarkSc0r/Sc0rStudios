@@ -193,6 +193,7 @@ def inspect(data,indexes,candidates,cache_dir,stopped,progress, *, vision):
             report["reviewed_windows"] += 1
             progress(report["reviewed_windows"] / len(ledger), "Comparing before, during and after gameplay")
             radius = 2 if row["discovery"] == "adaptive rescan" else 11
+            observation = None
             try:
                 observation = temporal_events.review(
                     Path(asset["path"]), asset["id"], second, cache_dir, model, radius=radius)
@@ -209,7 +210,10 @@ def inspect(data,indexes,candidates,cache_dir,stopped,progress, *, vision):
             except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
                 if isinstance(error, media.Cancelled):
                     raise
-                row.update(selection="error", reason="Local temporal comparison failed")
+                if observation is None:
+                    row.update(selection="error", reason="Local temporal comparison failed")
+                else:
+                    row.update(observation, structural_rescan_status="interrupted")
                 failures += 1
                 resource_issue = "memory" in str(error).casefold()
                 report["vision_issue"] = "Resources unavailable" if resource_issue else "Frame or model response failed"
