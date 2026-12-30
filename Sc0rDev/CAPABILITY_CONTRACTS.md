@@ -12,3 +12,14 @@ The planner offers only eligible capability IDs named in the standing receipt. F
 | Visual automation | Version the node schema. Edges carry typed outputs and refer to approved job types by stable ID. | Review-only until graph execution and recovery are approved. | Plan a dry run before it can submit work to the existing durable queue. | Reject cycles, unknown nodes or edges, permission changes, and duplicate actions after restart. |
 
 Each proposal has at most two admission attempts. Each implementation and repair remains subject to the existing repair budget, fixed scope, and local review. The worker can move on when one task is parked. Any new callable, file, capability or invariant needs a reviewed policy change.
+
+
+## Studio draft handoff
+
+Episodes exposes separate episode and Short drafts. The matching local API is `/api/projects/{id}/timeline-drafts/{episode|short}`. Initialization can import an existing episode plan or an explicitly selected Short candidate. Each write supplies the current revision, and a conflicting client receives HTTP 409. Undo and redo are persisted and a new edit after undo replaces the redo branch. A damaged primary autosave falls back to the previous valid file.
+
+Commands operate on integer timeline frames at 24, 25, 30, 50 or 60 fps. Tracks preserve identity and source ownership. Source intervals are half-open; adjacent clips can touch and overlapping clips on the same track are rejected. Ripple deletion is scoped to its track. The draft review reports uncovered picture frames and active audio clips. Rendering or mixing a multitrack draft requires the separate track adapter and evidence from disposable export parity tests.
+
+## Reviewed production stages
+
+`sc0rdev/production_stages.json` declares scopes and prerequisite edges. `standing_checks.py` owns the isolated acceptance fixtures. The standing receipt includes both. The worker regenerates its ready set from the latest committed snapshot, admits independent work while a stage is blocked, and promotes follow-ups only after evidence is available. Scope and fixture files are outside candidate write permissions. The current audit report records the proposal classification, named source components, direct task prerequisites and formal release roots for all imported proposals.

@@ -343,11 +343,18 @@ function draftEditor(container,project){
   const sourceName=id=>project.assets?.find(asset=>asset.id===id)?.name||id;
   function draw(){
     if(!draft){
-      body.innerHTML='<button type="button" data-cut-action="initialize">Create draft</button>';
+      const candidates=(project.candidates||[]).filter(clip=>clip.format==="short");
+      body.innerHTML=(kind.value==="short"&&candidates.length?'<label>Start with a candidate<select data-cut-seed>'+
+        '<option value="">Empty draft</option>'+candidates.map(clip=>'<option value="'+esc(clip.id)+'">'+
+        esc(clip.label||clip.id)+'</option>').join("")+'</select></label>':'')+
+        '<button type="button" data-cut-action="initialize">Create draft</button>';
       return;
     }
     const cut=draft.cut;
+    const review=draft.review;
     body.innerHTML='<p class="muted">'+cut.fps+' fps · Edits autosave to this draft.</p>'+
+      (review?'<p class="muted">'+review.duration_frames+' frames · '+review.active_audio_clips+' active audio clips · '+
+        review.picture_gaps.length+' picture gaps</p><p class="muted">'+esc(review.render_blocker)+'</p>':'')+
       '<div class="button-row"><button type="button" data-cut-action="undo" '+(draft.can_undo?"":"disabled")+'>Undo</button>'+
       '<button type="button" data-cut-action="redo" '+(draft.can_redo?"":"disabled")+'>Redo</button>'+
       '<button type="button" data-cut-action="picture">Add picture track</button>'+
@@ -402,7 +409,10 @@ function draftEditor(container,project){
     if(!action)return;
     if(action==="picture"||action==="audio"){
       change({action:"edit",command:{action:"add-track",kind:action,track:id(action)}});
-    }else change({action});
+    }else{
+      const seed=action==="initialize"?body.querySelector("[data-cut-seed]")?.value:null;
+      change(seed?{action,candidate_id:seed}:{action});
+    }
   });
   body.addEventListener("submit",event=>{
     event.preventDefault();

@@ -78,7 +78,7 @@ const pages={
     const tasks=a.items.filter(x=>!["Checkpointed","Already satisfied","Set aside"].includes(x.status)&&matches(x.id,x.title,x.status));
     return [
       group("stats",stat("Ready to run",w.ready??0),stat("Estimated workload",elapsed(w.estimated_ready_seconds),
-        (w.samples||0)+" measured checkpoints"),stat("Completed in current batch",s.queue_progress.completed+" / "+s.queue_progress.scoped)),
+        (w.samples||0)+" measured "+(w.basis||"checkpoints")),stat("Completed in current batch",s.queue_progress.completed+" / "+s.queue_progress.scoped)),
       panel("Eligible and waiting",list(tasks,t=>[details("queue-"+t.id,t.title,badge(t.status),
         note([t.id,...(t.blocked_by||[]).map(x=>"Requires "+x)].join(" · ")))])),
       p&&panel("Contract planning",note(p.contracts+" reviewed contracts · "+p.review_only+" review-only"),

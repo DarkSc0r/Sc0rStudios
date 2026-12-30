@@ -7,6 +7,12 @@ The 392-proposal audit records source interfaces, checkpointed slices, formal de
 Studio Episodes now has separate frame-based episode and Shorts drafts. Draft operations autosave with a revision token, retain a bounded undo/redo history, and recover from the previous valid save. Draft tracks are validated against imported assets and source duration. Playback, mixing and rendering from these drafts need an independently reviewed adapter. Production plans, final media and originals are outside draft transactions.
 
 
+### Live staged-production benchmark
+
+The worker began with seven ready stages and four dependent follow-ups. In 224 seconds of observation, Qwen checkpointed three consecutive music-library stages. Each passed its dedicated Docker fixture, Studio unit suite, Chromium suite and local review on the first implementation attempt. The worker promoted two previously dependency-blocked stages without a manual command. The commits preserve valid legacy entries, exclude unknown track durations from selection and normalize an unknown requested mix duration. The other eight stages remained for unattended processing at the benchmark boundary.
+
+The audit contains 392 entries. It identified 33 proposals with independently checkpointed slices, 13 additional source-backed components and 29 verified-parent entries without individual credit; 232 still need independent review and 83 lack a reviewed implementation scope. Two other proposals had bound stages. A transitive release root does not establish that all intervening technical work is complete.
+
 ## Mobile Monitor Beta 2
 
 The companion layout runs on the current 0.4 worker and uses the existing Tailscale HTTPS route. The mobile dock shows Overview, Queue, Roadmap, Activity and More. The placeholder monitor mark remains until the approved Logo B asset is supplied. The manifest and iPhone touch icon use that same mark.

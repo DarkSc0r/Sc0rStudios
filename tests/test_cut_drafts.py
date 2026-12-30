@@ -29,6 +29,17 @@ class CutModelTests(TestCase):
         self.assertEqual(ripple["tracks"][1],cut["tracks"][1])
         self.assertEqual(len(cut["tracks"][0]["clips"]),1)
 
+    def test_draft_review_counts_picture_gaps_and_audio_separately(self):
+        cut = cut_model.from_episode(EPISODE,ASSETS,30)
+        cut = cut_model.execute(cut,{"action":"move","track":"picture","id":"picture-1","at":15},ASSETS)
+        cut = cut_model.execute(cut,{"action":"add-track","track":"voice","kind":"audio"},ASSETS)
+        cut = cut_model.execute(cut,{"action":"insert","track":"voice","id":"take","asset":"mic",
+                                     "in":0,"out":150,"at":0},ASSETS)
+        review = cut_model.draft_review(cut)
+        self.assertEqual(review["picture_gaps"],[[0,15],[135,150]])
+        self.assertEqual(review["active_audio_clips"],1)
+        self.assertFalse(review["render_ready"])
+
     def test_locked_tracks_and_asset_limits(self):
         cut = cut_model.from_episode(EPISODE,ASSETS,30)
         locked = cut_model.execute(cut,{"action":"lock","track":"picture","value":True},ASSETS)
@@ -66,5 +77,12 @@ class DraftRecoveryTests(TestCase):
                 recovered = cut_drafts.load("fixture","episode")
                 self.assertTrue(recovered["recovered"])
                 self.assertEqual(recovered["cut"],undone["cut"])
-                self.assertEqual(update("short","initialize")["cut"]["tracks"][0]["clips"],[])
+                (root/"Analysis"/"candidates.json").write_text(json.dumps([
+                    {"id":"short-candidate","format":"short","asset_id":"picture","start":4,"end":8}
+                ]),encoding="utf8")
+                with self.assertRaisesRegex(ValueError,"available Shorts candidate"):
+                    update("short","initialize",candidate_id="missing")
+                short = update("short","initialize",candidate_id="short-candidate")
+                self.assertEqual(short["cut"]["tracks"][0]["clips"][0]["in"],120)
+                self.assertEqual(recovered["cut"],undone["cut"])
                 self.assertEqual(plan.read_bytes(),original)

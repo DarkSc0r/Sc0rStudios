@@ -31,6 +31,23 @@ INTERFACES = {
 }
 
 
+# Technical requirements independently established for the remaining implementation.
+# These supplement the formal roadmap. They never authorize high-risk work.
+TECHNICAL = {
+    "T01.04": ["Draft-to-render mapping","Unsupported track/effect handling","Disposable export parity fixture"],
+    "T01.05": ["Fractional frame-rate and mixed-rate media fixtures"],
+    "T02.01": ["Proven picture and audio playback adapter","Interactive track projection"],
+    "T02.04": ["Linked clip identity","Synchronized audio render adapter"],
+    "T03.02": ["Cycle-checked sequence references","Nested rendering policy"],
+    "T05.05": ["A real external editor round trip"],
+    "R02.02": ["Disposable whole-project restart and restore fixture"],
+    "M03.02": ["Proxy identity and invalidation contract","Cache quota and source relinking"],
+    "M03.03": ["Explicit confirmed original-to-replacement relink"],
+    "R04.04": ["Package gate consumes technical QA evidence"],
+    "R05.04": ["Human-reviewed benchmark with confirmed labels"],
+}
+
+
 def reconcile(queue, rows, scheduled, repo, head, draft_outcomes):
     holds = set(queue.state.get("release_holds",{}))
     by_child = {}
@@ -55,7 +72,8 @@ def reconcile(queue, rows, scheduled, repo, head, draft_outcomes):
         function = bool(source and source[1] in sources.get(source[0],""))
         blockers = queue.blockers(parent)
         root_nodes = set().union(*(roots(item) for item in blockers))
-        technical = sorted(root_nodes-holds)
+        technical = list(TECHNICAL.get(child,()))
+        formal_tasks = sorted(item for item in blockers if queue.nodes[item]["kind"]=="task")
         if draft_outcomes.get(child) or any(stage["status"]=="Checkpointed" for stage in stages):
             state = "Checkpointed slice"
         elif function:
@@ -71,6 +89,7 @@ def reconcile(queue, rows, scheduled, repo, head, draft_outcomes):
         counts[state] += 1
         details[child] = {"title":proposal["title"],"parent":parent,"state":state,
                           "reviewed_component":source[2] if function else None,
-                          "technical_roots":technical,"release_holds":sorted(root_nodes & holds),
+                          "technical_requirements":technical,"formal_task_prerequisites":formal_tasks,
+                          "formal_root_blockers":sorted(root_nodes),"release_holds":sorted(root_nodes & holds),
                           "stages":[{"id":stage["id"],"status":stage["status"]} for stage in stages]}
     return {"counts":dict(counts),"total":len(details),"revision":head,"entries":details}

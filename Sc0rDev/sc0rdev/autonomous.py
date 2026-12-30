@@ -258,7 +258,7 @@ def finish_checkpoint(folder, tree, path, state):
             or repo.git(tree,"show",head+":"+filename) != expected[filename]):
         raise ValueError("Autonomous commit changed outside the reviewed checkpoint")
     state["head"] = head
-    state["items"][key] = {"status":"Checkpointed","commit":head,"attempts":item["attempts"],
+    state["items"][key] = {"status":"Checkpointed","commit":head,"attempts":item["attempts"],"checkpointed_at":int(time.time()),
                           "review":item["review"]}
     del state["pending"]
     write_json(path,state)

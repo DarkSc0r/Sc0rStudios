@@ -56,24 +56,28 @@ def scope(key, folder=None):
     return SCOPES[key] if key in SCOPES else rolling.scope(key)
 
 
-def workload(folder, entries, availability):
+def workload(folder, entries, availability, stages=()):
     """Estimate queued worker time from recent local contract-to-result durations."""
-    measured = []
+    measured, current = [], []
     for key, record in entries.items():
         if record.get("status") != "Checkpointed":
             continue
         run = folder / ("auto-" + key.lower().replace(".", "-"))
         try:
-            end = (run / "report.json").stat().st_mtime
+            end = record.get("checkpointed_at") or (run / "report.json").stat().st_mtime
             start = (run / "contract.json").stat().st_mtime
         except OSError:
             continue
         if 0 < end - start <= 3600:
             measured.append((end, end - start))
-    seconds = [duration for _, duration in sorted(measured, reverse=True)[:20]]
+            if key in stages:
+                current.append((end,end-start))
+    matched = len(current) >= 2
+    seconds = [duration for _, duration in sorted(current if matched else measured, reverse=True)[:20]]
     ready = availability.get("Ready", 0) + availability.get("Ready reserve", 0)
     estimate = round(median(seconds)) if seconds else None
     return {"samples": len(seconds), "median_seconds": estimate, "ready": ready,
+            "basis":"production stages" if matched else "recent checkpoints",
             "estimated_ready_seconds": ready * estimate if estimate is not None else None}
 
 
@@ -147,7 +151,7 @@ def plan(base, *, include_audit=False):
     payload["planning"]["verified_prerequisites"] = sorted(
         key for key, proof in evidence.items() if discovery.satisfied_prerequisite(proof,readiness))
     payload["planning"]["decomposition"] = planning.decomposition(derived,ready=bool(readiness))
-    payload["workload"] = workload(folder, items, payload["availability"])
+    payload["workload"] = workload(folder, items, payload["availability"], rolling.CHECKED_SCOPES)
     if include_audit:
         existing = {child:"Existing reviewed implementation" for child in reviewed
                     if reviewed[child].get("status") == "Checkpointed"}

@@ -42,7 +42,7 @@ def validate(cut, assets):
             raise ValueError("Invalid timeline track")
         key = track.get("id")
         kind = track.get("kind")
-        if not _identifier(key) or key in used_tracks or kind not in {"picture","audio"}:
+        if not _identifier(key) or key in used_tracks or kind not in ("picture","audio"):
             raise ValueError("Invalid or duplicate track identity")
         for field in ("locked","muted"):
             if field in track and type(track[field]) is not bool:
@@ -116,7 +116,7 @@ def execute(cut, command, assets):
             offset = clip["in"]+point-left
             track["clips"].append({**clip,"id":command.get("new_id"),"at":point,"in":offset})
             clip["out"] = offset
-        elif action in {"remove","ripple-delete"}:
+        elif action in ("remove","ripple-delete"):
             start,end = _bounds(clip)
             track["clips"].remove(clip)
             if action=="ripple-delete":
@@ -129,6 +129,30 @@ def execute(cut, command, assets):
     for row in validated["tracks"]:
         row["clips"].sort(key=lambda clip:clip["at"])
     return validated
+
+
+def draft_review(cut):
+    """Describe missing picture coverage and audio use before rendering is approved."""
+    picture = []
+    audio = []
+    duration = 0
+    for track in cut["tracks"]:
+        for clip in track["clips"]:
+            left,right = _bounds(clip)
+            duration = max(duration,right)
+            if not track.get("muted"):
+                (picture if track["kind"]=="picture" else audio).append((left,right))
+    gaps = []
+    distance = 0
+    for left,right in sorted(picture):
+        if left>distance:
+            gaps.append([distance,left])
+        distance = max(distance,right)
+    if distance<duration:
+        gaps.append([distance,duration])
+    return {"duration_frames":duration,"picture_gaps":gaps,
+            "active_audio_clips":len(audio),"render_ready":False,
+            "render_blocker":"Draft playback and export still require an approved track adapter"}
 
 
 def from_episode(plan, assets, fps):

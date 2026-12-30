@@ -20,6 +20,8 @@ def track_id(path: Path) -> str:
 
 def library() -> list[dict]:
     tracks = core.read_json(core.DATA / "approved_music.json", [])
+    tracks = [track for track in tracks if isinstance(track,dict) and isinstance(track.get("path"),str)
+              and track["path"].strip()] if isinstance(tracks,list) else []
     for track in tracks:
         track.setdefault("id", track_id(Path(track["path"])))
         track.setdefault("artist", "")
@@ -173,11 +175,15 @@ def choose(data: dict, duration: float = 0) -> dict | None:
     pace = prefs.get("pacing", "").casefold()
     tone = data.get("music_mood") or {"funny": "upbeat", "progression": "focused",
                                      "recap": "calm"}.get(data.get("mode"), "calm")
+    duration = duration if type(duration) in (int,float) and math.isfinite(duration) and duration > 0 else 0
     eligible = []
     for track in library():
         path = Path(track["path"])
         if (not track.get("approved") or track.get("excluded") or not track.get("license")
                 or "youtube" not in track.get("platforms", []) or not path.is_file()):
+            continue
+        seconds = track.get("duration")
+        if type(seconds) not in (int,float) or not math.isfinite(seconds) or seconds <= 0:
             continue
         approved = track.get("approved_fingerprint")
         if approved and approved != core.file_metadata(path, "fingerprint", core.fingerprint):

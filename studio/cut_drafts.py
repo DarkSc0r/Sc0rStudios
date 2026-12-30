@@ -2,7 +2,7 @@
 import json
 import uuid
 
-from . import core, cut_model
+from . import core, cut_model, jobs
 
 HISTORY_LIMIT = 20
 DRAFT_KINDS = {"episode","short"}
@@ -42,6 +42,7 @@ def _read(path):
         return None
     if (not isinstance(data,dict) or data.get("version")!=1
             or not isinstance(data.get("revision"),str) or not cut_model._identifier(data["revision"])
+            or not isinstance(data.get("updated"),str)
             or not isinstance(data.get("history"),list) or not 1<=len(data["history"])<=HISTORY_LIMIT
             or any(not isinstance(entry,dict) for entry in data["history"])
             or type(data.get("cursor")) is not int or not 0<=data["cursor"]<len(data["history"])):
@@ -63,12 +64,14 @@ def _state(primary, backup):
 
 def _projection(state, recovered):
     cursor = state["cursor"]
-    return {"revision":state["revision"],"cut":state["history"][cursor],"updated":state["updated"],
-            "can_undo":cursor>0,"can_redo":cursor+1<len(state["history"]),"recovered":recovered}
+    cut = state["history"][cursor]
+    return {"revision":state["revision"],"cut":cut,"updated":state["updated"],
+            "can_undo":cursor>0,"can_redo":cursor+1<len(state["history"]),"recovered":recovered,
+            "review":cut_model.draft_review(cut)}
 
 
 def load(project_id, kind):
-    with core._lock:
+    with jobs._guard, core._lock:
         primary,backup = _paths(core.project_path(project_id),kind)
         state,recovered = _state(primary,backup)
         return _projection(state,recovered) if state else None
@@ -76,7 +79,7 @@ def load(project_id, kind):
 
 def update(project_id, kind, request):
     """Commit a draft edit only if it addresses the last observed revision."""
-    with core._lock:
+    with jobs._guard, core._lock:
         root = core.project_path(project_id)
         primary,backup = _paths(root,kind)
         prior,recovered = _state(primary,backup)
@@ -90,12 +93,19 @@ def update(project_id, kind, request):
                 raise ValueError("Initialize the draft before editing")
             fps = request.get("fps",30)
             plan = core.read_json(root/"Analysis"/"plan.json") if kind=="episode" else None
+            seed = request.get("candidate_id")
+            if kind=="short" and seed is not None:
+                candidates = core.read_json(root/"Analysis"/"candidates.json",[])
+                selected = next((clip for clip in candidates if clip.get("id")==seed and clip.get("format")=="short"),None)
+                if selected is None:
+                    raise ValueError("Choose an available Shorts candidate")
+                plan = {"segments":[{**selected,"timeline_start":0}]}
             cut = cut_model.from_episode(plan,assets,fps)
             history,cursor = [cut],0
         else:
             history = list(prior["history"])
             cursor = prior["cursor"]
-            if action in {"undo","redo"}:
+            if action in ("undo","redo"):
                 cursor += -1 if action=="undo" else 1
                 if not 0<=cursor<len(history):
                     raise ValueError("No revision in that direction")
