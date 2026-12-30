@@ -210,6 +210,19 @@ with sync_playwright() as pw:
         expect(page.locator("video").first).to_have_attribute("src","/files/fixture/Rough/rough-preview.mp4")
         print("Evidence failure, rejection list, retry action and first-cut player passed.")
 
+    if "function pictureIndexView(" in script:
+        project["picture_index"] = {"sources":[{"name":"Fixture.mkv","unique_seconds":20}],"shots":[
+            {"label":"Opening","source":"Fixture.mkv","source_start":10,"source_end":20,"edit_start":0,
+             "markers":[{"label":"Mixer setup","edit_time":2}]},
+            {"label":"Payoff","source":"Fixture.mkv","source_start":25,"source_end":35,"edit_start":10,"markers":[]}]}
+        page.evaluate("refresh()")
+        page.get_by_text("Timeline and source markers",exact=True).click()
+        page.get_by_role("searchbox",name="Find a shot or marker").fill("Mixer")
+        expect(page.locator("#shot-results > li:visible")).to_have_count(1)
+        expect(page.get_by_text("Mixer setup",exact=False)).to_be_visible()
+        print("Timeline displays mapped source markers and filters shots by marker text.")
+
+
     assert not errors, errors
     print("Studio Chromium: named navigation, Enter/Space, canceled dirty navigation, current-page state and four viewport checks passed.")
     browser.close()

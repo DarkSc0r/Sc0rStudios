@@ -65,6 +65,8 @@ def measured_events(dataset,predictions, *, tolerance=20.0, classify=False):
     return {"annotation_type":dataset["annotation_type"],"label_count":len(labels),"prediction_count":len(points),
             "matched_labels":matched,"label_coverage":coverage,"tolerance_seconds":tolerance,
             "matched_mean_error_seconds":round(sum(errors)/matched,3) if matched else None,
+            "minimum_error_seconds":round(min(errors),3) if errors else None,
+            "maximum_error_seconds":round(max(errors),3) if errors else None,
             "precision":round(matched/len(points),4) if points and exhaustive else None,
             "recall":coverage if exhaustive else None,
             "unmatched_predictions":len(points)-matched,"class_scored":classify}

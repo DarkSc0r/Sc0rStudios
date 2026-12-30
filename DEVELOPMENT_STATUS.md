@@ -4,6 +4,9 @@ Updated after the Maximum Automation development pass. Resume from this checkpoi
 
 ## 0.3.0 production development
 
+- The Episodes timeline maps InfoWriter markers to selected picture cuts, searches shot and marker labels, and seeks the first-cut preview. It is read-only. Multitrack editing, edit commands, persistent timeline undo and Resolve handoff validation remain separate roadmap work.
+- Publishing drafts can fall back to planned chapter timing when final segment caches are missing. The remote monitor estimates work from recent completed contracts. Resource waits and review are variable.
+
 - For an OBS stem import, select Microphone or Game Audio from the recording role control and verify its actual OBS recording start. Separate gameplay audio must cover the whole clip and requires approved source audio in Settings. Multiple matching stems are treated as ambiguous. Microphone stems are used for transcript analysis and are never selected as gameplay export stems.
 - Set the creator episode duration preference to `short`, `standard`, `extended`, or a value such as `12 min`. Studio prioritizes marked progression while keeping footage chronological. The budget guides selection within the evidence available.
 - A locally installed vision-capable model is needed to name changes from screenshots. Visual differences alone remain unverified. Human style references require explicitly confirmed source ranges and an edited reference video.

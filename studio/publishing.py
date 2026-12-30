@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import re
 from pathlib import Path
 
@@ -23,8 +24,14 @@ def generate(data: dict, plan: dict, final_video: Path | None = None) -> dict:
     chapters = []
     rendered_segments = [core.project_path(data["id"]) / "Final" / "segments" / f"segment-{i+1:03d}.mp4"
                          for i in range(len(plan.get("segments", [])))] if final_video else []
-    measured = [core.probe(path)["duration"] for path in rendered_segments]
-    precise = len(measured) == len(plan.get("segments", []))
+    measured = []
+    if rendered_segments and all(path.is_file() for path in rendered_segments):
+        try:
+            measured = [core.probe(path)["duration"] for path in rendered_segments]
+        except (OSError, RuntimeError, KeyError, ValueError):
+            measured = []
+    precise = bool(measured) and all(type(value) in (int, float) and math.isfinite(value)
+                                     and value > 0 for value in measured)
     if plan.get("segments"):
         cursor = 0.0
         for index, segment in enumerate(plan["segments"]):

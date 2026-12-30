@@ -127,7 +127,10 @@ async function refresh(){
     by('autonomous-launch').hidden=!s.autonomous_local;
     by('start-autonomous').disabled=pending||s.paused||auto.running||!auto.authorized;
     const ready=auto.availability||{};
-    put('upcoming',joined([Object.entries(ready).map(([status,count])=>status+' '+count).join(' · '),
+    const estimate=auto.workload;
+    put('upcoming',joined([estimate?.samples?Math.ceil(estimate.estimated_ready_seconds/60)+
+      ' min estimated ready work from '+estimate.samples+' checkpoints':'',
+      Object.entries(ready).map(([status,count])=>status+' '+count).join(' · '),
       lines(auto.items.filter(t=>!['Checkpointed','Set aside'].includes(t.status)).slice(0,8),t=>t.id+' · '+t.title+' · '+t.status+
         ((t.blocked_by||[]).length?' ← '+t.blocked_by.join(', '):''),'No outstanding autonomous work')]));
     const roots=auto.root_blockers||{};

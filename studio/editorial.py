@@ -135,7 +135,7 @@ def recording_slots(plan, candidates):
             "candidate_id": identifier, "phase": phase, "asset_id": segment["asset_id"],
             "source_start": segment["start"], "source_end": segment["end"],
             "timeline_start": round(start, 3), "timeline_end": round(start + seconds, 3),
-            "word_limit": words, "suggested": draft, "prompt": prompt,
+            "word_limit": words, "suggested": draft, "draft_word_count": len(draft.split()), "prompt": prompt,
             "basis": ("transcript draft" if segment.get("narration") else "human annotation")
             if draft else "review prompt",
         })

@@ -1,0 +1,102 @@
+{
+  "T03.01-unselected-marks": {
+    "child": "T03.01",
+    "title": "Keep unselected source markers available for edit review",
+    "file": "studio/timeline.py",
+    "edits": [
+      [
+        "    return result",
+        "    selected = {(shot[\"asset_id\"], marker[\"source_time\"]) for shot in result[\"shots\"] for marker in shot[\"markers\"]}\n    result[\"unselected_markers\"] = [\n        {\"asset_id\": asset, \"source_time\": marker[\"offset\"], \"label\": marker.get(\"label\", \"Marker\")}\n        for asset, rows in marks.items() for marker in rows\n        if (asset, marker[\"offset\"]) not in selected\n    ]\n    return result"
+      ]
+    ],
+    "requires": []
+  },
+  "M02.04-source-coverage": {
+    "child": "M02.04",
+    "title": "Measure unused footage for sources present in a picture cut",
+    "file": "studio/timeline.py",
+    "edits": [
+      [
+        "    return result",
+        "    durations = {asset[\"id\"]: (asset.get(\"media\") or {}).get(\"duration\") for asset in assets}\n    for row in result[\"sources\"]:\n        duration = durations.get(row[\"asset_id\"])\n        row[\"unused_seconds\"] = round(max(0, duration-row[\"unique_seconds\"]), 3) if _time(duration) else None\n    return result"
+      ]
+    ],
+    "requires": [
+      "T03.01-unselected-marks"
+    ]
+  },
+  "C04.02-draft-chapter-label-safety": {
+    "child": "C04.02",
+    "title": "Keep unverified visual claims and multiline labels out of chapter text",
+    "file": "studio/publishing.py",
+    "edits": [
+      [
+        "            chapters.append({\"time\": _stamp(cursor), \"label\": segment[\"label\"][:58]})",
+        "            visible = \"Footage to review\" if segment.get(\"requires_visual_review\") else segment[\"label\"]\n            chapters.append({\"time\": _stamp(cursor), \"label\": \" \".join(visible.split())[:58] or \"Untitled chapter\"})"
+      ]
+    ],
+    "requires": []
+  },
+  "C04.02-chapter-time-hours": {
+    "child": "C04.02",
+    "title": "Use an hour field for chapter timestamps after 59 minutes",
+    "file": "studio/publishing.py",
+    "edits": [
+      [
+        "    return f\"{seconds // 60:02d}:{seconds % 60:02d}\"",
+        "    hours, tail = divmod(seconds, 3600)\n    minutes, seconds = divmod(tail, 60)\n    return f\"{hours}:{minutes:02d}:{seconds:02d}\" if hours else f\"{minutes:02d}:{seconds:02d}\""
+      ]
+    ],
+    "requires": []
+  },
+  "L03.01-reference-gaps": {
+    "child": "L03.01",
+    "title": "Expose unmapped edit interval counts for human-editor comparison",
+    "file": "studio/style_reference.py",
+    "edits": [
+      [
+        "            \"unmapped_seconds\": round(sum(gaps), 3),",
+        "            \"unmapped_seconds\": round(sum(gaps), 3),\n            \"longest_unmapped_seconds\": round(max(gaps, default=0), 3),\n            \"unmapped_interval_count\": len(gaps),"
+      ]
+    ],
+    "requires": []
+  },
+  "M04.02-track-deterministic-ties": {
+    "child": "M04.02",
+    "title": "Prefer less-used licensed music when track scores tie",
+    "file": "studio/music.py",
+    "edits": [
+      [
+        "    return max(eligible, key=rank, default=None)",
+        "    return max(eligible, key=lambda track: (rank(track), -len(track.get(\"usage\") or []),\n                                             track.get(\"id\", \"\")), default=None)"
+      ]
+    ],
+    "requires": []
+  },
+  "F03.05-track-reviewed-frame-bounds": {
+    "child": "F03.05",
+    "title": "Record the actual temporal window for source inspection",
+    "file": "studio/temporal_events.py",
+    "edits": [
+      [
+        "    return {**decision,\"frame_times\":moments}",
+        "    return {**decision, \"frame_times\": moments,\n            \"window_start\": min(moments), \"window_end\": max(moments)}"
+      ]
+    ],
+    "requires": []
+  },
+  "F03.04-suggestion-review-range": {
+    "child": "F03.04",
+    "title": "Use explicit frame bounds when archiving discovery suggestions",
+    "file": "studio/annotations.py",
+    "edits": [
+      [
+        "        clock = row.get(\"frame_times\") or [row[\"at\"]]",
+        "        clock = row.get(\"frame_times\") or [row[\"at\"]]\n        if \"window_start\" in row and \"window_end\" in row:\n            clock = [row[\"window_start\"], row[\"window_end\"]]"
+      ]
+    ],
+    "requires": [
+      "F03.05-track-reviewed-frame-bounds"
+    ]
+  }
+}

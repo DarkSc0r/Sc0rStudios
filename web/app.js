@@ -321,6 +321,17 @@ function episodeEvidence(project){
       rows(rejected,item=>location(item)+' Â· '+esc(item.reason))+'</ul></details>':"")+
     '</section>';
 }
+function pictureIndexView(index){
+  if(!index?.shots?.length)return "";
+  return '<details class="panel" style="margin-top:16px"><summary>Timeline and source markers</summary>'+
+    '<p>'+index.sources.map(item=>esc(item.name)+' · '+sec(item.unique_seconds)+' used').join(' / ')+'</p>'+
+    '<label for="shot-filter">Find a shot or marker</label> <input id="shot-filter" type="search">'+
+    '<ol id="shot-results">'+index.shots.map(shot=>'<li><button type="button" class="secondary" data-edit-time="'+
+      esc(shot.edit_start)+'">'+sec(shot.edit_start)+' · '+esc(shot.label)+'</button> '+
+      esc(shot.source)+' · '+sec(shot.source_start)+'–'+sec(shot.source_end)+
+      (shot.markers.length?'<ul>'+shot.markers.map(mark=>'<li>'+sec(mark.edit_time)+' · '+esc(mark.label)+'</li>').join('')+'</ul>':'')+
+      '</li>').join('')+'</ol></details>';
+}
 function episodesView(c,p){
   if(!p){c.innerHTML=emptyProject();return}
   const segs=p.plan?.segments||[];
@@ -333,13 +344,21 @@ function episodesView(c,p){
     (p.final_video?previewVideo(p.final_video,p.subtitle_file?.replace(/\.srt$/,".vtt")):'<p class="muted">Record all voiceovers, then Continue Production.</p>')+
     (p.music_free_video?'<p><a class="ghost" href="'+mediaUrl(p.music_free_video)+'" download>Download music-free episode</a></p>':"")+
     (p.subtitle_file?'<p><a class="ghost" href="'+mediaUrl(p.subtitle_file)+'" download>Download subtitles (SRT)</a></p>':'<p class="qa-warn small">Subtitles: '+esc(p.subtitle_status||"not generated")+'</p>')+
-    '</div></div>'+episodeEvidence(p)+'<div class="panel" style="margin-top:16px"><h2>Selected footage</h2>'+
+    '</div></div>'+episodeEvidence(p)+pictureIndexView(p.picture_index)+'<div class="panel" style="margin-top:16px"><h2>Selected footage</h2>'+
     (segs.length?'<p class="muted">'+segs.length+' segments Â· '+sec(footageSeconds)+' of selected gameplay'+(sourceSeconds?' Â· '+sec(sourceSeconds)+' imported':'')+'</p>':"")+
     (p.plan?.story_summary?'<p class="muted">'+esc(p.plan.story_summary)+'</p>':"")+'<div class="list">'+
     (segs.map((s,i)=>'<div class="list-item segment"><div class="number">'+String(i+1).padStart(2,"0")+'</div><div><strong>'+esc(s.label)+'</strong>'+
       '<div class="meta">'+esc(s.source_path)+' Â· '+sec(s.start)+'â€“'+sec(s.end)+'</div>'+
       '<div class="meta">'+esc(s.evidence.join("; "))+'</div></div><span class="pill '+(s.confidence<.5?"warn":"")+'">'+Math.round(s.confidence*100)+'% evidence</span></div>').join("")||'<p class="muted">No first cut yet.</p>')+
     '</div></div>';
+  const filter=c.querySelector('#shot-filter'),list=c.querySelector('#shot-results');
+  if(filter&&list){
+    filter.addEventListener('input',()=>{for(const row of list.children)row.hidden=!row.textContent.toLowerCase().includes(filter.value.trim().toLowerCase())});
+    list.addEventListener('click',event=>{
+      const button=event.target.closest('button[data-edit-time]'),video=c.querySelector('video');
+      if(button&&video){video.currentTime=Number(button.dataset.editTime);video.focus()}
+    });
+  }
 }
 
 function voiceView(c,p){

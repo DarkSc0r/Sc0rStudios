@@ -382,6 +382,8 @@ def get_project(project_id: str):
         data["candidates"] = core.read_json(folder / "Analysis" / "candidates.json", [])
         data["plan"] = core.read_json(folder / "Analysis" / "plan.json")
         data["marker_matches"] = core.read_json(folder / "Analysis" / "marker-matches.json", [])
+        from . import timeline
+        data["picture_index"] = timeline.picture_index(data["plan"], data.get("assets", []), data["marker_matches"])
         data["jobs"] = jobs.list_jobs(project_id)
         data["versions"] = revisions.versions(project_id)
         data["qa"] = core.read_json(folder / "QA" / "report.json")

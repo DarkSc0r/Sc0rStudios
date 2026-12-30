@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Show a searchable timeline of current picture cuts and mapped source markers with unique media-use totals.
+- Preserve provisional publishing chapters when individually rendered cuts are absent or unreadable.
+- Show measured queue workload separately from formal roadmap verification and reconcile checkpointed slices in the audit.
+
 - Keep indexed and adaptive visual leads in a review ledger. Compare six ordered frames, with a separate structural follow-up for ambiguous installation footage.
 - Link human-confirmed setup, work and result annotations by story and show source and edit times for narration.
 - Export primary-picture review cuts as non-drop CMX3600 with an asset-ID relinking manifest.

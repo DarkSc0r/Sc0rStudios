@@ -88,7 +88,7 @@ def export_edl(plan: dict, fps: int) -> tuple[str, dict]:
         if asset_id not in aliases:
             reel = f"R{len(aliases)+1:05}"
             aliases[asset_id] = reel
-            reels[reel] = {"asset_id": asset_id, "start": "00:00:00:00"}
+            reels[reel] = {"asset_id": asset_id, "start": "00:00:00:00", "track": "primary-picture"}
         reel = aliases[asset_id]
         left = round(shot["start"] * fps)
         count = round((shot["timeline_start"] + shot["end"] - shot["start"]) * fps) - cursor
@@ -98,7 +98,7 @@ def export_edl(plan: dict, fps: int) -> tuple[str, dict]:
         edit_range = f"{stamp(origin + cursor)} {stamp(origin + cursor + count)}"
         rows.append(f"{number:03}  {reel:<8} V     C        {source_range} {edit_range}")
         cursor += count
-    return "\n".join(rows) + "\n", {"fps": fps, "timeline_start": stamp(origin), "reels": reels}
+    return "\n".join(rows) + "\n", {"fps": fps, "timeline_start": stamp(origin), "duration_frames": cursor, "reels": reels}
 
 
 def match_edits(reference: Path, sources: dict[str, Path], cuts: list[dict], windows: list[dict],

@@ -1,6 +1,7 @@
 """Reviewed S01 refinements and fail-closed expansion eligibility."""
 from collections import Counter
 import json
+from statistics import median
 
 from . import discovery, expansion, rolling_policy as rolling
 from .roadmap import Queue, digest
@@ -53,6 +54,27 @@ def scope(key, folder=None):
     if folder is not None and key.endswith("-derived"):
         return discovery.stored_scope(folder,key)
     return SCOPES[key] if key in SCOPES else rolling.scope(key)
+
+
+def workload(folder, entries, availability):
+    """Estimate queued worker time from recent local contract-to-result durations."""
+    measured = []
+    for key, record in entries.items():
+        if record.get("status") != "Checkpointed":
+            continue
+        run = folder / ("auto-" + key.lower().replace(".", "-"))
+        try:
+            end = (run / "report.json").stat().st_mtime
+            start = (run / "contract.json").stat().st_mtime
+        except OSError:
+            continue
+        if 0 < end - start <= 3600:
+            measured.append((end, end - start))
+    seconds = [duration for _, duration in sorted(measured, reverse=True)[:20]]
+    ready = availability.get("Ready", 0) + availability.get("Ready reserve", 0)
+    estimate = round(median(seconds)) if seconds else None
+    return {"samples": len(seconds), "median_seconds": estimate, "ready": ready,
+            "estimated_ready_seconds": ready * estimate if estimate is not None else None}
 
 
 def plan(base, *, include_audit=False):
@@ -119,6 +141,7 @@ def plan(base, *, include_audit=False):
                "items":all_items, "roadmap":priorities,
                "availability":dict(Counter(row["status"] for row in all_items)),
                "proposals_reviewed":len(rows), "window":rolling.WINDOW}
+    payload["workload"] = workload(folder, items, payload["availability"])
     if include_audit:
         existing = {child:"Existing reviewed implementation" for child in reviewed
                     if reviewed[child].get("status") == "Checkpointed"}
@@ -130,7 +153,11 @@ def plan(base, *, include_audit=False):
                 status = old.get(key,{}).get("status")
                 if status in {"Checkpointed","Set aside"}:
                     existing[child] = "Existing reviewed implementation" if status == "Checkpointed" else "Parked; existing attempt record retained"
+        for item in all_items:
+            if item["status"] == "Checkpointed":
+                existing[item["child"]] = "Checkpointed independent slice; review parent acceptance separately"
         payload["audit"] = rolling.audit(queue,rows,scheduled+derived,existing)
+        payload["audit"]["work_types"] = dict(Counter(row["work_type"] for row in rows.values()))
         payload["audit"]["development_graph"] = {**roots,"edges":edges,
             "independent_slices":{key:{"interfaces":rule[3],"siblings":rule[4]}
                                   for key,rule in discovery.CAPABILITIES.items()}}

@@ -85,7 +85,7 @@ def import_temporal_suggestions(dataset, rows):
             status="suggestion",
         )
         item.update(lead_id=key, temporal_observation={
-            field: row[field] for field in ("selection", "before", "during", "after", "frame_times")
+            field: row[field] for field in ("selection", "discovery", "discovery_region", "before", "during", "after", "frame_times")
             if field in row
         })
         imported.append(item)

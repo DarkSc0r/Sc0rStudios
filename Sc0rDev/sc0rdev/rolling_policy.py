@@ -5,8 +5,8 @@ from pathlib import Path
 
 from .roadmap import digest
 
-POLICY = "studio-routine-implementation-v10"
-RECEIPT = "autonomous-standing-v10.json"
+POLICY = "studio-routine-implementation-v11"
+RECEIPT = "autonomous-standing-v11.json"
 WINDOW = 30
 FILES = {"web/app.js", "web/workspace.js", "web/style.css", "studio/scripts.py"}
 PARENTS = {"S01", "S02", "S03"}
@@ -21,11 +21,16 @@ STYLE_FILE = "studio/style_import.py"
 NARRATIVE_SCOPE = ("P03.02", "0.7.0", "studio/editorial.py")
 QUALITY_SCOPES = {"R04.03", "R05.02"}
 QUALITY_FILES = {"studio/media.py", "studio/edit_quality.py"}
+REVIEWED_BACKEND = {
+    "T03.01": "studio/timeline.py", "M02.04": "studio/timeline.py",
+    "C04.02": "studio/publishing.py", "L03.01": "studio/style_reference.py",
+    "M04.02": "studio/music.py",
+}
 ACTIVE = {"Preparing", "Running", "Reviewing"}
 FINAL = {"Checkpointed", "Set aside"}
 SCOPES = json.loads(Path(__file__).with_name("rolling_scopes.json").read_text(encoding="utf8"))
 EXACT_SCOPES = {}
-for name in ("rolling_batch_3.json", "rolling_batch_4.json", "rolling_batch_5.json", "rolling_batch_6.json", "rolling_batch_7.json", "rolling_batch_8.json", "rolling_batch_9.json", "rolling_batch_10.json"):
+for name in ("rolling_batch_3.json", "rolling_batch_4.json", "rolling_batch_5.json", "rolling_batch_6.json", "rolling_batch_7.json", "rolling_batch_8.json", "rolling_batch_9.json", "rolling_batch_10.json", "rolling_batch_11.json"):
     BATCH = json.loads(Path(__file__).with_name(name).read_text(encoding="utf8"))
     if SCOPES.keys() & BATCH.keys():
         raise ValueError("Duplicate standing scope identifier")
@@ -42,7 +47,7 @@ def fingerprint(queue, rows, checks):
     return digest({"policy": POLICY, "catalog": queue.state["catalog_digest"], "expansion": rows,
                    "scopes": SCOPES, "files": sorted(FILES), "parents": sorted(PARENTS),
                    "production_files": {parent: sorted(files) for parent, files in PRODUCTION_FILES.items()},
-                   "style_parents": sorted(STYLE_PARENTS), "style_file": STYLE_FILE,
+                   "reviewed_backend": REVIEWED_BACKEND, "style_parents": sorted(STYLE_PARENTS), "style_file": STYLE_FILE,
                    "narrative_scope": NARRATIVE_SCOPE,
                    "quality_scopes": sorted(QUALITY_SCOPES), "quality_files": sorted(QUALITY_FILES),
                    "window": WINDOW, "checks": checks, "max_repairs": 2,
@@ -63,7 +68,8 @@ def allowed(key, row):
     style = key in EXACT_SCOPES and row["version"] == "0.4.0" and parent in STYLE_PARENTS and filename == STYLE_FILE
     narrative = key in EXACT_SCOPES and (row["id"], row["version"], filename) == NARRATIVE_SCOPE
     quality = key in EXACT_SCOPES and row["version"] == "0.9.0" and row["id"] in QUALITY_SCOPES and filename in QUALITY_FILES
-    return ((stable_ui or production or style or narrative or quality) and row["parent_risk"] in {"low", "medium"}
+    reviewed = key in EXACT_SCOPES and REVIEWED_BACKEND.get(row["id"]) == filename
+    return ((stable_ui or production or style or narrative or quality or reviewed) and row["parent_risk"] in {"low", "medium"}
             and row["work_type"] == "bounded_implementation" and row["preferred_routing"] == "ollama-first"
             and key.startswith(row["id"]+"-")
             and 1 <= len(edits) <= 2 and all(

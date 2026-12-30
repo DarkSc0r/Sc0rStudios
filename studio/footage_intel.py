@@ -173,6 +173,7 @@ def inspect(data,indexes,candidates,cache_dir,stopped,progress, *, vision):
             "signal": lead["signal"], "strength": lead["strength"],
             "discovery": "adaptive rescan" if lead.get("dense") else "recording index",
             "refines_at": lead.get("refines_at"), "selection": "pending",
+            "discovery_region": lead.get("region_name"),
         })
     report["discovery"] = ledger
     loaded_before = {model}
@@ -257,4 +258,5 @@ def inspect(data,indexes,candidates,cache_dir,stopped,progress, *, vision):
     report["sequence_supported_clips"] = len(accepted)
     report["sequence_gate_rejections"] = sum(row["selection"] in {"review", "no_change"} for row in ledger)
     report["selection_counts"] = dict(Counter(row["selection"] for row in ledger))
+    report["structural_review_attempts"] = 3 - structural_reviews_left
     return candidates + accepted, report

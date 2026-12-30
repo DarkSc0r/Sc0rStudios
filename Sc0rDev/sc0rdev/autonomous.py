@@ -404,11 +404,15 @@ def write_review_report(base):
     roots = plan["root_blockers"]
     model_path = base/"autonomous-model-status.json"
     models = json.loads(model_path.read_text(encoding="utf8")) if model_path.is_file() else {}
+    workload = plan["workload"]
     lines = ["# Sc0rDev morning review", "",
              f"Updated {datetime.now().astimezone().isoformat(timespec='seconds')}",
              f"Worker status: {monitor.get('status', 'Unknown')} | Session elapsed: {elapsed // 60} min",
              f"Last implementation model: {models.get('implementation', 'pending')}",
              f"Resource readings at last task start: {json.dumps(models.get('resources', {}))}",
+             (f"Estimated ready work: {(workload['estimated_ready_seconds']+59)//60} min "
+              f"from {workload['samples']} recent checkpoints" if workload["samples"] else
+              "Estimated ready work: awaiting measured checkpoints"),
              f"Roadmap proposals reviewed: {plan['proposals_reviewed']}",
              f"Development readiness: {'verified baseline' if plan['development_ready'] else 'evidence pending'}",
              f"Release status and root blockers: {json.dumps(roots, ensure_ascii=False)}", "",

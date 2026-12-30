@@ -17,6 +17,7 @@ def evaluate(record):
     """Use structural action and persistence for work; require a readout for outcomes."""
     evidence = {key: record[key].strip()[:240] if isinstance(record.get(key), str) else "" for key in FIELDS}
     kind=evidence["kind"].casefold()
+    evidence["kind"] = kind
     change=evidence["change"].casefold()
     action=evidence["action"].casefold()
     if kind=="none" or change=="unchanged":
