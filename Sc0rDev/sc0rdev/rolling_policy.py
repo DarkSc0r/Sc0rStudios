@@ -4,9 +4,10 @@ from collections import Counter
 from pathlib import Path
 
 from .roadmap import digest
+from .standing_checks import CHECKED_SCOPES
 
-POLICY = "studio-routine-implementation-v12"
-RECEIPT = "autonomous-standing-v12.json"
+POLICY = "studio-routine-implementation-v13"
+RECEIPT = "autonomous-standing-v13.json"
 WINDOW = 30
 FILES = {"web/app.js", "web/workspace.js", "web/style.css", "studio/scripts.py"}
 PARENTS = {"S01", "S02", "S03"}
@@ -25,12 +26,17 @@ REVIEWED_BACKEND = {
     "T03.01": "studio/timeline.py", "M02.04": "studio/timeline.py",
     "C04.02": "studio/publishing.py", "L03.01": "studio/style_reference.py",
     "M04.02": "studio/music.py",
+    "M05.01": "studio/music.py", "U02.01": "studio/music.py",
+    "R04.01": "studio/media.py", "R04.02": "studio/edit_quality.py",
+    "L03.05": "studio/style_import.py", "P03.01": "studio/editorial.py",
+    "M02.03": "studio/timeline.py",
+
 }
 ACTIVE = {"Preparing", "Running", "Reviewing"}
 FINAL = {"Checkpointed", "Set aside"}
 SCOPES = json.loads(Path(__file__).with_name("rolling_scopes.json").read_text(encoding="utf8"))
 EXACT_SCOPES = {}
-for name in ("rolling_batch_3.json", "rolling_batch_4.json", "rolling_batch_5.json", "rolling_batch_6.json", "rolling_batch_7.json", "rolling_batch_8.json", "rolling_batch_9.json", "rolling_batch_10.json", "rolling_batch_11.json", "rolling_batch_12.json"):
+for name in ("rolling_batch_3.json", "rolling_batch_4.json", "rolling_batch_5.json", "rolling_batch_6.json", "rolling_batch_7.json", "rolling_batch_8.json", "rolling_batch_9.json", "rolling_batch_10.json", "rolling_batch_11.json", "rolling_batch_12.json", "production_stages.json"):
     BATCH = json.loads(Path(__file__).with_name(name).read_text(encoding="utf8"))
     if SCOPES.keys() & BATCH.keys():
         raise ValueError("Duplicate standing scope identifier")
@@ -58,6 +64,8 @@ def validate_dependencies(scopes):
 
 
 validate_dependencies(SCOPES)
+if not set(CHECKED_SCOPES).issubset(EXACT_SCOPES):
+    raise ValueError("A standing fixture has no bounded implementation scope")
 
 
 def scope(key):
@@ -73,7 +81,7 @@ def fingerprint(queue, rows, checks):
                    "narrative_scope": NARRATIVE_SCOPE,
                    "quality_scopes": sorted(QUALITY_SCOPES), "quality_files": sorted(QUALITY_FILES),
                    "window": WINDOW, "checks": checks, "max_repairs": 2,
-                   "max_anchor_bytes": 1800, "max_replacement_bytes": 2200})
+                   "approved_fixtures": CHECKED_SCOPES, "max_anchor_bytes": 1800, "max_replacement_bytes": 2200})
 
 
 def approved(base, queue, rows, checks):

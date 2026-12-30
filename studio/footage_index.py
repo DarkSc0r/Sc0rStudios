@@ -29,7 +29,8 @@ def proxy_key(source, stamp, duration):
 
 
 def gap_lengths(times, start, end):
-    points = [start, *(point for point in times if start <= point <= end), end]
+    samples = sorted(point for point in times if type(point) in (int,float) and start <= point <= end)
+    points = [start, *samples, end]
     return [max(0, right-left) for left,right in zip(points,points[1:])]
 
 

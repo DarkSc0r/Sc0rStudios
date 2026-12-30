@@ -1,0 +1,145 @@
+"""Frame-based picture and audio edit commands for isolated Studio drafts."""
+from copy import deepcopy
+import math
+import re
+
+FRAME_RATES = (24, 25, 30, 50, 60)
+MAX_FRAMES = 24 * 3600 * 60
+MAX_TRACKS = 24
+MAX_CLIPS = 700
+IDENTIFIER = re.compile(r"[A-Za-z0-9_-]{1,64}")
+
+
+def frame_count(seconds, fps):
+    if type(seconds) not in (int,float) or not math.isfinite(seconds) or not 0 <= seconds < 24*3600:
+        raise ValueError("Expected a finite timestamp within one day")
+    return round(seconds*fps)
+
+
+def _frame(value):
+    return type(value) is int and 0 <= value <= MAX_FRAMES
+
+
+def _identifier(value):
+    return isinstance(value,str) and IDENTIFIER.fullmatch(value) is not None
+
+
+def _bounds(clip):
+    return clip["at"], clip["at"] + clip["out"] - clip["in"]
+
+
+def validate(cut, assets):
+    """Validate referential integrity, duration, role and overlap before committing a draft."""
+    fps = cut.get("fps")
+    if type(fps) is not int or fps not in FRAME_RATES:
+        raise ValueError("Use a supported integer timeline rate")
+    tracks = cut.get("tracks")
+    if not isinstance(tracks,list) or len(tracks)>MAX_TRACKS:
+        raise ValueError("Invalid timeline track count")
+    used_tracks, used_clips = set(), set()
+    for track in tracks:
+        if not isinstance(track,dict):
+            raise ValueError("Invalid timeline track")
+        key = track.get("id")
+        kind = track.get("kind")
+        if not _identifier(key) or key in used_tracks or kind not in {"picture","audio"}:
+            raise ValueError("Invalid or duplicate track identity")
+        for field in ("locked","muted"):
+            if field in track and type(track[field]) is not bool:
+                raise ValueError("Track flags must be boolean")
+        used_tracks.add(key)
+        clips = track.get("clips")
+        if not isinstance(clips,list) or len(used_clips)+len(clips)>MAX_CLIPS:
+            raise ValueError("Invalid clip count")
+        for clip in clips:
+            if not isinstance(clip,dict):
+                raise ValueError("Invalid timeline clip")
+            identifier = clip.get("id")
+            asset_id = clip.get("asset")
+            source = assets.get(asset_id) if isinstance(asset_id,str) else None
+            if not _identifier(identifier) or identifier in used_clips or source is None:
+                raise ValueError("Clip ID or source asset is invalid")
+            if kind=="picture" and source.get("kind")!="video":
+                raise ValueError("A picture track requires a video source")
+            if kind=="audio" and (source.get("kind") not in {"video","audio"}
+                    or source.get("kind")=="video" and not (source.get("media") or {}).get("audio_streams")):
+                raise ValueError("An audio track requires media with audio")
+            if not all(_frame(clip.get(field)) for field in ("in","out","at")) or clip["in"]>=clip["out"]:
+                raise ValueError("Clip source range must contain at least one frame")
+            duration = (source.get("media") or {}).get("duration")
+            if clip["out"]>frame_count(duration,fps) or _bounds(clip)[1]>MAX_FRAMES:
+                raise ValueError("Clip extends beyond its source or timeline bounds")
+            used_clips.add(identifier)
+        ends = 0
+        for clip in sorted(clips,key=lambda item:item["at"]):
+            start,stop = _bounds(clip)
+            if start<ends:
+                raise ValueError("Clips cannot overlap on the same track")
+            ends = stop
+    return cut
+
+
+def execute(cut, command, assets):
+    """Apply one command to a copy. The original draft and source media stay untouched."""
+    validate(cut,assets)
+    updated = deepcopy(cut)
+    tracks = updated["tracks"]
+    action = command.get("action")
+    if action=="add-track":
+        tracks.append({"id":command.get("track"),"kind":command.get("kind"),
+                       "locked":False,"muted":False,"clips":[]})
+        return validate(updated,assets)
+    track = next((row for row in tracks if row["id"]==command.get("track")),None)
+    if track is None:
+        raise ValueError("Unknown timeline track")
+    if action=="lock":
+        track["locked"] = command.get("value")
+    elif track.get("locked"):
+        raise ValueError("Unlock the track before editing")
+    elif action=="mute":
+        track["muted"] = command.get("value")
+    elif action=="insert":
+        track["clips"].append({key:command.get(key) for key in ("id","asset","at","in","out")})
+    else:
+        clip = next((row for row in track["clips"] if row["id"]==command.get("id")),None)
+        if clip is None:
+            raise ValueError("Unknown timeline clip")
+        if action=="move":
+            clip["at"] = command.get("at")
+        elif action=="trim":
+            clip.update({key:command.get(key,clip[key]) for key in ("in","out","at")})
+        elif action=="split":
+            point = command.get("at")
+            left,right = _bounds(clip)
+            if not _frame(point) or not left<point<right:
+                raise ValueError("Split must land inside the clip")
+            offset = clip["in"]+point-left
+            track["clips"].append({**clip,"id":command.get("new_id"),"at":point,"in":offset})
+            clip["out"] = offset
+        elif action in {"remove","ripple-delete"}:
+            start,end = _bounds(clip)
+            track["clips"].remove(clip)
+            if action=="ripple-delete":
+                for later in track["clips"]:
+                    if later["at"]>=end:
+                        later["at"] -= end-start
+        else:
+            raise ValueError("Unsupported timeline command")
+    validated = validate(updated,assets)
+    for row in validated["tracks"]:
+        row["clips"].sort(key=lambda clip:clip["at"])
+    return validated
+
+
+def from_episode(plan, assets, fps):
+    """Import existing cut timestamps into a new picture draft, without changing production."""
+    if type(fps) is not int or fps not in FRAME_RATES:
+        raise ValueError("Use a supported integer timeline rate")
+    clips = []
+    for index, segment in enumerate((plan or {}).get("segments",[]),1):
+        start = frame_count(segment["start"],fps)
+        at = frame_count(segment["timeline_start"],fps)
+        end = frame_count(segment["timeline_start"]+(segment["end"]-segment["start"]),fps)
+        clips.append({"id":f"picture-{index}","asset":segment["asset_id"],
+                      "in":start,"out":start+end-at,"at":at})
+    return validate({"fps":fps,"tracks":[{"id":"picture","kind":"picture","clips":clips}]},assets)

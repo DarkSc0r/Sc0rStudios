@@ -129,7 +129,7 @@ def rollback(tree, folder, baseline):
 
 
 def run(root, task, settings, base, trust_baseline=False, *, isolated=False, expected_revision=None,
-        exact_edit=None, invariant=None):
+        exact_edit=None, invariant=None, allow_function_repair=True):
     validate_task(task)
     schema = SCHEMA
     if invariant is not None and (not isolated or not exact_edit or "studio-unittest" not in task["required_tests"]):
@@ -224,7 +224,7 @@ def run(root, task, settings, base, trust_baseline=False, *, isolated=False, exp
             state["attempts"].append(log)
             stage("Implementing" if attempt == 0 else "Repairing")
             try:
-                repair = invariant is not None and attempt > 0
+                repair = invariant is not None and allow_function_repair and attempt > 0
                 prompt_task = task
                 if repair:
                     prompt_task = {**task,"requirements":["Correct the proposed function using the failure and the trusted fixture."],

@@ -1,0 +1,114 @@
+"""Autosave isolated episode and Short drafts with persistent undo and redo."""
+import json
+import uuid
+
+from . import core, cut_model
+
+HISTORY_LIMIT = 20
+DRAFT_KINDS = {"episode","short"}
+
+
+class DraftConflict(ValueError):
+    """A stale client tried to replace a newer edit."""
+
+
+def _paths(root, kind):
+    if kind not in DRAFT_KINDS:
+        raise ValueError("Unknown draft kind")
+    folder = root / "TimelineDrafts"
+    primary = folder / (kind+".json")
+    backup = folder / (kind+".previous.json")
+    workspace = core.PROJECTS.resolve()
+    if not root.resolve().is_relative_to(workspace):
+        raise ValueError("Draft project is outside Studio storage")
+    for path in (root,folder,primary,backup):
+        try:
+            status = path.lstat()
+        except FileNotFoundError:
+            continue
+        if path.is_symlink() or getattr(status,"st_file_attributes",0)&0x400:
+            raise ValueError("Linked draft storage is not supported")
+    if not folder.resolve().is_relative_to(root.resolve()):
+        raise ValueError("Draft storage is outside the project")
+    return primary,backup
+
+
+def _read(path):
+    try:
+        if path.stat().st_size>12_000_000:
+            return None
+        data = json.loads(path.read_text(encoding="utf8"))
+    except (UnicodeError,json.JSONDecodeError,FileNotFoundError):
+        return None
+    if (not isinstance(data,dict) or data.get("version")!=1
+            or not isinstance(data.get("revision"),str) or not cut_model._identifier(data["revision"])
+            or not isinstance(data.get("history"),list) or not 1<=len(data["history"])<=HISTORY_LIMIT
+            or any(not isinstance(entry,dict) for entry in data["history"])
+            or type(data.get("cursor")) is not int or not 0<=data["cursor"]<len(data["history"])):
+        return None
+    return data
+
+
+def _state(primary, backup):
+    current = _read(primary)
+    if current is not None:
+        return current,False
+    prior = _read(backup)
+    if prior is not None:
+        return prior,True
+    if primary.exists() or backup.exists():
+        raise ValueError("Draft could not be recovered. Preserve both files for review.")
+    return None,False
+
+
+def _projection(state, recovered):
+    cursor = state["cursor"]
+    return {"revision":state["revision"],"cut":state["history"][cursor],"updated":state["updated"],
+            "can_undo":cursor>0,"can_redo":cursor+1<len(state["history"]),"recovered":recovered}
+
+
+def load(project_id, kind):
+    with core._lock:
+        primary,backup = _paths(core.project_path(project_id),kind)
+        state,recovered = _state(primary,backup)
+        return _projection(state,recovered) if state else None
+
+
+def update(project_id, kind, request):
+    """Commit a draft edit only if it addresses the last observed revision."""
+    with core._lock:
+        root = core.project_path(project_id)
+        primary,backup = _paths(root,kind)
+        prior,recovered = _state(primary,backup)
+        action = request.get("action")
+        revision = request.get("revision")
+        if revision != (prior["revision"] if prior else None):
+            raise DraftConflict("Draft changed. Reload the latest revision and retry.")
+        assets = {asset["id"]:asset for asset in core.project(project_id).get("assets",[])}
+        if prior is None:
+            if action!="initialize":
+                raise ValueError("Initialize the draft before editing")
+            fps = request.get("fps",30)
+            plan = core.read_json(root/"Analysis"/"plan.json") if kind=="episode" else None
+            cut = cut_model.from_episode(plan,assets,fps)
+            history,cursor = [cut],0
+        else:
+            history = list(prior["history"])
+            cursor = prior["cursor"]
+            if action in {"undo","redo"}:
+                cursor += -1 if action=="undo" else 1
+                if not 0<=cursor<len(history):
+                    raise ValueError("No revision in that direction")
+                cut_model.validate(history[cursor],assets)
+            elif action=="edit" and isinstance(request.get("command"),dict):
+                new = cut_model.execute(history[cursor],request["command"],assets)
+                history = (history[:cursor+1]+[new])[-HISTORY_LIMIT:]
+                cursor = len(history)-1
+            else:
+                raise ValueError("Use an edit command, undo or redo")
+        state = {"version":1,"revision":uuid.uuid4().hex,"updated":core.now(),
+                 "history":history,"cursor":cursor}
+        if prior is not None and not recovered:
+            core.atomic_json(backup,prior)
+        core.atomic_json(primary,state)
+        return _projection(state,False)

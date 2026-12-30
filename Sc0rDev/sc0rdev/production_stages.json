@@ -1,0 +1,142 @@
+{
+  "M05.01-music-index-paths": {
+    "child": "M05.01",
+    "title": "Keep valid approved music entries usable when legacy records lack media paths",
+    "file": "studio/music.py",
+    "edits": [
+      [
+        "    for track in tracks:\n        track.setdefault(\"id\", track_id(Path(track[\"path\"])))",
+        "    tracks = [track for track in tracks if isinstance(track,dict) and isinstance(track.get(\"path\"),str)\n              and track[\"path\"].strip()] if isinstance(tracks,list) else []\n    for track in tracks:\n        track.setdefault(\"id\", track_id(Path(track[\"path\"])))"
+      ]
+    ],
+    "requires": []
+  },
+  "U02.01-ranked-music-duration": {
+    "child": "U02.01",
+    "title": "Keep unmeasured and nonfinite music duration out of automatic selection",
+    "file": "studio/music.py",
+    "edits": [
+      [
+        "        approved = track.get(\"approved_fingerprint\")\n        if approved and approved != core.file_metadata(path, \"fingerprint\", core.fingerprint):",
+        "        seconds = track.get(\"duration\")\n        if type(seconds) not in (int,float) or not math.isfinite(seconds) or seconds <= 0:\n            continue\n        approved = track.get(\"approved_fingerprint\")\n        if approved and approved != core.file_metadata(path, \"fingerprint\", core.fingerprint):"
+      ]
+    ],
+    "requires": [
+      "M05.01-music-index-paths"
+    ]
+  },
+  "U02.01-numeric-mix-target": {
+    "child": "U02.01",
+    "title": "Rank approved music safely when requested runtime has not been measured",
+    "file": "studio/music.py",
+    "edits": [
+      [
+        "    eligible = []\n    for track in library():",
+        "    duration = duration if type(duration) in (int,float) and math.isfinite(duration) and duration > 0 else 0\n    eligible = []\n    for track in library():"
+      ]
+    ],
+    "requires": [
+      "U02.01-ranked-music-duration"
+    ]
+  },
+  "R04.02-sync-missing-measurement": {
+    "child": "R04.02",
+    "title": "Keep nonfinite probe clocks out of automated sync checks",
+    "file": "studio/edit_quality.py",
+    "edits": [
+      [
+        "    video=info.get(\"video_start\")\n    audio=info.get(\"audio_start\")\n    vlength=info.get(\"video_duration\")\n    alength=info.get(\"audio_duration\")",
+        "    def measured(field):\n        value = info.get(field)\n        return value if type(value) in (int,float) and math.isfinite(value) else None\n\n    video=measured(\"video_start\")\n    audio=measured(\"audio_start\")\n    vlength=measured(\"video_duration\")\n    alength=measured(\"audio_duration\")"
+      ]
+    ],
+    "requires": []
+  },
+  "R04.02-sync-evidence-completeness": {
+    "child": "R04.02",
+    "title": "Report whether both A/V boundaries were actually measured",
+    "file": "studio/edit_quality.py",
+    "edits": [
+      [
+        "            \"end_delta_seconds\":round(end,4) if end is not None else None,",
+        "            \"end_delta_seconds\":round(end,4) if end is not None else None,\n            \"measurement_complete\":start is not None and end is not None,"
+      ]
+    ],
+    "requires": [
+      "R04.02-sync-missing-measurement"
+    ]
+  },
+  "R04.02-invalid-timeline-spans": {
+    "child": "R04.02",
+    "title": "Flag malformed source ranges before editorial continuity calculations",
+    "file": "studio/edit_quality.py",
+    "edits": [
+      [
+        "        start,end=segment[\"start\"],segment[\"end\"]\n        asset=segment[\"asset_id\"]\n        if end-start<2:",
+        "        start,end=segment.get(\"start\"),segment.get(\"end\")\n        asset=segment.get(\"asset_id\")\n        if (not isinstance(asset,str) or not all(type(value) in (int,float) and math.isfinite(value)\n                                                 for value in (start,end)) or not 0 <= start < end):\n            concerns.append({\"clip\":number,\"reason\":\"Invalid original source range\"})\n            continue\n        if end-start<2:"
+      ]
+    ],
+    "requires": []
+  },
+  "R04.03-subtitle-webvtt-cues": {
+    "child": "R04.03",
+    "title": "Check timing in both Subtitle and WebVTT exports",
+    "file": "studio/media.py",
+    "edits": [
+      [
+        "    stamps = re.findall(r\"(\\d\\d):(\\d\\d):(\\d\\d),(\\d\\d\\d) --> \"\n                        r\"(\\d\\d):(\\d\\d):(\\d\\d),(\\d\\d\\d)\", text)\n    def seconds(parts):\n        h, m, s, ms = map(int, parts)",
+        "    clock = r\"(?:(\\d{2}):)?(\\d{2}):(\\d{2})[,.](\\d{3})\"\n    stamps = re.findall(r\"(?m)^\" + clock + r\"\\s+-->\\s+\" + clock, text)\n    def seconds(parts):\n        h, m, s, ms = (int(part or 0) for part in parts)"
+      ]
+    ],
+    "requires": []
+  },
+  "L03.05-missing-profile-settings": {
+    "child": "L03.05",
+    "title": "Read confirmed legacy editor profiles whose preference block is absent",
+    "file": "studio/style_import.py",
+    "edits": [
+      [
+        "    return {key:value.strip()[:200] for key,value in profile.get(\"preferences\",{}).items()\n            if key in keys and isinstance(value,str) and value.strip()}",
+        "    preferences = profile.get(\"preferences\")\n    return {key:value.strip()[:200] for key,value in preferences.items()\n            if key in keys and isinstance(value,str) and value.strip()} if isinstance(preferences,dict) else {}"
+      ]
+    ],
+    "requires": []
+  },
+  "L03.05-unavailable-profile-measurement": {
+    "child": "L03.05",
+    "title": "Keep unknown shot timing separate from confirmed editorial preferences",
+    "file": "studio/style_import.py",
+    "edits": [
+      [
+        "    measured=profile.get(\"measured\",{})\n    seconds=measured.get(\"median_shot_seconds\")",
+        "    measured=profile.get(\"measured\")\n    if not isinstance(measured,dict):\n        return None\n    seconds=measured.get(\"median_shot_seconds\")"
+      ]
+    ],
+    "requires": [
+      "L03.05-missing-profile-settings"
+    ]
+  },
+  "P03.01-legacy-narration-safety": {
+    "child": "P03.01",
+    "title": "Keep legacy clips without review flags from supplying factual draft narration",
+    "file": "studio/editorial.py",
+    "edits": [
+      [
+        "        if segment[\"requires_visual_review\"] or len(draft.split()) > words:\n            draft = \"\"",
+        "        if segment.get(\"requires_visual_review\", True) or not isinstance(draft,str) or len(draft.split()) > words:\n            draft = \"\""
+      ]
+    ],
+    "requires": []
+  },
+  "C04.02-confirmed-publication-claims": {
+    "child": "C04.02",
+    "title": "Exclude high-scoring visual hypotheses from publishing evidence",
+    "file": "studio/publishing.py",
+    "edits": [
+      [
+        "    evidence = [s[\"label\"] for s in plan.get(\"segments\", []) if s[\"confidence\"] >= 0.8]",
+        "    evidence = [s[\"label\"] for s in plan.get(\"segments\", [])\n                if s[\"confidence\"] >= 0.8 and not s.get(\"requires_visual_review\")]"
+      ]
+    ],
+    "requires": []
+  }
+}

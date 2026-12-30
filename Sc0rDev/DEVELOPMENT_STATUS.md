@@ -1,5 +1,12 @@
 # Sc0rDev checkpoint
 
+## 0.4 autonomous production stages
+
+The 392-proposal audit records source interfaces, checkpointed slices, formal dependencies and release holds separately. Source presence is component evidence, while a parked attempt remains in history. The standing production portfolio adds isolated scopes with stage-specific Docker fixtures for music, A/V continuity, subtitle timing, Style DNA, narration and publishing. A successor becomes eligible only after the predecessor checkpoints or its reviewed evidence is satisfied. Each scope remains small enough to review and rollback.
+
+Studio Episodes now has separate frame-based episode and Shorts drafts. Draft operations autosave with a revision token, retain a bounded undo/redo history, and recover from the previous valid save. Draft tracks are validated against imported assets and source duration. Playback, mixing and rendering from these drafts need an independently reviewed adapter. Production plans, final media and originals are outside draft transactions.
+
+
 ## Mobile Monitor Beta 2
 
 The companion layout runs on the current 0.4 worker and uses the existing Tailscale HTTPS route. The mobile dock shows Overview, Queue, Roadmap, Activity and More. The placeholder monitor mark remains until the approved Logo B asset is supplied. The manifest and iPhone touch icon use that same mark.

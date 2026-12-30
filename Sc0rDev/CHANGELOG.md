@@ -1,3 +1,9 @@
+## Sc0rDev 0.4 production expansion
+
+- Reconcile the imported roadmap against checked-in interfaces and checkpoint evidence.
+- Require stage-specific behavioral validation alongside isolated regression checks for the larger production portfolio.
+- Expose reviewed coverage and distinguish scope exhaustion from waiting for prerequisites or resources.
+
 ## Mobile Monitor Beta 2
 
 - Add safe-area-aware bottom navigation, a More hub, and a compact live overview. Keep the desktop sidebar and all private access restrictions.

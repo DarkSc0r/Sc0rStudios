@@ -332,6 +332,87 @@ function pictureIndexView(index){
       (shot.markers.length?'<ul>'+shot.markers.map(mark=>'<li>'+sec(mark.edit_time)+' · '+esc(mark.label)+'</li>').join('')+'</ul>':'')+
       '</li>').join('')+'</ol></details>';
 }
+function draftEditor(container,project){
+  const node=container.querySelector("[data-cut-editor]");
+  if(!node)return;
+  const kind=node.querySelector("select");
+  const body=node.querySelector("[data-cut-body]");
+  const note=node.querySelector("[data-cut-note]");
+  let draft=null, busy=false, request=0;
+  const route=()=>"/api/projects/"+encodeURIComponent(project.id)+"/timeline-drafts/"+kind.value;
+  const sourceName=id=>project.assets?.find(asset=>asset.id===id)?.name||id;
+  function draw(){
+    if(!draft){
+      body.innerHTML='<button type="button" data-cut-action="initialize">Create draft</button>';
+      return;
+    }
+    const cut=draft.cut;
+    body.innerHTML='<p class="muted">'+cut.fps+' fps · Edits autosave to this draft.</p>'+
+      '<div class="button-row"><button type="button" data-cut-action="undo" '+(draft.can_undo?"":"disabled")+'>Undo</button>'+
+      '<button type="button" data-cut-action="redo" '+(draft.can_redo?"":"disabled")+'>Redo</button>'+
+      '<button type="button" data-cut-action="picture">Add picture track</button>'+
+      '<button type="button" data-cut-action="audio">Add audio track</button></div>'+
+      cut.tracks.map(track=>'<details open><summary>'+esc(track.id)+' · '+esc(track.kind)+' · '+track.clips.length+' clips</summary>'+
+        '<form data-track="'+esc(track.id)+'" class="fields">'+
+        '<label>Source<select name="asset" required><option value="">Select media</option>'+
+        (project.assets||[]).filter(asset=>track.kind==="picture"?asset.kind==="video":asset.kind==="audio"||
+          (asset.kind==="video"&&asset.media?.audio_streams)).map(asset=>'<option value="'+esc(asset.id)+'">'+esc(asset.name)+'</option>').join("")+
+        '</select></label><label>Edit start (frames)<input name="at" type="number" value="0" min="0" required></label>'+
+        '<label>Source in (frames)<input name="in" type="number" value="0" min="0" required></label>'+
+        '<label>Source out (frames)<input name="out" type="number" min="1" required></label>'+
+        '<button type="submit">Insert clip</button></form>'+
+        track.clips.map(clip=>'<form data-track="'+esc(track.id)+'" data-clip="'+esc(clip.id)+'" class="fields">'+
+          '<p>'+esc(sourceName(clip.asset))+'</p>'+
+          '<label>Edit start or split point<input name="at" type="number" min="0" value="'+clip.at+'" required></label>'+
+          '<label>Source in<input name="in" type="number" min="0" value="'+clip.in+'" required></label>'+
+          '<label>Source out<input name="out" type="number" min="1" value="'+clip.out+'" required></label>'+
+          '<button type="submit" value="trim">Apply range</button><button type="submit" value="split">Split</button>'+
+          '<button type="submit" value="remove">Remove clip</button></form>').join("")+'</details>').join("");
+  }
+  async function load(){
+    const version=++request;
+    body.replaceChildren();
+    note.textContent="Loading draft…";
+    try{
+      const current=await api(route());
+      if(version!==request)return;
+      draft=current;
+      draw();
+      note.textContent=current?.recovered?"Recovered the previous autosave.":"";
+    }catch(error){if(version===request)note.textContent=error.message;}
+  }
+  async function change(payload){
+    if(busy)return;
+    busy=true;kind.disabled=true;
+    try{
+      draft=await post(route(),{...payload,revision:draft?.revision??null});
+      draw();note.textContent="Draft saved.";
+    }catch(error){
+      note.textContent=error.message;
+      if(error.message.startsWith("Draft changed."))await load();
+    }
+    finally{busy=false;kind.disabled=false;}
+  }
+  const id=prefix=>prefix+"-"+Array.from(crypto.getRandomValues(new Uint8Array(8)),
+    byte=>byte.toString(16).padStart(2,"0")).join("");
+  node.addEventListener("toggle",()=>{if(node.open)load();});
+  kind.addEventListener("change",load);
+  body.addEventListener("click",event=>{
+    const action=event.target.closest("[data-cut-action]")?.dataset.cutAction;
+    if(!action)return;
+    if(action==="picture"||action==="audio"){
+      change({action:"edit",command:{action:"add-track",kind:action,track:id(action)}});
+    }else change({action});
+  });
+  body.addEventListener("submit",event=>{
+    event.preventDefault();
+    const form=event.target,values=new FormData(form);
+    const action=form.dataset.clip?event.submitter?.value||"trim":"insert";
+    change({action:"edit",command:{action,track:form.dataset.track,id:form.dataset.clip||id("clip"),
+      asset:values.get("asset"),at:Number(values.get("at")),in:Number(values.get("in")),out:Number(values.get("out")),
+      new_id:id("clip")}});
+  });
+}
 function episodesView(c,p){
   if(!p){c.innerHTML=emptyProject();return}
   const segs=p.plan?.segments||[];
@@ -344,13 +425,14 @@ function episodesView(c,p){
     (p.final_video?previewVideo(p.final_video,p.subtitle_file?.replace(/\.srt$/,".vtt")):'<p class="muted">Record all voiceovers, then Continue Production.</p>')+
     (p.music_free_video?'<p><a class="ghost" href="'+mediaUrl(p.music_free_video)+'" download>Download music-free episode</a></p>':"")+
     (p.subtitle_file?'<p><a class="ghost" href="'+mediaUrl(p.subtitle_file)+'" download>Download subtitles (SRT)</a></p>':'<p class="qa-warn small">Subtitles: '+esc(p.subtitle_status||"not generated")+'</p>')+
-    '</div></div>'+episodeEvidence(p)+pictureIndexView(p.picture_index)+'<div class="panel" style="margin-top:16px"><h2>Selected footage</h2>'+
+    '</div></div>'+episodeEvidence(p)+pictureIndexView(p.picture_index)+'<details class="panel" data-cut-editor><summary>Editable drafts</summary><p>These drafts are separate from production exports.</p><label>Draft<select><option value="episode">Episode</option><option value="short">Short</option></select></label><p role="status" data-cut-note></p><div data-cut-body></div></details><div class="panel" style="margin-top:16px"><h2>Selected footage</h2>'+
     (segs.length?'<p class="muted">'+segs.length+' segments Â· '+sec(footageSeconds)+' of selected gameplay'+(sourceSeconds?' Â· '+sec(sourceSeconds)+' imported':'')+'</p>':"")+
     (p.plan?.story_summary?'<p class="muted">'+esc(p.plan.story_summary)+'</p>':"")+'<div class="list">'+
     (segs.map((s,i)=>'<div class="list-item segment"><div class="number">'+String(i+1).padStart(2,"0")+'</div><div><strong>'+esc(s.label)+'</strong>'+
       '<div class="meta">'+esc(s.source_path)+' Â· '+sec(s.start)+'â€“'+sec(s.end)+'</div>'+
       '<div class="meta">'+esc(s.evidence.join("; "))+'</div></div><span class="pill '+(s.confidence<.5?"warn":"")+'">'+Math.round(s.confidence*100)+'% evidence</span></div>').join("")||'<p class="muted">No first cut yet.</p>')+
     '</div></div>';
+  draftEditor(c,p);
   const filter=c.querySelector('#shot-filter'),list=c.querySelector('#shot-results');
   if(filter&&list){
     filter.addEventListener('input',()=>{for(const row of list.children)row.hidden=!row.textContent.toLowerCase().includes(filter.value.trim().toLowerCase())});

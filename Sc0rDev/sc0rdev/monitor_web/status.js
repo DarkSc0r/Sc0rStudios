@@ -93,6 +93,8 @@ const pages={
           list(contract.stages,stage=>[text("strong",stage.phase),badge(stage.status),note(stage.objective),
             stage.depends_on.length&&text("small","Requires "+stage.depends_on.join(", "))]));
       })),
+      a.reviewed_coverage&&Object.keys(a.reviewed_coverage).length&&panel("Reviewed roadmap coverage",
+        list(Object.entries(a.reviewed_coverage),([status,total])=>[text("strong",status),text("small",total+" proposals")])),
       panel("Root blockers",...blockers(s))
     ];
   },

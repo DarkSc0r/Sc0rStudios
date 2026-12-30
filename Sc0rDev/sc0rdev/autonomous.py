@@ -457,6 +457,8 @@ def advance(root, base, config):
                 parameters["exact_edit"] = {"path":filename,"before":before,"after":after}
             if row.get("lane")==discovery.POLICY:
                 parameters["invariant"] = row["child"]
+            elif key in policy.rolling.CHECKED_SCOPES:
+                parameters.update(invariant=key,allow_function_repair=False)
             result = run(tree,task,pinned,folder,isolated=True,expected_revision=head,**parameters)
             if result["state"] == "Deferred":
                 return {"status":"Waiting for resources","id":key}

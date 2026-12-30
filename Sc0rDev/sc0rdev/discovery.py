@@ -8,8 +8,8 @@ from . import planning, repository as repo
 from .development_checks import CHECKS as INVARIANTS
 from .roadmap import digest
 
-RECEIPT = "development-readiness-v7.json"
-POLICY = "studio-function-implementation-v7"
+RECEIPT = "development-readiness-v8.json"
+POLICY = "studio-function-implementation-v8"
 TERMINAL = {"Checkpointed","Set aside","Already satisfied"}
 BOOTSTRAP = tuple(f"D{i:02}" for i in range(1,8))
 

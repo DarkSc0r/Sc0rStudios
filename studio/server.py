@@ -392,6 +392,26 @@ def get_project(project_id: str):
         handle(exc)
 
 
+@app.get("/api/projects/{project_id}/timeline-drafts/{kind}")
+def timeline_draft(project_id: str, kind: str):
+    from . import cut_drafts
+    try:
+        return cut_drafts.load(project_id,kind)
+    except Exception as exc:
+        handle(exc)
+
+
+@app.post("/api/projects/{project_id}/timeline-drafts/{kind}")
+def update_timeline_draft(project_id: str, kind: str, payload: dict):
+    from . import cut_drafts
+    try:
+        return cut_drafts.update(project_id,kind,payload)
+    except cut_drafts.DraftConflict as exc:
+        raise HTTPException(409,str(exc)) from exc
+    except Exception as exc:
+        handle(exc)
+
+
 @app.post("/api/projects/{project_id}/import")
 def import_paths(project_id: str, payload: ImportPaths):
     try:

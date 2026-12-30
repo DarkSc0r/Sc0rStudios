@@ -3,7 +3,7 @@ from collections import Counter
 import json
 from statistics import median
 
-from . import discovery, expansion, planning, rolling_policy as rolling
+from . import discovery, expansion, planning, roadmap_evidence, rolling_policy as rolling
 from .roadmap import Queue, digest
 
 GATE = "GATE-0.2.1"
@@ -163,6 +163,10 @@ def plan(base, *, include_audit=False):
             if item["status"] == "Checkpointed":
                 existing[item["child"]] = "Checkpointed independent slice; review parent acceptance separately"
         payload["audit"] = rolling.audit(queue,rows,scheduled+derived,existing)
+        branch = folder/"branch"
+        payload["audit"]["implementation"] = roadmap_evidence.reconcile(
+            queue, rows, all_items, branch, state.get("head") if branch.is_dir() else None,
+            {child: outcome for child,outcome in existing.items() if "Parked" not in outcome})
         payload["audit"]["work_types"] = dict(Counter(row["work_type"] for row in rows.values()))
         payload["audit"]["development_graph"] = {**roots,"edges":edges,
             "independent_slices":{key:{"interfaces":rule[3],"siblings":rule[4]}

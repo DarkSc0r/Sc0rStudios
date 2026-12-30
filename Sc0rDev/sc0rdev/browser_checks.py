@@ -20,6 +20,7 @@ with sync_playwright() as pw:
     errors = []
     pending_picker = []
     preference_failure = [False]
+    draft_payloads = []
     script = (web/"app.js").read_text(encoding="utf8")
     explicit_picker = "No files selected" in script
     page.on("pageerror",lambda err: errors.append(str(err)))
@@ -45,6 +46,17 @@ with sync_playwright() as pw:
     def review_routes(request):
         url = urlsplit(request.request.url)
         if url.hostname == "studio.test":
+            if url.path == "/api/projects/fixture/timeline-drafts/episode":
+                if request.request.method == "GET":
+                    request.fulfill(body="null",content_type="application/json")
+                else:
+                    payload = request.request.post_data_json
+                    draft_payloads.append(payload)
+                    cut = {"fps":30,"tracks":[{"id":"picture","kind":"picture","clips":[]}]}
+                    if payload["action"]=="edit":
+                        cut["tracks"].append({"id":"audio-test","kind":"audio","clips":[]})
+                    request.fulfill(json={"revision":"fixture-revision","cut":cut,"can_undo":True})
+                return
             if url.path == "/api/music":
                 request.fulfill(json=[
                     {"id":"one","title":"Desert winds","artist":"Fixture","duration":24,"approved":True},
@@ -221,6 +233,18 @@ with sync_playwright() as pw:
         expect(page.locator("#shot-results > li:visible")).to_have_count(1)
         expect(page.get_by_text("Mixer setup",exact=False)).to_be_visible()
         print("Timeline displays mapped source markers and filters shots by marker text.")
+
+    if "function draftEditor(" in script:
+        page.get_by_text("Editable drafts",exact=True).click()
+        page.get_by_role("button",name="Create draft").click()
+        expect(page.get_by_text("Draft saved.",exact=True)).to_be_visible()
+        page.get_by_role("button",name="Add audio track").click()
+        expect(page.get_by_text("audio-test",exact=False)).to_be_visible()
+        assert draft_payloads[0]["revision"] is None
+        assert draft_payloads[1]["revision"]=="fixture-revision"
+        assert draft_payloads[1]["command"]["kind"]=="audio"
+        print("Editable drafts open, autosave and send versioned multitrack commands.")
+
 
 
     assert not errors, errors

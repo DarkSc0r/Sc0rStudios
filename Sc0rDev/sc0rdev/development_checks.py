@@ -143,3 +143,8 @@ assert caption_cues([a,b,c,dict(a,end=float('inf'))]) == [b,c,a]
 assert caption_cues([dict(a,start=float('nan')),dict(a,start=10)]) == []
 """,
 }
+
+
+# Reviewed checking fixtures for exact implementation slices. Candidate patches cannot edit them.
+from .standing_checks import CHECKED_SCOPES
+CHECKS.update(CHECKED_SCOPES)

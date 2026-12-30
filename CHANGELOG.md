@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Create and edit isolated episode and Shorts drafts with multitrack frame positions, clip operations, autosaved history and undo/redo recovery.
+- Preserve production plans and source media while experimenting with draft edits.
+
+
 - Show a searchable timeline of current picture cuts and mapped source markers with unique media-use totals.
 - Preserve provisional publishing chapters when individually rendered cuts are absent or unreadable.
 - Show measured queue workload separately from formal roadmap verification and reconcile checkpointed slices in the audit.

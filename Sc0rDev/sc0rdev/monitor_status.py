@@ -214,6 +214,18 @@ def snapshot(base, endpoint="http://127.0.0.1:11434"):
                      "Waiting for another local worker":"Waiting for the current local job",
                      "Standing policy approval required":"Waiting for an authorized scope",
                      "Starting":"Starting and checking Docker isolation"}
+    audit = read(base/"autonomous-roadmap-audit.json",base).get("implementation",{})
+    auto["reviewed_coverage"] = audit.get("counts",{})
+    available_work = auto.get("availability",{})
+    if worker_status == "Waiting for eligible work":
+        if available_work.get("Source anchor pending"):
+            idle_messages[worker_status] = "Waiting for reviewed source anchors"
+        elif available_work.get("Technical prerequisite"):
+            idle_messages[worker_status] = "Waiting for technical prerequisites; see Queue blockers"
+        else:
+            idle_messages[worker_status] = "Reviewed implementation scopes are exhausted"
+    elif worker_status == "Waiting for local Ollama models":
+        idle_messages[worker_status] = "Waiting for a compatible installed local Ollama model"
     published = read(base/"monitor-public-checkpoints.json",base).get("commits", [])
     safe_public = [commit for commit in published[:12] if isinstance(commit,str)
                    and re.fullmatch(r"[a-f0-9]{40}",commit)] if isinstance(published,list) else []
