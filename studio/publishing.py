@@ -8,6 +8,8 @@ from . import core
 
 
 def _stamp(seconds: float) -> str:
+    if type(seconds) not in (int, float) or not math.isfinite(seconds) or seconds < 0:
+        raise ValueError("Chapter time must be a finite nonnegative number")
     seconds = int(seconds)
     hours, tail = divmod(seconds, 3600)
     minutes, seconds = divmod(tail, 60)

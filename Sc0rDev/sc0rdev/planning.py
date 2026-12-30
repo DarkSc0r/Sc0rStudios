@@ -43,6 +43,18 @@ CONTRACTS = {
         "integration": "Map validated graph nodes to existing authorized job types",
         "acceptance": "Reject cycles, unknown nodes, unauthorized actions and duplicate dispatch on restart",
     },
+    "footage-index": {
+        "foundation": "Cache keys identify a source and analyze time ranges using finite source seconds",
+        "implementation": ["F03.01"],
+        "integration": "Feed duration coverage and gaps to full-recording visual discovery",
+        "acceptance": "Unordered and duplicate sample times cannot create false outages",
+    },
+    "editorial-evidence": {
+        "foundation": "Evidence review reports time coverage only for well-formed usable source intervals",
+        "implementation": ["F05.02"],
+        "integration": "Use corrected evidence duration when reviewing episode target shortfall",
+        "acceptance": "Legacy clip fields and malformed intervals cannot inflate or poison the duration report",
+    },
     "publishing": {
         "foundation": "Draft-only package, planned chapter times and explicit evidence",
         "implementation": ["C04.02"],

@@ -5,6 +5,12 @@
 Run the existing autonomous watcher. A standing development receipt binds the roadmap catalog, seven interface contracts, function boundaries and acceptance fixtures. The worker offers Ollama only independently eligible capability IDs. Once admitted, a slice uses the existing AST restrictions, Docker validation, review, repair budget and checkpoint process. The planning journal survives restarts and limits rejected proposals. High-risk undo, multitrack audio and automation integration remain review-only. See `sc0rdev/planning.py` for the four decomposition stages and `sc0rdev/development_checks.py` for executable acceptance checks.
 
 
+### First live replenishment benchmark
+
+The worker started with zero ready tasks and four eligible planning candidates. Qwen admitted all four one at a time without manual dispatch. The planner used 37.37 seconds of inference. All four implementations were set aside, with nine implementation attempts including six repairs. One scope failed during static preparation before implementation. Observation covered 339 seconds, including about 188 seconds sampled in resource waits and no sampled eligible-idle time. This demonstrates automatic replenishment across parked work. Sustained validated implementation was not established by this cohort.
+
+Codex resolved the four escalations in the development branch: source-use coverage, partial Style DNA profile comparisons, marker clock validation, and chapter timestamp validation. The attempt records remain parked. The follow-up receipt covers two independent footage evidence tasks and the runner gives repairs the rejected function and Docker diagnostic. No release gate was promoted.
+
 ## 0.3.0 monitor and development contracts
 
 - Run the local monitor on its existing loopback endpoint. The private HTTPS route keeps owner checks and starts read-only unless remote controls are explicitly enabled. The manifest supports adding the online monitor to a home screen. It does not store or serve stale private data offline.

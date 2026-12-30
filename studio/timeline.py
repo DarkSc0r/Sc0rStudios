@@ -9,15 +9,21 @@ def _time(value):
 
 def project_marker(source_time, start, end, edit):
     """Project one marker from a half-open source interval to the edit clock."""
-    if start <= source_time < end:
-        return round(edit + (source_time - start), 3)
-    return None
+    if not all(map(_time, (source_time, start, end, edit))) or not start <= source_time < end:
+        return None
+    projected = edit + (source_time - start)
+    return round(projected, 3) if _time(projected) else None
 
 
 def source_usage(used, duration):
     """Describe known source usage in seconds without touching the recording."""
-    return {"unique_seconds": used, "unused_seconds": round(max(0, duration - used), 3)
-            if _time(duration) else None}
+    valid_used = _time(used)
+    valid_duration = _time(duration)
+    return {
+        "unique_seconds": used if valid_used else None,
+        "unused_seconds": round(max(0, duration - used), 3) if valid_used and valid_duration else None,
+        "coverage_fraction": round(min(1, used / duration), 4) if valid_used and valid_duration and duration else None,
+    }
 
 
 def picture_index(plan, assets, markers):

@@ -1,6 +1,23 @@
 """Trusted post-change checks for locally prepared data-processing capabilities."""
 
 CHECKS = {
+    "F03.01": """
+from studio.footage_index import gap_lengths
+assert gap_lengths([8,2,2,7,0,10,50],0,10) == [0,2,0,5,1,2,0]
+assert gap_lengths([False,-1,float('inf'),float('nan')],0,5) == [5]
+assert gap_lengths([],3,10) == [7]
+""",
+    "F05.02": """
+from studio.editorial import duration_review
+valid = dict(start=4,end=14,confidence=.8)
+invalid = [dict(valid,end=2),dict(valid,start=None),dict(valid,end=float('inf')),dict(valid,start=float('nan'))]
+r = duration_review(dict(segments=[valid,*invalid],target_seconds=20))
+assert r['evidence_seconds'] == 10 and r['shortfall_seconds'] == 10
+assert r['needs_visual_review'] == 1 and r['visual_review_seconds'] == 10
+assert r['status'] == 'short_on_evidence'
+assert duration_review(dict(segments=invalid,target_seconds=20))['status'] == 'no_qualified_footage'
+""",
+
     "T03.01": """
 from studio.timeline import project_marker
 assert project_marker(5.125,5,8,1) == 1.125

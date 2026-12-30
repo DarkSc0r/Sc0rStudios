@@ -164,10 +164,19 @@ def match_edits(reference: Path, sources: dict[str, Path], cuts: list[dict], win
 
 
 def compare_metrics(reference, studio):
+    def measured(profile, key):
+        value = profile.get(key)
+        return value if type(value) in (int, float) and math.isfinite(value) else None
+
     keys = ("mapped_fraction", "median_shot_seconds", "median_speed_ratio", "unmapped_seconds")
-    result = {key:{"reference":reference[key],"studio":studio[key],
-                   "difference":round(studio[key]-reference[key],4)} for key in keys}
-    result["mapped_fraction"]["difference_percentage_points"] = round(result["mapped_fraction"]["difference"]*100,2)
+    result = {}
+    for key in keys:
+        baseline, observed = measured(reference, key), measured(studio, key)
+        difference = round(observed-baseline, 4) if baseline is not None and observed is not None else None
+        result[key] = {"reference": baseline, "studio": observed, "difference": difference}
+    coverage = result["mapped_fraction"]
+    difference = coverage["difference"]
+    coverage["difference_percentage_points"] = round(difference*100, 2) if difference is not None else None
     return result
 
 

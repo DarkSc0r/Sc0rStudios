@@ -8,13 +8,19 @@ from . import planning, repository as repo
 from .development_checks import CHECKS as INVARIANTS
 from .roadmap import digest
 
-RECEIPT = "development-readiness-v5.json"
-POLICY = "studio-function-implementation-v5"
+RECEIPT = "development-readiness-v6.json"
+POLICY = "studio-function-implementation-v6"
 TERMINAL = {"Checkpointed","Set aside","Already satisfied"}
 BOOTSTRAP = tuple(f"D{i:02}" for i in range(1,8))
 
 # Capabilities specify existing execution boundaries and acceptance, not patches.
 CAPABILITIES = {
+    "F03.01": ("studio/footage_index.py", "gap_lengths",
+               "Sort numeric in-range timestamps before measuring adjacent gaps. Exclude bool and nonfinite values. Use list concatenation for the endpoints, without starred unpacking. Preserve zero-length gaps for duplicate samples and endpoints.",
+               ("F02",), ()),
+    "F05.02": ("studio/editorial.py", "duration_review",
+               "Keep the report shape and coverage rules. Exclude malformed or reversed clips and clips without qualifying confidence. For legacy rows missing requires_visual_review default to True. Finite nonnegative start and finite end greater than start are required.",
+               (), ()),
     "T03.01": ("studio/timeline.py", "project_marker",
                "Project a source marker only for finite, nonnegative numeric clocks and a half-open source range. Return None for invalid inputs. Preserve rounding to milliseconds and reject overflow.",
                (), ()),
