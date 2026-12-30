@@ -309,7 +309,14 @@ def advance(root, base, config):
                     repo.git(tree,"merge-base","--is-ancestor",state["items"][name+"-derived"]["commit"],head)
             else:
                 for dep in policy.rolling.SCOPES[key]["requires"]:
-                    repo.git(tree,"merge-base","--is-ancestor",state["items"][dep]["commit"],head)
+                    fact=state["items"].get(dep)
+                    if fact and fact.get("status")=="Checkpointed":
+                        repo.git(tree,"merge-base","--is-ancestor",fact["commit"],head)
+                    else:
+                        filename=policy.rolling.SCOPES[dep]["file"]
+                        body=repo.git(tree,"show",head+":"+filename)
+                        if not policy.rolling.integrated_prerequisite(dep,fact,rows,body):
+                            raise ValueError("Reviewed dependency evidence is no longer present")
             limits, metrics = check(base,config.get("profile","balanced"),config.get("resources",{}))
             local = Ollama(config["endpoint"],config["timeout_seconds"],config["context_tokens"])
             try:

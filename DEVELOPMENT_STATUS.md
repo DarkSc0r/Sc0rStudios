@@ -25,6 +25,16 @@ Create a private JSON mapping locally and run `python tools/measure_style_refere
 
 The report measures mapped coverage, shot duration, speed, and reused original footage. Confirm the timing from your own edit before setting the confirmation flag. The tool prints the report locally and leaves the media and preferences intact.
 
+### NeoTech editing quality checkpoint
+
+- The previous 108.02-second frame-reviewed cut had two in-source frozen intervals totaling 8.30 seconds. The repaired 100.05-second episode preview fully decoded with no freezes over three seconds. The source scan took about 30 seconds. The separate approved-music version had no detected long silence. Stream starts and ends were within 22 ms in the episode check. The source recordings were silent and this remains a narration-free review preview.
+- Three vertical drafts were verified. One had a portrait-composition freeze that the landscape check missed. Repairing the silent render before mixing shortened that Short from 14.50 to 11.76 seconds, with zero detected freezes and no significant stream timestamp drift. The source edit and the original preview were retained.
+- On six identical four-frame cases, Qwen returned six valid categories and a 2.56-second warm median. MiMo and Eclipse returned five valid categories each, with 3.88- and 4.84-second warm medians. The strict native cue check withheld the false barrel placement and also withheld the real mixer work. Human confirmation remains necessary for those ambiguous detections.
+- The private evaluation dataset has eight draft spans covering activity, idle, repetitive footage, and false-positive examples. Four original creator hotkeys are an independent timing reference. They do not provide exhaustive human semantic annotation. Do not infer precision or recall for gameplay events from this set.
+- Use `python tools/annotate_footage.py dataset.json add ASSET_ID 00:10 00:22 automation --note "draft description"` to record a suggestion. Use `confirm ID REVIEWER`, optionally with a corrected `--kind` and `--note`, after examining the source. `score predictions.json` accepts human-confirmed labels only. Mark an input exhaustive only after reviewing the declared footage and classes.
+- Store an explicitly reviewed annotation file as `Analysis/footage-annotations.json` inside a project to include confirmed positive intervals in its next production pass. Narrated clips are not automatically shortened by the source repair. Portrait repairs run before audio and captions, and retain the unmodified generated Short.
+- Sc0rDev can promote a follow-up when the exact approved prerequisite already exists in the validated baseline. It checks that evidence again before execution and preserves parked attempts and the stable-release hold.
+
 ### Event sequences, narrative review and evaluation
 
 - Studio groups nearby evidence on the same original recording. The sequence record separates creator marks, commentary and provisional visual evidence, and records setup, process or payoff only when supported. The final plan keeps chronology and explicitly reports partial arcs. A bounded alternate may fill more of the duration budget if it preserves supported payoffs and complete arcs.

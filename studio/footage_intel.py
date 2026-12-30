@@ -148,6 +148,8 @@ def inspect(data,indexes,candidates,cache_dir,stopped,progress, *, vision):
     scan_start=time.monotonic()
     added,windows=adaptive_review(assets,indexes,candidates,leads,cache_dir,stopped)
     report["adaptive_scan_seconds"]=round(time.monotonic()-scan_start,3)
+    report["adaptive_reused_windows"]=sum(window.get("cached",False) for window in windows)
+    report["adaptive_unavailable_windows"]=sum(window["status"]=="unavailable" for window in windows)
     report["adaptive_windows"]=windows
     report["adaptive_leads"]=len(added)
     leads.extend(added)
@@ -214,6 +216,16 @@ def inspect(data,indexes,candidates,cache_dir,stopped,progress, *, vision):
             if any(clip["asset_id"]==asset["id"] and clip["start"]-5<=second<=clip["end"]+5
                    for clip in accepted):
                 continue
+            radius=2 if lead.get("dense") else 11
+            try:
+                support=visual.confirm_sequence_work(source,asset["id"],second,cache_dir,model,radius=radius)
+            except (OSError,ValueError,RuntimeError,subprocess.TimeoutExpired):
+                report["rejected"].append({**location,"reason":"Four-frame verification unavailable"})
+                continue
+            report["events"][-1]["sequence_support"]=support
+            if not support or (first["kind"]=="quest" and support["status"]!="outcome_visible"):
+                report["rejected"].append({**location,"reason":"Four frames do not establish the proposed event"})
+                continue
             start,end=round(max(0,second-11),3),round(min(indexes[asset["id"]]["duration"],second+13),3)
             short = first["kind"] in {"quest","automation","discovery"}
             accepted.append({"id":core.candidate_id(asset,start,end,first["subject"]),"asset_id":asset["id"],
@@ -227,4 +239,5 @@ def inspect(data,indexes,candidates,cache_dir,stopped,progress, *, vision):
         if model and model not in loaded_before:
             local_ai.unload(model)
     report["corroborated_events"]=sum(event["corroborated"] for event in report["events"])
+    report["sequence_supported_clips"]=len(accepted)
     return candidates+accepted,report

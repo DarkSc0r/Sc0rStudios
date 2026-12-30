@@ -5,25 +5,27 @@ from pathlib import Path
 
 from .roadmap import digest
 
-POLICY = "studio-routine-implementation-v8"
-RECEIPT = "autonomous-standing-v8.json"
+POLICY = "studio-routine-implementation-v9"
+RECEIPT = "autonomous-standing-v9.json"
 WINDOW = 30
 FILES = {"web/app.js", "web/workspace.js", "web/style.css", "studio/scripts.py"}
 PARENTS = {"S01", "S02", "S03"}
 PRODUCTION_FILES = {
     "F03": {"studio/visual.py", "studio/footage_index.py", "studio/footage_intel.py",
-            "studio/event_sequences.py", "studio/event_eval.py"},
+            "studio/event_sequences.py", "studio/event_eval.py", "studio/edit_quality.py", "studio/annotations.py"},
     "F04": {"studio/editorial.py", "studio/jobs.py"},
     "F05": {"studio/editorial.py", "studio/media.py"},
 }
 STYLE_PARENTS = {"L01", "L03", "L04"}
 STYLE_FILE = "studio/style_import.py"
 NARRATIVE_SCOPE = ("P03.02", "0.7.0", "studio/editorial.py")
+QUALITY_SCOPES = {"R04.03", "R05.02"}
+QUALITY_FILES = {"studio/media.py", "studio/edit_quality.py"}
 ACTIVE = {"Preparing", "Running", "Reviewing"}
 FINAL = {"Checkpointed", "Set aside"}
 SCOPES = json.loads(Path(__file__).with_name("rolling_scopes.json").read_text(encoding="utf8"))
 EXACT_SCOPES = {}
-for name in ("rolling_batch_3.json", "rolling_batch_4.json", "rolling_batch_5.json", "rolling_batch_6.json", "rolling_batch_7.json", "rolling_batch_8.json"):
+for name in ("rolling_batch_3.json", "rolling_batch_4.json", "rolling_batch_5.json", "rolling_batch_6.json", "rolling_batch_7.json", "rolling_batch_8.json", "rolling_batch_9.json"):
     BATCH = json.loads(Path(__file__).with_name(name).read_text(encoding="utf8"))
     if SCOPES.keys() & BATCH.keys():
         raise ValueError("Duplicate standing scope identifier")
@@ -42,6 +44,7 @@ def fingerprint(queue, rows, checks):
                    "production_files": {parent: sorted(files) for parent, files in PRODUCTION_FILES.items()},
                    "style_parents": sorted(STYLE_PARENTS), "style_file": STYLE_FILE,
                    "narrative_scope": NARRATIVE_SCOPE,
+                   "quality_scopes": sorted(QUALITY_SCOPES), "quality_files": sorted(QUALITY_FILES),
                    "window": WINDOW, "checks": checks, "max_repairs": 2,
                    "max_anchor_bytes": 1800, "max_replacement_bytes": 2200})
 
@@ -59,7 +62,8 @@ def allowed(key, row):
     production = key in EXACT_SCOPES and row["version"] == "0.3.0" and filename in PRODUCTION_FILES.get(parent, ())
     style = key in EXACT_SCOPES and row["version"] == "0.4.0" and parent in STYLE_PARENTS and filename == STYLE_FILE
     narrative = key in EXACT_SCOPES and (row["id"], row["version"], filename) == NARRATIVE_SCOPE
-    return ((stable_ui or production or style or narrative) and row["parent_risk"] in {"low", "medium"}
+    quality = key in EXACT_SCOPES and row["version"] == "0.9.0" and row["id"] in QUALITY_SCOPES and filename in QUALITY_FILES
+    return ((stable_ui or production or style or narrative or quality) and row["parent_risk"] in {"low", "medium"}
             and row["work_type"] == "bounded_implementation" and row["preferred_routing"] == "ollama-first"
             and key.startswith(row["id"]+"-")
             and 1 <= len(edits) <= 2 and all(
@@ -78,13 +82,23 @@ def applicability(body, changes):
     return "Ready"
 
 
+def integrated_prerequisite(key,record,rows,body):
+    """A reviewed exact replacement on the current baseline can satisfy a fresh prerequisite."""
+    if record or key not in EXACT_SCOPES or body is None:
+        return False
+    child=SCOPES[key]["child"]
+    return child in rows and allowed(key,rows[child]) and applicability(body,SCOPES[key]["edits"])=="Already satisfied"
+
+
 def plan(items, rows, *, authorized, local_window, files=None):
     result = []
     for key, item in SCOPES.items():
         child = item["child"]
         record = items.get(key, {})
         saved = record.get("status")
-        waiting = [dep for dep in item["requires"] if items.get(dep, {}).get("status") != "Checkpointed"]
+        waiting = [dep for dep in item["requires"] if items.get(dep, {}).get("status") != "Checkpointed"
+                   and not (authorized and local_window and integrated_prerequisite(
+                       dep,items.get(dep),rows,(files or {}).get(SCOPES[dep]["file"])))]
         if saved in FINAL:
             status = saved
         elif not authorized:

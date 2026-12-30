@@ -1,0 +1,232 @@
+{
+  "F03.01-invalidate-quality-size": {
+    "child": "F03.01",
+    "title": "Reject a source quality probe if the recording size changes before caching",
+    "file": "studio/edit_quality.py",
+    "edits": [
+      [
+        "    if source.stat().st_mtime_ns!=stamp.st_mtime_ns:",
+        "    current=source.stat()\n    if (current.st_size,current.st_mtime_ns)!=(stamp.st_size,stamp.st_mtime_ns):"
+      ]
+    ],
+    "requires": []
+  },
+  "F03.03-merge-overlapping-holds": {
+    "child": "F03.03",
+    "title": "Merge overlapping source holds before deciding whether a marker protects the interval",
+    "file": "studio/edit_quality.py",
+    "edits": [
+      [
+        "    ranges=[]\n    cursor=start\n    for left,right in sorted(stalls):",
+        "    ranges=[]\n    merged=[]\n    for left,right in sorted(stalls):\n        if merged and left<=merged[-1][1]:\n            merged[-1]=(merged[-1][0],max(right,merged[-1][1]))\n        else:\n            merged.append((left,right))\n    cursor=start\n    for left,right in merged:"
+      ]
+    ],
+    "requires": []
+  },
+  "F03.04-approval-precision-delta": {
+    "child": "F03.04",
+    "title": "Expose how many draft suggestions were excluded from human-only scoring",
+    "file": "studio/annotations.py",
+    "edits": [
+      [
+        "    return event_eval.measured_events(scoring,predictions,tolerance=tolerance,classify=True)",
+        "    result=event_eval.measured_events(scoring,predictions,tolerance=tolerance,classify=True)\n    result[\"suggestions_excluded\"]=sum(item.get(\"status\")==\"suggestion\" for item in dataset.get(\"annotations\",[]))\n    return result"
+      ]
+    ],
+    "requires": []
+  },
+  "R04.03-trim-counter-detailed": {
+    "child": "R04.03",
+    "title": "Report total frozen and silent seconds from interval measurements",
+    "file": "studio/media.py",
+    "edits": [
+      [
+        "            \"freeze_ranges\":frozen,\"silence_ranges\":silence,\"audio_expected\":audio_expected,",
+        "            \"freeze_ranges\":frozen,\"silence_ranges\":silence,\"audio_expected\":audio_expected,\n            \"frozen_seconds\":round(sum(end-start for start,end in frozen),3),\n            \"silent_seconds\":round(sum(end-start for start,end in silence),3),"
+      ]
+    ],
+    "requires": []
+  },
+  "F03.04-visible-cue-normalization": {
+    "child": "F03.04",
+    "title": "Accept bracketed on-screen action cues without letting explanatory prose count as a quote",
+    "file": "studio/visual.py",
+    "edits": [
+      [
+        "    cue=response[\"visible_cue\"].strip().casefold()",
+        "    cue=response[\"visible_cue\"].strip().strip('[]()\"').strip().casefold()"
+      ]
+    ],
+    "requires": []
+  },
+  "F03.05-freeze-qa-explicit-missed": {
+    "child": "F03.05",
+    "title": "Report the original video asset in unavailable quality measurements",
+    "file": "studio/edit_quality.py",
+    "edits": [
+      [
+        "            proof.append({\"candidate_id\":clip[\"id\"],\"status\":\"source check unavailable\"})",
+        "            proof.append({\"candidate_id\":clip[\"id\"],\"asset_id\":clip[\"asset_id\"],\"status\":\"source check unavailable\"})"
+      ]
+    ],
+    "requires": []
+  },
+  "R05.02-cut-list-deglitch": {
+    "child": "R05.02",
+    "title": "Distinguish replay from a small continuity error at the cut boundary",
+    "file": "studio/edit_quality.py",
+    "edits": [
+      [
+        "            concerns.append({\"clip\":number,\"reason\":\"An original source interval is replayed or out of order\"})",
+        "            concerns.append({\"clip\":number,\"reason\":\"An original source interval is replayed or out of order\",\n                             \"overlap_seconds\":round(prior_end[asset]-start,3)})"
+      ]
+    ],
+    "requires": []
+  },
+  "F05.02-clip-span-marker-hit": {
+    "child": "F05.02",
+    "title": "Carry the count of source-repair splits into the editorial review summary",
+    "file": "studio/editorial.py",
+    "edits": [
+      [
+        "    plan[\"editorial_review\"] = review",
+        "    review[\"source_repair_families\"] = len({item[\"edit_family\"] for item in candidates if item.get(\"edit_family\")})\n    plan[\"editorial_review\"] = review"
+      ]
+    ],
+    "requires": []
+  },
+  "F05.03-duration-used-budget": {
+    "child": "F05.03",
+    "title": "Report how much of the target remained after evidence and continuity checks",
+    "file": "studio/editorial.py",
+    "edits": [
+      [
+        "            \"shortfall_seconds\":round(max(0,target-seconds),3),",
+        "            \"shortfall_seconds\":round(max(0,target-seconds),3),\n            \"target_fill_fraction\":round(seconds/target,4) if target else 0,"
+      ]
+    ],
+    "requires": []
+  },
+  "F05.01-clip-grade-preview-audio": {
+    "child": "F05.01",
+    "title": "Record whether a published Short still requires narration or approved audio",
+    "file": "studio/media.py",
+    "edits": [
+      [
+        "                        \"status\": \"review\" if audio_allowed else \"needs_audio\",",
+        "                        \"status\": \"review\" if audio_allowed else \"needs_audio\",\n                        \"audio_review\": (\"voiceover\" if narration else \"approved source audio\" if audio else\n                                         \"silent preview\"),"
+      ]
+    ],
+    "requires": []
+  },
+  "F03.04-real-annotation-review-interval": {
+    "child": "F03.04",
+    "title": "Keep event ranges ordered when listing draft and confirmed annotations",
+    "file": "studio/annotations.py",
+    "edits": [
+      [
+        "    items.append(item)\n    return item",
+        "    items.append(item)\n    items.sort(key=lambda row:(row[\"asset_id\"],row[\"start\"],row[\"id\"]))\n    return item"
+      ]
+    ],
+    "requires": []
+  },
+  "L01.02-preserve-style-time-source": {
+    "child": "L01.02",
+    "title": "Record a confirmed timing profile’s observed coverage alongside its reference count",
+    "file": "studio/style_import.py",
+    "edits": [
+      [
+        "    profile[\"timing_reference_clips\"] = metrics.get(\"clip_count\",0)",
+        "    profile[\"timing_reference_clips\"] = metrics.get(\"clip_count\",0)\n    profile[\"timing_reference_coverage\"] = metrics.get(\"mapped_fraction\")"
+      ]
+    ],
+    "requires": []
+  },
+  "L04.01-reference-timing-spread": {
+    "child": "L04.01",
+    "title": "Report the shortest and longest observed median shot timing in an approved style blend",
+    "file": "studio/style_import.py",
+    "edits": [
+      [
+        "    metrics[\"editor_shot_seconds_spread\"] = round(max(shot_lengths)-min(shot_lengths),3)",
+        "    metrics[\"editor_shot_seconds_spread\"] = round(max(shot_lengths)-min(shot_lengths),3)\n    metrics[\"editor_shot_seconds_min\"] = min(shot_lengths)\n    metrics[\"editor_shot_seconds_max\"] = max(shot_lengths)"
+      ]
+    ],
+    "requires": []
+  },
+  "F04.01-empty-transcript-preflight": {
+    "child": "F04.01",
+    "title": "Avoid sending an empty validated commentary transcript for a local model pass",
+    "file": "studio/jobs.py",
+    "edits": [
+      [
+        "            speech_segments += len(segments)\n            for line in segments:",
+        "            speech_segments += len(segments)\n            if not segments:\n                continue\n            for line in segments:"
+      ]
+    ],
+    "requires": []
+  },
+  "R05.02-stem-silence-eligible-warning": {
+    "child": "R05.02",
+    "title": "Expose a silent but explicitly silent preview separately from an intended audio failure",
+    "file": "studio/media.py",
+    "edits": [
+      [
+        "            \"full_track_silent\":full_track_silent,\"av_alignment\":alignment,",
+        "            \"full_track_silent\":full_track_silent,\"av_alignment\":alignment,\n            \"audio_review_status\":(\"unexpected silence\" if audio_expected and full_track_silent else\n                                   \"silent preview\" if full_track_silent else \"audible\"),"
+      ]
+    ],
+    "requires": [
+      "R04.03-trim-counter-detailed"
+    ]
+  },
+  "F03.04-source-review-gate-stats": {
+    "child": "F03.04",
+    "title": "Count four-frame rejections separately from coarse candidate changes",
+    "file": "studio/footage_intel.py",
+    "edits": [
+      [
+        "    report[\"sequence_supported_clips\"]=len(accepted)",
+        "    report[\"sequence_supported_clips\"]=len(accepted)\n    report[\"sequence_gate_rejections\"]=sum(item[\"reason\"].startswith(\"Four frames\") for item in report[\"rejected\"])"
+      ]
+    ],
+    "requires": []
+  },
+  "R04.03-certified-timing-coordinates": {
+    "child": "R04.03",
+    "title": "Compare measured stream start and end alignment in absolute milliseconds",
+    "file": "studio/edit_quality.py",
+    "edits": [
+      [
+        "            \"end_delta_seconds\":round(end,4) if end is not None else None,",
+        "            \"end_delta_seconds\":round(end,4) if end is not None else None,\n            \"largest_boundary_delta_ms\":round(max((abs(t) for t in (start,end) if t is not None),default=0)*1000,2),"
+      ]
+    ],
+    "requires": []
+  },
+  "F05.02-footage-cut-condition": {
+    "child": "F05.02",
+    "title": "Report source-supported continuation groups separately from original creator marker count",
+    "file": "studio/editorial.py",
+    "edits": [
+      [
+        "    plan[\"narrative_review\"] = arc_review(plan,sequences)",
+        "    plan[\"narrative_review\"] = arc_review(plan,sequences)\n    plan[\"narrative_review\"][\"repair_continuations\"] = sum(bool(item.get(\"continuation\")) and\n        any(clip[\"candidate_id\"]==item[\"id\"] for clip in plan[\"segments\"]) for item in candidates)"
+      ]
+    ],
+    "requires": []
+  },
+  "F03.02-variance-region-report": {
+    "child": "F03.02",
+    "title": "Record which dense contrast region produced each brief cue",
+    "file": "studio/event_sequences.py",
+    "edits": [
+      [
+        "                     \"strength\":round(lift,4),\"region\":position}",
+        "                     \"strength\":round(lift,4),\"region\":position,\n                     \"region_name\":(\"upper left\",\"upper center\",\"upper right\",\"lower right\")[position]}"
+      ]
+    ],
+    "requires": []
+  }
+}

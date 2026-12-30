@@ -30,7 +30,9 @@ def duration_review(plan):
                       "short_on_evidence" if seconds < target * .70 else "within_budget"),
             "needs_visual_review":sum(item["requires_visual_review"] for item in usable),
             "visual_review_seconds":round(sum(item["end"] - item["start"] for item in usable
-                                               if item["requires_visual_review"]), 3)}
+                                               if item["requires_visual_review"]), 3),
+            "non_visual_review_seconds":round(sum(item["end"]-item["start"] for item in usable
+                                                 if not item["requires_visual_review"]),3)}
 
 
 def coverage_alternate(data, candidates, target):
@@ -87,7 +89,9 @@ def arc_review(plan,sequences):
                         "provenance":sorted({tag for member in members for tag in member["provenance"]})})
     return {"groups":grouped,"complete_arcs":sum(item["complete_arc"] for item in grouped),
             "partial_arcs":sum(not item["complete_arc"] and bool(item["phases"]) for item in grouped),
-            "payoff_sequences":sum("payoff" in item["phases"] for item in grouped)}
+            "payoff_sequences":sum("payoff" in item["phases"] for item in grouped),
+            "multi_source_sequences":sum(len(item["provenance"])>1 for item in grouped),
+            "visual_only_sequences":sum(item["provenance"]==["visual review"] for item in grouped)}
 
 
 def plan_episode(data: dict, candidates: list[dict], should_cancel) -> dict:
@@ -139,7 +143,8 @@ def plan_episode(data: dict, candidates: list[dict], should_cancel) -> dict:
     if mode not in {"shorts","repurpose"}:
         candidates=sorted(candidates,key=lambda clip: (
             not bool(members.get(clip["id"],({},{}))[0].get("complete_arc")),
-            not bool(clip.get("marker"))))
+            not bool(clip.get("marker")),
+            members.get(clip["id"],({},{}))[1].get("phase") not in {"setup","payoff"}))
     plan = core.create_plan(data, candidates, target)
     review = duration_review(plan)
     original_arc=arc_review(plan,sequences)
@@ -175,6 +180,9 @@ def plan_episode(data: dict, candidates: list[dict], should_cancel) -> dict:
         "episode_duration": target, "pacing": preferences.get("pacing", ""),
         "editor_profile": options.get("style_editor"),
         "learned_shot_seconds": shot_seconds,
+        "learned_timing_status": ("not requested" if not options.get("style_editor") else
+                                   "no timing applied" if shot_seconds is None or mode in {"shorts","repurpose"} else
+                                   "available for eligible creator-marked footage"),
         "narration_style": preferences.get("narration_style", ""),
         "thumbnail_word_target": preferences["learned_thumbnail_words"],
         "music_gain": preferences["learned_music_gain"],

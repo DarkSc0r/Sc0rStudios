@@ -607,6 +607,8 @@ def approve(project_id: str, payload: dict):
                           "Incorrect output resolution" in output.get("technical_warnings", [])
                           for output in exports):
         raise HTTPException(400, "Resolve the export validation failure before approval")
+    if any(output.get("audio_expected",True) and output.get("full_track_silent") for output in exports):
+        raise HTTPException(400, "Expected narration or approved audio is silent. Check the mix before approval.")
     data["status"] = "approved_locally"
     data["approved_at"] = core.now()
     if data.get("broll_usage"):

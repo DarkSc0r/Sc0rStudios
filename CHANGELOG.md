@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Measure and repair frozen intervals in source footage and silent vertical drafts, preserving creator cues and local copies.
+- Report audio intent, timestamp alignment, and timeline continuity in export review.
+- Add timestamp annotation, human-only event scoring, and native four-frame review for ambiguous visual events.
+- Promote dependent local tasks from exact validated source evidence without reopening parked attempts.
+
 - Group nearby gameplay evidence into narrative sequences and keep unknown phases explicit.
 - Rescan brief interface changes at 2 fps, preserve supported payoffs in a bounded replan, and apply confirmed Style DNA shot timing to eligible edits.
 - Evaluate local event predictions against positive creator markers or fully annotated spans.

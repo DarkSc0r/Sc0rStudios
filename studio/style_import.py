@@ -146,6 +146,7 @@ def save_profile(editor: str, metrics: dict, preferences: dict, *, confirmed: bo
         raise ValueError("Choose an editor name that has a distinct file identifier")
     profile = {"schema_version":1,"editor":editor,"confirmed":True,"measured":metrics,
                "preferences":preferences,"updated_at":core.now()}
+    profile["timing_reference_clips"] = metrics.get("clip_count",0)
     core.atomic_json(path, profile)
     return profile
 
@@ -169,6 +170,8 @@ def combine_profiles(editors: list[str], *, approved: bool) -> dict:
     metrics = {"clip_count":sum(weights)}
     for key in ("mapped_fraction","median_shot_seconds","median_speed_ratio"):
         metrics[key] = round(sum(profile["measured"][key]*weight for profile,weight in zip(profiles,weights))/sum(weights),4)
+    shot_lengths = [profile["measured"]["median_shot_seconds"] for profile in profiles]
+    metrics["editor_shot_seconds_spread"] = round(max(shot_lengths)-min(shot_lengths),3)
     shared_preferences = {key:value for key,value in profiles[0]["preferences"].items()
                           if all(key in p["preferences"] and p["preferences"][key]==value for p in profiles[1:])}
     return {"editors":editors,"approved":True,"measured":metrics,"shared_preferences":shared_preferences}

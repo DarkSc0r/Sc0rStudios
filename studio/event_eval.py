@@ -55,10 +55,16 @@ def measured_events(dataset,predictions, *, tolerance=20.0, classify=False):
     for label in sorted(range(len(labels)),key=lambda item:len(reachable[item])):
         assign(label,set())
     matched=len(assigned)
+    errors=[]
+    for point,label in assigned.items():
+        item=labels[label]
+        at=points[point][2]
+        errors.append(max(item["start"]-at,at-item["end"],0))
     coverage=round(matched/len(labels),4) if labels else None
     exhaustive=dataset.get("scope_exhaustive") is True
     return {"annotation_type":dataset["annotation_type"],"label_count":len(labels),"prediction_count":len(points),
             "matched_labels":matched,"label_coverage":coverage,"tolerance_seconds":tolerance,
+            "matched_mean_error_seconds":round(sum(errors)/matched,3) if matched else None,
             "precision":round(matched/len(points),4) if points and exhaustive else None,
             "recall":coverage if exhaustive else None,
             "unmatched_predictions":len(points)-matched,"class_scored":classify}

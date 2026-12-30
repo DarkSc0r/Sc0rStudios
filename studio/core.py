@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -275,6 +276,14 @@ def probe(path: Path) -> dict:
     except (ValueError, ZeroDivisionError):
         fps = 0.0
     duration = raw.get("format", {}).get("duration") or video.get("duration") or 0
+
+    def stream_duration(stream):
+        try:
+            seconds=float(stream.get("duration"))
+        except (TypeError,ValueError):
+            return None
+        return seconds if math.isfinite(seconds) and seconds>=0 else None
+
     return {"duration": float(duration), "width": int(video.get("width") or 0),
             "height": int(video.get("height") or 0), "fps": fps,
             "video_codec": video.get("codec_name"), "audio_codec": audio[0].get("codec_name") if audio else None,
@@ -286,6 +295,8 @@ def probe(path: Path) -> dict:
             "format": raw.get("format", {}).get("format_name", ""),
             "video_start": float(video.get("start_time") or 0),
             "audio_start": float(audio[0].get("start_time") or 0) if audio else None,
+            "video_duration": stream_duration(video),
+            "audio_duration": stream_duration(audio[0]) if audio else None,
             "size": path.stat().st_size}
 
 

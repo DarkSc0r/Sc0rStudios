@@ -49,6 +49,21 @@ class RollingPolicyTests(unittest.TestCase):
         self.assertEqual(self.plan({prerequisite:{"status":"Set aside"}})[key],"Technical prerequisite")
         self.assertEqual(self.plan({prerequisite:{"status":"Checkpointed"}})[key],"Ready")
 
+    def test_fresh_integrated_prerequisite_does_not_override_a_parked_scope(self):
+        key,dependent=next((need,item_id) for item_id,item in policy.EXACT_SCOPES.items()
+                           for need in item["requires"] if need in policy.EXACT_SCOPES)
+        item=policy.EXACT_SCOPES[key]
+        records=rows()
+        record=records[item["child"]]
+        if record["parent_id"] in {"F03","F04","F05"}:
+            record["version"]="0.3.0"
+        body="\n".join(change[1] for change in item["edits"])
+        self.assertTrue(policy.integrated_prerequisite(key,None,records,body))
+        self.assertFalse(policy.integrated_prerequisite(key,{"status":"Set aside"},records,body))
+        self.assertFalse(policy.integrated_prerequisite(key,None,records,body+"\n"+body))
+        record["parent_risk"]="high"
+        self.assertFalse(policy.integrated_prerequisite(key,None,records,body))
+
     def test_no_policy_no_execution_and_high_risk_stays_for_review(self):
         key = "S02.01-job-progress"
         self.assertEqual(self.plan({},authorized=False)[key],"Policy approval required")

@@ -78,7 +78,9 @@ class FootageIndexTests(TestCase):
         with (patch.object(footage_intel,"ranked_leads",return_value=[cue,dict(cue,at=90)]),
               patch("studio.local_ai.vision_model",return_value="local-model"),
               patch("studio.local_ai._request",return_value={"models":[{"name":"local-model"}]}),
-              patch("studio.visual.confirm_progress",side_effect=[RuntimeError("Invalid result"),first,later])):
+              patch("studio.visual.confirm_progress",side_effect=[RuntimeError("Invalid result"),first,later]),
+              patch("studio.visual.confirm_sequence_work",return_value={"status":"work_visible",
+                                                                        "observation":"Pipe installation visible"})):
             clips, report = footage_intel.inspect({"assets":[asset]},{"game":{"samples":40,"duration":200}},
                                                 [],Path("."),lambda:False,lambda *_:None,vision=True)
         self.assertEqual(report["reviewed_windows"],2)

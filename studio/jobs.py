@@ -294,7 +294,10 @@ def transcription_windows(data: dict, asset: dict):
     start = core.recording_clock(asset.get("recording_start_local"))
     if start:
         for marker in core.match_markers(data):
-            elapsed = (datetime.fromisoformat(marker["at_local"]) - start).total_seconds()
+            at=core.recording_clock(marker.get("at_local"))
+            if at is None:
+                continue
+            elapsed = (at - start).total_seconds()
             if 0 <= elapsed < duration and marker["confidence"] >= .8:
                 spans.append((max(0, elapsed - 28), min(duration, elapsed + 38)))
     if not spans:
@@ -356,8 +359,11 @@ def _stage(stage: str, project_id: str, progress, should_cancel) -> None:
             discovered = core.session_marker_logs(data,core.settings().get("marker_directory"))
             if discovered:
                 markers = core.match_markers(data,discovered)
-        from . import footage_intel
+        from . import annotations, footage_intel
         found = core.candidates(data, markers=markers)
+        hand_review = core.read_json(folder/"Analysis"/"footage-annotations.json", {})
+        approved_clips = annotations.confirmed_candidates(hand_review,data["assets"])
+        found.extend(approved_clips)
         indexes, footage_reports = footage_intel.index_sources(
             data, should_cancel, lambda fraction,message: progress(fraction * .60,message))
         visual_stats = {"indexed frames":sum(index["samples"] for index in indexes.values())}
@@ -439,8 +445,12 @@ def _stage(stage: str, project_id: str, progress, should_cancel) -> None:
                 or (speech_segments == 0 and clean_seconds >= 1800)):
             found, deep_report = visual.deep_screen(data,found,folder/"Analysis"/"visual-screen",
                                                     should_cancel,progress,vision=use_vision)
+        from . import edit_quality
         found, inactive = visual.trim_inactive(data,found,should_cancel,
                                                 lambda _, message: progress(.90,message))
+        found, source_quality=edit_quality.repair_candidates(
+            data,found,folder/"Analysis"/"SourceQuality",should_cancel,
+            lambda _,message:progress(.92,message))
         deep_report["rejected"].extend(inactive)
         found.sort(key=lambda candidate: -candidate["score"])
         visual_model = None
@@ -490,10 +500,12 @@ def _stage(stage: str, project_id: str, progress, should_cancel) -> None:
             "markers_matched": sum(marker["asset_id"] is not None for marker in markers),
             "markers_unmatched": sum(marker["asset_id"] is None for marker in markers),
             "visual_screen": visual_stats,
+            "source_quality": source_quality,
             "footage_index": footage_reports,
             "discovered_logs": [path.name for path in discovered],
             "deep_screen": deep_report,
             "event_sequences": len(sequence_index),
+            "confirmed_footage_annotations":len(approved_clips),
             "complete_event_arcs": sum(sequence["complete_arc"] for sequence in sequence_index),
             "shorts_candidates": len(media.short_candidates(found, data)),
         }
@@ -618,6 +630,7 @@ def _stage(stage: str, project_id: str, progress, should_cancel) -> None:
         burn_short_captions(data, progress, should_cancel)
         core.save_project(data)
     elif stage == "qa":
+        from . import edit_quality
         if not data.get("final_video") and not data.get("shorts"):
             raise ValueError("No finished export to validate")
         plan = core.read_json(folder / "Analysis" / "plan.json", {})
@@ -632,7 +645,8 @@ def _stage(stage: str, project_id: str, progress, should_cancel) -> None:
             report["subtitles"] = media.verify_subtitles(
                 Path(data["subtitle_file"]), report["episode"]["media"]["duration"])
         for item in data.get("shorts", []):
-            result = media.verify_video(Path(item.get("captioned_video") or item["video"]), (1080, 1920))
+            result = media.verify_video(Path(item.get("captioned_video") or item["video"]), (1080, 1920),
+                                        audio_expected=item["status"]!="needs_audio")
             if item.get("subtitle_file"):
                 result["subtitles"] = media.verify_subtitles(
                     Path(item["subtitle_file"]), result["media"]["duration"])
@@ -651,6 +665,7 @@ def _stage(stage: str, project_id: str, progress, should_cancel) -> None:
             concerns.append("Check that the labeled earlier footage supports the current narration.")
         if data.get("final_video") and not data.get("subtitle_file"):
             concerns.append("The episode has no caption file.")
+        report["timeline_concerns"] = edit_quality.timeline_concerns(plan)
         report["creative_review"] = concerns
         core.atomic_json(folder / "QA" / "report.json", report)
         data["qa_report"] = str(folder / "QA" / "report.json")

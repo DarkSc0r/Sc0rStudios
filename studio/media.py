@@ -188,14 +188,23 @@ def rough_cut(data: dict, plan: dict, progress: Progress,
         duration = seg["end"] - seg["start"]
         output = clips / f"segment-{index+1:03d}.mp4"
         temp = clips / f"segment-{index+1:03d}.partial.mp4"
-        signature = [source["fingerprint"], seg["start"], duration, "rough-v2"]
+        cfg=core.settings()
+        approved_audio=cfg.get("use_source_audio") and cfg.get("source_audio_rights_confirmed")
+        audio=gameplay_audio(data,source,seg["start"],duration) if approved_audio else None
+        signature = [source["fingerprint"], seg["start"], duration, audio_signature(audio), "rough-v3"]
         sidecar, cached = render_key(output, signature)
         if not cached:
             args = ["-ss", seg["start"], "-t", duration, "-i", source["path"]]
-            if not source["media"]["audio_streams"]:
+            track="0:a:0"
+            if not audio:
                 args += ["-f", "lavfi", "-t", duration, "-i",
                          "anullsrc=channel_layout=stereo:sample_rate=48000"]
-            args += ["-map", "0:v:0", "-map", "0:a:0" if source["media"]["audio_streams"] else "1:a:0",
+                track="1:a:0"
+            elif audio[0]["id"]!=source["id"]:
+                args += ["-ss",audio[1],"-t",duration,"-i",audio[0]["path"]]
+                track="1:a:0"
+            args += ["-map", "0:v:0", "-map", track,
+                     "-af", f"aresample=48000:async=1:first_pts=0,apad=whole_dur={duration:.4f}",
                      "-vf", _video_filter(640, 360, 30), "-c:v", "libx264",
                      "-preset", "ultrafast", "-crf", "28", "-threads", "2",
                      "-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "96k",
@@ -433,7 +442,8 @@ def short_candidates(candidates: list[dict], data=None) -> list[dict]:
                 and (not clip.get("requires_visual_review") or clip.get("marker") or clip.get("corroborated"))):
             valid.append(clip)
     visual_events = set()
-    for clip in sorted(valid, key=lambda item: (-item["score"], not bool(item.get("marker")))):
+    for clip in sorted(valid,key=lambda item:(-item["score"],not bool(item.get("marker")),
+                        not 12 <= item["end"]-item["start"] <= 35)):
         subject = clip.get("visual_subject") or clip.get("label", "")
         identity = (clip.get("event_kind"), " ".join(subject.casefold().split()))
         if clip.get("corroborated") and identity in visual_events:
@@ -460,6 +470,39 @@ def short_picture(data: dict, source: dict, start: float, duration: float) -> tu
         if 0 <= start + offset and start + offset + duration <= asset["media"]["duration"]:
             matches.append((asset, start + offset))
     return matches[0] if len(matches) == 1 else (source, start)
+
+
+def trim_silent_vertical(path, duration, marker_time, progress, stopped):
+    """Repair a silent portrait draft before music, narration, or captions are attached."""
+    from . import edit_quality
+    active=path.with_name(path.stem+"-active.mp4")
+    stalls=edit_quality.source_freezes(path,0,duration,path.parent/"Quality",stopped,portrait=True)
+    parts=edit_quality.active_parts(0,duration,stalls,marker_time,minimum=2.7)
+    seconds=sum(end-start for start,end in parts)
+    if parts==[(0,duration)] or seconds<8 or len(parts)>4:
+        return path,duration,()
+    signature=[core.fingerprint(path),parts,"portrait-active-v1"]
+    sidecar,cached=render_key(active,signature)
+    if not cached:
+        if len(parts)==1:
+            labels=["0:v"]
+            filters=[]
+        else:
+            labels=[f"input{index}" for index in range(len(parts))]
+            outputs="".join(f"[{name}]" for name in labels)
+            filters=[f"[0:v]split={len(labels)}{outputs}"]
+        filters.extend(f"[{label}]trim=start={start:.4f}:end={end:.4f},setpts=PTS-STARTPTS[part{index}]"
+                       for index,(label,(start,end)) in enumerate(zip(labels,parts)))
+        selection="".join(f"[part{index}]" for index in range(len(parts)))
+        filters.append(f"{selection}concat=n={len(parts)}:v=1:a=0[v]")
+        codec,options=encode_settings()
+        temporary=active.with_suffix(".partial.mp4")
+        ffmpeg(["-i",path,"-f","lavfi","-t",seconds,"-i","anullsrc=channel_layout=stereo:sample_rate=48000",
+                "-filter_complex",";".join(filters),"-map","[v]","-map","1:a:0","-c:v",codec,*options,
+                "-c:a","aac","-t",seconds,temporary],temporary,seconds,progress,stopped)
+        os.replace(temporary,active)
+        core.atomic_json(sidecar,signature)
+    return active,seconds,parts
 
 
 def short_covers(data: dict, candidates: list[dict], progress=lambda *_: None,
@@ -507,7 +550,7 @@ def short_covers(data: dict, candidates: list[dict], progress=lambda *_: None,
         output = root / f"short-{index+1}.mp4"
         temp = root / f"short-{index+1}.partial.mp4"
         signature = [source["fingerprint"], c["start"], picture["fingerprint"], picture_start, duration,
-                     core.fingerprint(narration) if narration else None, audio_signature(audio), title, "short-v3"]
+                     core.fingerprint(narration) if narration else None, audio_signature(audio), title, "short-v4"]
         sidecar, cached = render_key(output, signature)
         if not cached:
             vf = ("[0:v]scale=1080:1080:force_original_aspect_ratio=decrease,"
@@ -535,19 +578,30 @@ def short_covers(data: dict, candidates: list[dict], progress=lambda *_: None,
                 audio_map = f"{next_input}:a:0"
             codec, opts = encode_settings()
             args += ["-filter_complex", vf, "-map", "[v]", "-map", audio_map,
-                     "-c:v", codec, *opts, "-af", "apad", "-c:a", "aac", "-b:a", "160k",
+                     "-c:v", codec, *opts, "-af", "aresample=48000:async=1:first_pts=0,apad", "-c:a", "aac", "-b:a", "160k",
                      "-t", duration, temp]
             ffmpeg(args, temp, duration,
                    lambda value, label: progress((index + value) / len(selected), label),
                    should_cancel)
             os.replace(temp, output)
             core.atomic_json(sidecar, signature)
-        cover = root / f"short-{index+1}-cover.jpg"
-        if not cover.is_file() or not cached:
-            frame(output, min(duration * 0.35, 5), cover)
         audio_allowed = bool(narration or audio)
-        results.append({"video": str(output), "source": source["path"],
+        selected_output,playback_duration,parts=output,duration,()
+        if not audio_allowed:
+            from .event_sequences import marker_pivot
+            marker_time=marker_pivot(c)-c["start"] if c.get("marker") else None
+            try:
+                selected_output,playback_duration,parts=trim_silent_vertical(
+                    output,duration,marker_time,lambda *_:None,should_cancel)
+            except (OSError,RuntimeError,ValueError):
+                pass
+        cover = root / f"short-{index+1}-cover.jpg"
+        if not cover.is_file() or not cached or selected_output!=output:
+            frame(selected_output, min(playback_duration * 0.35, 5), cover)
+        results.append({"video": str(selected_output), "source": source["path"],
                         "start": c["start"], "end": c["start"] + duration,
+                        "playback_duration":round(playback_duration,3),
+                        "retained_source_ranges":[[round(c["start"]+a,3),round(c["start"]+b,3)] for a,b in parts],
                         "status": "review" if audio_allowed else "needs_audio",
                         "cover": str(cover),
                         "title": marker_title, "marker_label": c["label"],
@@ -601,7 +655,8 @@ def caption_short(video: Path, subtitles: Path, progress, should_cancel) -> Path
 
 
 def verify_video(path: Path, expected: tuple[int, int] | None = None,
-                 expected_duration: float | None = None) -> dict:
+                 expected_duration: float | None = None, *, audio_expected=True) -> dict:
+    from . import edit_quality
     info = core.probe(path)
     warnings = []
     if expected and (info["width"], info["height"]) != expected:
@@ -614,8 +669,9 @@ def verify_video(path: Path, expected: tuple[int, int] | None = None,
         warnings.append("Audio is not AAC")
     if expected_duration is not None and abs(info["duration"] - expected_duration) > 1.0:
         warnings.append("Duration differs from the timeline by more than one second")
-    if info["audio_start"] is not None and abs(info["audio_start"] - info["video_start"]) > 0.25:
-        warnings.append("Audio/video stream starts differ by more than 250 ms")
+    alignment=edit_quality.av_alignment(info)
+    if alignment["timing_warning"]:
+        warnings.append("Audio and video timeline boundaries differ by more than 120 ms")
     silence_threshold = min(5, max(0.6, info["duration"] * 0.4))
     decode = core.run_capture([
         core.FFMPEG, "-hide_banner", "-nostats", "-i", path,
@@ -624,8 +680,10 @@ def verify_video(path: Path, expected: tuple[int, int] | None = None,
         "-f", "null", "-"], timeout=3600)
     log = decode.stderr
     black = re.findall(r"black_start:([0-9.]+).*?black_end:([0-9.]+)", log)
-    frozen = re.findall(r"freeze_start: ([0-9.]+)", log)
-    silence = re.findall(r"silence_start: ([0-9.]+)", log)
+    frozen = edit_quality.intervals(log,"freeze",info["duration"])
+    silence = edit_quality.intervals(log,"silence",info["duration"])
+    full_track_silent=bool(not info["audio_streams"] or (silence and silence[0][0]<=.05
+                                                       and silence[0][1]>=info["duration"]-.1))
     peak = re.search(r"max_volume: ([-0-9.]+) dB", log)
     if decode.returncode:
         warnings.append("Full decode failed: " + decode.stderr[-500:])
@@ -633,7 +691,9 @@ def verify_video(path: Path, expected: tuple[int, int] | None = None,
         warnings.append(f"{len(black)} black interval(s) over 1.5 seconds need review")
     if frozen:
         warnings.append(f"{len(frozen)} frozen interval(s) over 3 seconds need review")
-    if silence:
+    if audio_expected and full_track_silent:
+        warnings.append("Expected audio is missing or silent throughout")
+    elif audio_expected and silence:
         warnings.append(f"{len(silence)} long silent interval(s) need review")
     if peak and float(peak.group(1)) > -0.4:
         warnings.append("Audio peak is near digital full scale")
@@ -661,8 +721,10 @@ def verify_video(path: Path, expected: tuple[int, int] | None = None,
         if border:
             warnings.append("Persistent black top/bottom borders detected")
     return {"path": str(path), "media": info, "full_decode_passed": decode.returncode == 0,
-            "black_intervals": black, "frozen_intervals": frozen,
-            "silent_intervals": silence,
+            "black_intervals": black, "frozen_intervals": [str(start) for start,_ in frozen],
+            "silent_intervals": [str(start) for start,_ in silence],
+            "freeze_ranges":frozen,"silence_ranges":silence,"audio_expected":audio_expected,
+            "full_track_silent":full_track_silent,"av_alignment":alignment,
             "max_volume_db": float(peak.group(1)) if peak else None,
             "persistent_black_borders": border,
             "technical_warnings": warnings,

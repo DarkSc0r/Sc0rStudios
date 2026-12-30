@@ -87,6 +87,9 @@ def interface_excursions(times, frames, dimensions=DENSE_DIMENSIONS):
     for position,region in enumerate(regions):
         levels=[edges(frame,region) for frame in frames]
         for index in range(2,len(times)-3):
+            local_times=times[index-2:index+4]
+            if any(right-left > .8 for left,right in zip(local_times,local_times[1:])):
+                continue
             earlier=levels[index-2:index]
             active=levels[index:index+2]
             later=levels[index+2:index+4]
@@ -95,10 +98,14 @@ def interface_excursions(times, frames, dimensions=DENSE_DIMENSIONS):
             body=abs(sum(background[index:index+2])/2-sum(background[index-2:index])/2)
             if (lift>=.019 and min(active)>base*1.22 and lift>body+.008
                     and abs(sum(earlier)-sum(later))<=.055):
-                if any(abs(signal["at"]-times[index])<2 and signal["region"]==position for signal in result):
-                    continue
-                result.append({"at":times[index],"end":times[index+2],"signal":"brief interface contrast",
-                               "strength":round(lift,4),"region":position})
+                nearby=next((signal for signal in result if abs(signal["at"]-times[index])<2
+                             and signal["region"]==position),None)
+                cue={"at":times[index],"end":times[index+2],"signal":"brief interface contrast",
+                     "strength":round(lift,4),"region":position}
+                if not nearby:
+                    result.append(cue)
+                elif cue["strength"]>nearby["strength"]:
+                    nearby.update(cue)
     return result
 
 
@@ -132,8 +139,12 @@ def evidence_sources(clip):
     sources=[]
     if clip.get("marker"):
         sources.append("creator marker")
+    elif clip.get("continuation") and clip.get("edit_family"):
+        sources.append("related source range")
     if any(text.startswith("Transcript:") for text in clip.get("evidence",[])):
         sources.append("commentary")
+    if clip.get("human_annotation"):
+        sources.append("human annotation")
     if clip.get("requires_visual_review") or clip.get("corroborated"):
         sources.append("visual review")
     return sources
