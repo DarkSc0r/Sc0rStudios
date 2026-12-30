@@ -90,3 +90,12 @@ class RollingPolicyTests(unittest.TestCase):
             self.assertFalse(policy.approved(base,queue,records,["studio-unittest"]))
             records["S02.01"]["parent_risk"] = "high"
             self.assertFalse(policy.approved(base,queue,records,checks))
+
+
+class ScopeDependencyTests(unittest.TestCase):
+    def test_rejects_cycle_or_missing_prerequisite(self):
+        for scopes in ({"a":{"requires":["missing"]}},
+                       {"a":{"requires":["b"]},"b":{"requires":["a"]}}):
+            with self.assertRaisesRegex(ValueError, "prerequisite"):
+                policy.validate_dependencies(scopes)
+        policy.validate_dependencies({"a":{"requires":["b"]},"b":{"requires":[]}})

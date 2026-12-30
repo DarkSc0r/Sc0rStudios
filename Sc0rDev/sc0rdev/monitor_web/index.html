@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#141618">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>Sc0rDev</title>
+  <link rel="stylesheet" href="/monitor.css">
+  <link rel="manifest" href="/monitor.webmanifest">
+  <link rel="icon" href="/monitor-icon.svg">
+  <script src="/status.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<aside>
+  <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span><span>Sc0rDev<small>DEVELOPMENT MONITOR</small></span></a>
+  <nav aria-label="Monitor pages">
+    <a href="/"><span aria-hidden="true">▦</span> Overview</a>
+    <a href="/queue"><span aria-hidden="true">≡</span> Development queue</a>
+    <a href="/roadmap"><span aria-hidden="true">◇</span> Roadmap</a>
+    <a href="/activity"><span aria-hidden="true">∿</span> Live activity</a>
+    <a href="/checkpoints"><span aria-hidden="true">✓</span> Checkpoints</a>
+    <a href="/models"><span aria-hidden="true">◈</span> Model performance</a>
+    <a href="/resources"><span aria-hidden="true">▥</span> System resources</a>
+    <a href="/settings"><span aria-hidden="true">⚙</span> Settings</a>
+  </nav>
+</aside>
+<div class="surface">
+  <header><div><span class="trail">Sc0rDev / Monitor</span><h1 id="title"></h1></div>
+    <div class="signal"><span id="connection" role="status">Connecting</span><small id="sample"></small></div></header>
+  <main id="main" tabindex="-1">
+    <div id="tools" hidden><label for="search">Search this page</label><input type="search" id="search"></div>
+    <div id="view"><p>Waiting for the first status sample.</p></div>
+    <section id="controls" hidden><h2>Worker controls</h2>
+      <button type="button" id="start" hidden>Start autonomous development</button>
+      <button type="button" id="pause" hidden>Pause</button>
+      <button type="button" id="resume" hidden>Resume</button>
+      <p role="status" id="action"></p>
+    </section>
+  </main>
+</div>
+</body>
+</html>

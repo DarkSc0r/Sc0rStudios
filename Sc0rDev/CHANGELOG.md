@@ -1,3 +1,8 @@
+# 0.3.0-beta.1
+
+- Add an industrial eight-page monitor with mobile navigation, measured resource graphs, searchable review history and a home-screen manifest.
+- Keep formal roadmap verification separate from task checkpoints and redact failure details in remote views.
+
 # Changelog
 
 ## 0.2.0-beta.1

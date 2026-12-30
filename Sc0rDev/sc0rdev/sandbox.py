@@ -22,6 +22,7 @@ POLICY = ("--network=none", "--read-only", "--cap-drop=ALL",
           "--log-driver=none", "--ipc=private",
           "--tmpfs=/tmp:rw,noexec,nosuid,nodev,size=256m,mode=1777")
 CHECKS = {"studio-unittest","studio-browser"}
+MONITOR_BROWSER_FILES = ("index.html", "status.js", "monitor.css")
 MAX_SNAPSHOT = 16 * 1024 * 1024
 PROBE = r"""
 import os, pathlib, socket
@@ -222,6 +223,15 @@ class Docker:
             source = directory/"input"
             source.mkdir()
             proof["snapshot_sha256"] = snapshot(tree,source)
+            if check == "studio-browser":
+                # Only the monitor shipped with the trusted runner is checked here.
+                # Do not copy any files from the candidate toolkit or private state.
+                monitor = Path(__file__).with_name("monitor_web")
+                if monitor.is_dir():
+                    target = source / "monitor-ui"
+                    target.mkdir()
+                    for name in MONITOR_BROWSER_FILES:
+                        (target / name).write_text(repository.read(monitor / name), encoding="utf8")
             if invariant and check != "studio-unittest":
                 raise Blocked("Only the isolated unit runner accepts development invariants")
             code,out = self._execute(directory,RUN_BROWSER if check == "studio-browser" else RUN_TESTS,self.timeout)

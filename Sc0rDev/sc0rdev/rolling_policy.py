@@ -5,8 +5,8 @@ from pathlib import Path
 
 from .roadmap import digest
 
-POLICY = "studio-routine-implementation-v11"
-RECEIPT = "autonomous-standing-v11.json"
+POLICY = "studio-routine-implementation-v12"
+RECEIPT = "autonomous-standing-v12.json"
 WINDOW = 30
 FILES = {"web/app.js", "web/workspace.js", "web/style.css", "studio/scripts.py"}
 PARENTS = {"S01", "S02", "S03"}
@@ -30,12 +30,34 @@ ACTIVE = {"Preparing", "Running", "Reviewing"}
 FINAL = {"Checkpointed", "Set aside"}
 SCOPES = json.loads(Path(__file__).with_name("rolling_scopes.json").read_text(encoding="utf8"))
 EXACT_SCOPES = {}
-for name in ("rolling_batch_3.json", "rolling_batch_4.json", "rolling_batch_5.json", "rolling_batch_6.json", "rolling_batch_7.json", "rolling_batch_8.json", "rolling_batch_9.json", "rolling_batch_10.json", "rolling_batch_11.json"):
+for name in ("rolling_batch_3.json", "rolling_batch_4.json", "rolling_batch_5.json", "rolling_batch_6.json", "rolling_batch_7.json", "rolling_batch_8.json", "rolling_batch_9.json", "rolling_batch_10.json", "rolling_batch_11.json", "rolling_batch_12.json"):
     BATCH = json.loads(Path(__file__).with_name(name).read_text(encoding="utf8"))
     if SCOPES.keys() & BATCH.keys():
         raise ValueError("Duplicate standing scope identifier")
     SCOPES.update(BATCH)
     EXACT_SCOPES.update(BATCH)
+
+
+def validate_dependencies(scopes):
+    """Reject unknown and circular standing-scope prerequisites at startup."""
+    visited, active = set(), set()
+
+    def check(key):
+        if key not in scopes or key in active:
+            raise ValueError("Invalid standing-scope prerequisite: " + key)
+        if key in visited:
+            return
+        active.add(key)
+        for dependency in scopes[key]["requires"]:
+            check(dependency)
+        active.remove(key)
+        visited.add(key)
+
+    for key in scopes:
+        check(key)
+
+
+validate_dependencies(SCOPES)
 
 
 def scope(key):

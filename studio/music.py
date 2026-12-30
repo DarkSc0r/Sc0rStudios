@@ -190,7 +190,8 @@ def choose(data: dict, duration: float = 0) -> dict | None:
         coverage = min(1, track["duration"]/max(duration, 1))
         return (3*(tone.casefold() == mood) + 2*bool(mood and mood in preference) + pace_score
                 + coverage + .5*track.get("favorite", False) - .12*len(track.get("usage", [])))
-    return max(eligible, key=rank, default=None)
+    return max(eligible, key=lambda track: (rank(track), -len(track.get("usage") or []),
+                                             track.get("id", "")), default=None)
 
 
 def mix(data: dict, source: Path, progress, should_cancel) -> Path:

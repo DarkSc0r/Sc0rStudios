@@ -1,5 +1,12 @@
 # Sc0rDev checkpoint
 
+## 0.3.0 monitor and development contracts
+
+- Run the local monitor on its existing loopback endpoint. The private HTTPS route keeps owner checks and starts read-only unless remote controls are explicitly enabled. The manifest supports adding the online monitor to a home screen. It does not store or serve stale private data offline.
+- Source mapping contract for the timeline editor: a picture edit references an asset ID and a half-open source interval. The read view projects each source marker into every selected occurrence and merges overlapping source ranges when computing usage. Split, ripple and persisted edits still need independently reviewed mutation contracts with render and undo acceptance.
+- Style DNA exchange contract: keep original and edit coordinates separate. Primary-picture imports require continuous validated cut ranges and explicit reel mappings. Mixed audio, retimes and real editor round trips remain separate acceptance items.
+- The v12 worker checks the reviewed slice dependency graph for missing and circular edges before dispatch. Four new backend slices cover marker lookup, media coverage, publishing chapter status and reference source reuse.
+
 The toolkit delegated planning, exact edits and self-review to local Ollama. A small import documentation improvement was generated entirely by Qwen 3.5 and selected after human-readable diff review. A second model produced the same text and its worktree was rolled back without touching Studio. The CSS proposal remains quarantined since static checks are not a browser execution test.
 
 Codex implemented the runner, repaired the isolated baseline environment, reviewed the patch, and prepared the Git checkpoint. Model delegation removed manual document authoring for the proof task. The failed initial baseline setup required engineering intervention. See MODEL_BENCHMARKS.md.

@@ -78,6 +78,8 @@ def import_temporal_suggestions(dataset, rows):
         if key in known:
             continue
         clock = row.get("frame_times") or [row["at"]]
+        if "window_start" in row and "window_end" in row:
+            clock = [row["window_start"], row["window_end"]]
         kind = aliases.get(row.get("kind"), row.get("kind"))
         item = add_annotation(
             dataset, asset_id=row["asset_id"], start=min(clock), end=max(clock),

@@ -9,7 +9,9 @@ from . import core
 
 def _stamp(seconds: float) -> str:
     seconds = int(seconds)
-    return f"{seconds // 60:02d}:{seconds % 60:02d}"
+    hours, tail = divmod(seconds, 3600)
+    minutes, seconds = divmod(tail, 60)
+    return f"{hours}:{minutes:02d}:{seconds:02d}" if hours else f"{minutes:02d}:{seconds:02d}"
 
 
 def generate(data: dict, plan: dict, final_video: Path | None = None) -> dict:
@@ -35,7 +37,8 @@ def generate(data: dict, plan: dict, final_video: Path | None = None) -> dict:
     if plan.get("segments"):
         cursor = 0.0
         for index, segment in enumerate(plan["segments"]):
-            chapters.append({"time": _stamp(cursor), "label": segment["label"][:58]})
+            visible = "Footage to review" if segment.get("requires_visual_review") else segment["label"]
+            chapters.append({"time": _stamp(cursor), "label": " ".join(visible.split())[:58] or "Untitled chapter"})
             cursor += measured[index] if precise else segment["end"] - segment["start"]
     description_parts = [f"{title} | {series.get('name', 'Gaming series')}"]
     if rules:

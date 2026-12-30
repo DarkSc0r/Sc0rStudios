@@ -88,4 +88,5 @@ def review(source,asset_id,center,cache_dir,model, *, radius=11, work_only=False
     decision = evaluate(result)
     if work_only and decision["selection"] == "outcome_to_review":
         decision.update(selection="review", reason="A work-only rescan does not verify machine output")
-    return {**decision,"frame_times":moments}
+    return {**decision, "frame_times": moments,
+            "window_start": min(moments), "window_end": max(moments)}

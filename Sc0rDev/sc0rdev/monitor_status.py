@@ -85,6 +85,7 @@ def snapshot(base, endpoint="http://127.0.0.1:11434"):
     last_session = max(live or sessions,key=lambda s:s.get("heartbeat",0),default={})
     tasks = []
     model_work = Counter()
+    models = {}
     escalations = []
     for folder in (base,base/"unattended-s01",base/"review-v020",base/"autonomous"):
         if not folder.is_dir():
@@ -106,7 +107,18 @@ def snapshot(base, endpoint="http://127.0.0.1:11434"):
                     if type(seconds) in (int,float) and 0 <= seconds <= 10000:
                         model_work["seconds"] += seconds
                         model_work["attempts"] += 1
-                        model_work["passed"] += attempt.get("outcome")=="passed"
+                        passed = attempt.get("outcome") == "passed"
+                        model_work["passed"] += passed
+                        name = attempt.get("model")
+                        if isinstance(name, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,79}", name):
+                            row = models.setdefault(name, Counter())
+                            row["attempts"] += 1
+                            row["passed"] += passed
+                            row["seconds"] += seconds
+                            for field in ("output_tokens", "load_seconds"):
+                                value = attempt.get(field)
+                                if type(value) in (int, float) and 0 <= value <= 1_000_000:
+                                    row[field] += value
             if stage in {"Failed","Blocked","Escalated"}:
                 escalations.append({"id":ident,"stage":stage})
     tasks.sort(key=lambda item:item["updated"],reverse=True)
@@ -114,6 +126,8 @@ def snapshot(base, endpoint="http://127.0.0.1:11434"):
               and task["stage"] in {"Planning","Implementing","Repairing","Testing","Reviewing","Deferred"}]
     roadmap = []
     ready = []
+    membership = {child: key.removeprefix("GATE-") for key, node in queue.nodes.items()
+                  if node["kind"] == "gate" for child in node["source"].get("tasks", [])}
     for key,node in queue.nodes.items():
         entry = queue.entries.get(key,{})
         blockers = queue.blockers(key)
@@ -130,7 +144,9 @@ def snapshot(base, endpoint="http://127.0.0.1:11434"):
             status = "Blocked"
         else:
             status = "Unverified"
-        roadmap.append({"id":key,"kind":node["kind"],"status":status,"blocked_by":blockers})
+        roadmap.append({"id":key,"kind":node["kind"],"status":status,"blocked_by":blockers,
+                        "title": str(node["source"].get("title") or node["source"].get("name") or key)[:160],
+                        "version": membership.get(key, key.removeprefix("GATE-"))})
     events = [{"id":identifier(row.get("id")),"activity":EVENTS[row["event"]],"at":timestamp(row.get("at"))}
               for row in queue.state["events"][-30:] if row.get("event") in EVENTS]
     events.extend({"id":item["id"],"activity":item["stage"],"at":item["updated"]}
@@ -169,18 +185,35 @@ def snapshot(base, endpoint="http://127.0.0.1:11434"):
                 "scoped":len(batch),"eligible":available.get("Ready",0)}
     rank = {task["id"]:task["updated"] for task in tasks}
     history = [
-        {"id":item["id"],"status":item["status"],"commit":item["commit"],
+        {"id":item["id"],"status":item["status"],"commit":item["commit"],"title":item["title"],
          "at":rank.get("auto-"+item["id"].lower().replace(".","-"))}
         for item in auto["items"] if item["status"] in outcomes
     ]
     history.sort(key=lambda item:item["at"] or 0,reverse=True)
+    for row in history:
+        if row["status"] != "Set aside" or not identifier(row["id"]):
+            continue
+        failure = read(base/"autonomous"/(row["id"]+"-escalation.json"),base)
+        reason = failure.get("reason","")
+        # Keep model text, logs, source and paths out of the remote response.
+        categories = (
+            ("Local review", "Local review did not approve the patch"),
+            ("Sandbox", "Docker validation did not pass"),
+            ("Resource", "Insufficient resources or worker availability"),
+            ("Prepared", "The prepared scope no longer matched its baseline"),
+        )
+        row["failure"] = next((label for prefix,label in categories if isinstance(reason,str)
+                               and reason.startswith(prefix)), "Requires local review")
     worker_status = last_session.get("status")
     idle_messages = {"Waiting for eligible work":"Waiting for eligible work",
                      "Waiting for resources":"Waiting for CPU, memory or disk headroom",
                      "Waiting for another local worker":"Waiting for the current local job",
                      "Standing policy approval required":"Waiting for an authorized scope",
                      "Starting":"Starting and checking Docker isolation"}
-    return {"updated":now,"paused":queue.state["paused"],"session":{
+    published = read(base/"monitor-public-checkpoints.json",base).get("commits", [])
+    safe_public = [commit for commit in published[:12] if isinstance(commit,str)
+                   and re.fullmatch(r"[a-f0-9]{40}",commit)] if isinstance(published,list) else []
+    return {"updated":now,"paused":queue.state["paused"],"public_checkpoints":safe_public,"session":{
              "status":"Paused" if queue.state["paused"] and not any(s.get("mode")=="review" for s in live)
              else "Active" if active or working or any(s.get("status")=="Running" for s in live)
              else "Idle" if live else "Watcher offline",
@@ -189,7 +222,8 @@ def snapshot(base, endpoint="http://127.0.0.1:11434"):
              "last_activity":last_activity or None,"watcher_online":any(s.get("mode") in {"watcher","autonomous"} for s in live)},
             "worker_detail":idle_messages.get(worker_status,"Worker is between tasks") if live and not active
                             and not queue.state["paused"] else "",
-            "queue_progress":progress,"history":history[:40],"development_active":working,
+            "queue_progress":progress,"history":history,"development_active":working,
+            "model_performance":[{"name":name,**values} for name,values in sorted(models.items())],
             "implementation_benchmark":{"inference_seconds":round(model_work["seconds"],1),
                                         "attempts":model_work["attempts"],"passed":model_work["passed"]},
             "autonomous":auto,"ready":ready,"review_remaining":len(set(SCOPES)-set(review.get("items",{}))) if review else 0,

@@ -1,0 +1,52 @@
+{
+  "T03.01-marker-boundary-search": {
+    "child": "T03.01",
+    "title": "Use logarithmic boundary lookup for dense source markers",
+    "file": "studio/timeline.py",
+    "edits": [
+      [
+        "        left = bisect_right(clock, start)\n        while left and clock[left-1] == start:\n            left -= 1\n        right = bisect_right(clock, end)\n        while right and clock[right-1] == end:\n            right -= 1",
+        "        import bisect\n        left = bisect.bisect_left(clock, start)\n        right = bisect.bisect_left(clock, end)"
+      ]
+    ],
+    "requires": []
+  },
+  "M02.04-include-unused-originals": {
+    "child": "M02.04",
+    "title": "Include unused source videos in the media usage report",
+    "file": "studio/timeline.py",
+    "edits": [
+      [
+        "    return result",
+        "    for asset in assets:\n        if asset.get(\"kind\") == \"video\" and asset[\"id\"] not in used:\n            duration = durations.get(asset[\"id\"])\n            result[\"sources\"].append({\"asset_id\": asset[\"id\"], \"name\": names[asset[\"id\"]],\n                                      \"unique_seconds\": 0, \"shot_count\": 0,\n                                      \"unused_seconds\": duration if _time(duration) else None})\n    return result"
+      ]
+    ],
+    "requires": [
+      "M02.04-source-coverage"
+    ]
+  },
+  "C04.02-empty-plan-chapters": {
+    "child": "C04.02",
+    "title": "Explain why a publishing draft has no chapter timings before the first cut",
+    "file": "studio/publishing.py",
+    "edits": [
+      [
+        "        \"chapters_note\": \"Timed from rendered segments; review chapter names\" if precise else\n                         \"Provisional timings; retimestamp against final rendered video\",",
+        "        \"chapters_note\": (\"Timed from rendered segments; review chapter names\" if precise else\n                          \"Provisional timings; retimestamp against final rendered video\" if chapters else\n                          \"Create a first cut to generate draft chapters\"),"
+      ]
+    ],
+    "requires": []
+  },
+  "L03.01-source-reuse-frequency": {
+    "child": "L03.01",
+    "title": "Report mapped source reuse separately from unique coverage",
+    "file": "studio/style_reference.py",
+    "edits": [
+      [
+        "            \"unique_source_seconds\": kept, \"decisions\": dict(counts)}",
+        "            \"unique_source_seconds\": kept,\n            \"reused_source_seconds\": {source: round(max(0, sum(end-start for start,end in intervals)\n                                                        - kept[source]), 3)\n                                      for source, intervals in reuse.items()},\n            \"decisions\": dict(counts)}"
+      ]
+    ],
+    "requires": []
+  }
+}

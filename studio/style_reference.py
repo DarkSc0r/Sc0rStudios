@@ -56,4 +56,6 @@ def summarize(cut_duration: float, sources: dict[str, float], spans: list[dict])
             "median_shot_seconds": round(median(seconds), 3),
             "median_speed_ratio": round(median(speeds), 3),
             "unmapped_seconds": round(sum(gaps), 3),
+            "longest_unmapped_seconds": round(max(gaps, default=0), 3),
+            "unmapped_interval_count": len(gaps),
             "unique_source_seconds": kept, "decisions": dict(counts)}

@@ -49,4 +49,14 @@ def picture_index(plan, assets, markers):
             edge = max(edge, end)
         result["sources"].append({"asset_id": asset, "name": names.get(asset, "Missing asset"),
                                   "unique_seconds": round(covered, 3), "shot_count": len(intervals)})
+    selected = {(shot["asset_id"], marker["source_time"]) for shot in result["shots"] for marker in shot["markers"]}
+    result["unselected_markers"] = [
+        {"asset_id": asset, "source_time": marker["offset"], "label": marker.get("label", "Marker")}
+        for asset, rows in marks.items() for marker in rows
+        if (asset, marker["offset"]) not in selected
+    ]
+    durations = {asset["id"]: (asset.get("media") or {}).get("duration") for asset in assets}
+    for row in result["sources"]:
+        duration = durations.get(row["asset_id"])
+        row["unused_seconds"] = round(max(0, duration-row["unique_seconds"]), 3) if _time(duration) else None
     return result

@@ -225,5 +225,61 @@ with sync_playwright() as pw:
 
     assert not errors, errors
     print("Studio Chromium: named navigation, Enter/Space, canceled dirty navigation, current-page state and four viewport checks passed.")
+    monitor = Path("/sc0r-input/monitor-ui")
+    if monitor.is_dir():
+        public = browser.new_page(viewport={"width":360,"height":800})
+        public.set_default_timeout(6000)
+        status = {"updated":1800000000,"paused":False,"controls":False,"autonomous_local":False,
+            "session":{"status":"Idle","runtime_seconds":135,"watcher_online":True},
+            "autonomous":{"items":[],"availability":{"Checkpointed":3,"Ready":2},
+                "workload":{"ready":2,"estimated_ready_seconds":65,"samples":4},"running":True},
+            "roadmap":[{"id":"GATE-0.3.0","kind":"gate","status":"Release hold","version":"0.3.0","title":"Production"},
+                {"id":"F03","kind":"task","status":"Blocked","version":"0.3.0","title":"Footage intelligence","blocked_by":["F02"]}],
+            "queue_progress":{"completed":3,"scoped":5},"development_active":[],"active":[],
+            "history":[{"id":"fixture-search","title":"Validate a timeline","status":"Set aside","failure":"Local review rejected"}],
+            "resources":{"cpu_percent":19},"samples":[{"at":1800000000,"cpu_percent":19},{"at":1800000008,"cpu_percent":25}]}
+        outage = [False]
+        def monitor_route(request):
+            path = urlsplit(request.request.url).path
+            if path == "/api/status":
+                if outage[0]:
+                    request.fulfill(status=503)
+                else:
+                    request.fulfill(json=status)
+            else:
+                name,mime = {"/status.js":("status.js","text/javascript"),"/monitor.css":("monitor.css","text/css"),
+                    "/monitor-icon.svg":("monitor-icon.svg","image/svg+xml"),
+                    "/monitor.webmanifest":("monitor.webmanifest","application/manifest+json")}.get(path,("index.html","text/html"))
+                path = monitor/name
+                request.fulfill(content_type=mime,body=path.read_bytes()) if path.is_file() else request.fulfill(status=404)
+        public.route("http://monitor.test/**",monitor_route)
+        public.goto("http://monitor.test/")
+        expect(public.get_by_role("heading",name="Overview")).to_be_visible()
+        expect(public.get_by_role("status").first).to_have_text("Connected")
+        expect(public.get_by_role("button",name="Pause")).to_be_hidden()
+        assert public.evaluate("document.documentElement.scrollWidth === innerWidth")
+        public.keyboard.press("Tab")
+        expect(public.get_by_role("link",name="Skip to content")).to_be_focused()
+        public.get_by_role("link",name="Roadmap").click()
+        public.get_by_text("0.3.0",exact=False).last.click()
+        expect(public.get_by_text("Footage intelligence")).to_be_visible()
+        public.get_by_role("link",name="Checkpoints").click()
+        public.get_by_role("searchbox").fill("nonexistent")
+        expect(public.get_by_text("No matching entries")).to_be_visible()
+        public.get_by_role("searchbox").fill("timeline")
+        expect(public.get_by_text("Local review rejected")).to_be_visible()
+        public.set_viewport_size({"width":1440,"height":900})
+        public.get_by_role("link",name="System resources").click()
+        expect(public.get_by_text("19%",exact=True)).to_be_visible()
+        expect(public.get_by_text("GPU busiest engine")).to_be_visible()
+        expect(public.locator("svg polyline")).to_have_count(1)
+        assert public.evaluate("document.documentElement.scrollWidth === innerWidth")
+        public.evaluate("Object.defineProperty(navigator, 'onLine', {value:true, configurable:true})")
+        outage[0] = True
+        expect(public.get_by_role("status").first).to_have_text("Connection lost",timeout=12000)
+        outage[0] = False
+        status["resources"]["cpu_percent"] = 26
+        expect(public.get_by_text("26%",exact=True)).to_be_visible(timeout=12000)
+        print("Sc0rDev monitor: phone and desktop layout, keyboard entry, roadmap, search, real-sample graph, read-only controls, loss and recovery passed.")
     browser.close()
 """
