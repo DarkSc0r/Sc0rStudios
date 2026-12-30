@@ -4,8 +4,9 @@ from __future__ import annotations
 from collections import Counter
 from pathlib import Path
 import subprocess
+import time
 
-from . import core, footage_index, local_ai, media, visual
+from . import core, event_sequences, footage_index, local_ai, media, visual
 
 REVIEW_LIMIT = 12
 MIN_REVIEW_SEPARATION = 32
@@ -16,7 +17,10 @@ def source_recordings(data):
               and asset.get("role") not in {"vertical","replay"}
               and asset.get("media",{}).get("duration",0) >= 14]
     primary = [asset for asset in videos if asset.get("role") in {"clean","gameplay","clip"}]
-    return primary or videos
+    chosen = {}
+    for asset in primary or videos:
+        chosen.setdefault(asset.get("fingerprint") or asset["id"],asset)
+    return list(chosen.values())
 
 
 def idle_spans(states):
@@ -51,6 +55,9 @@ def ranked_leads(indexes,candidates, *, limit=REVIEW_LIMIT):
                 continue
             marked = any(clip.get("marker") and clip["start"]-12 <= at <= clip["end"]+12 for clip in support)
             spoken = any(not clip.get("marker") and clip["start"] <= at <= clip["end"] for clip in support)
+            recurrence = sum(state=="recurrent" and abs(second-at)<=12 for second,state,_ in index["states"])
+            if recurrence >= 2 and not (marked or spoken):
+                continue
             score = event["strength"] + kinds.get(event["signal"],0) + .17*marked + .09*spoken
             queued.append((score,asset_id,at,event,marked,spoken))
     selected, buckets, fingerprints = [], set(), set()
@@ -89,9 +96,48 @@ def index_sources(data,stopped,progress):
         reports.append({"asset_id":asset["id"],"source":asset["name"],"status":"indexed",
                         **{key:index[key] for key in ("key","duration","chunks","samples","largest_gap","cadence_coverage","proxy_bytes")},
                         "proxy_signals":len(index["signals"]),"cached":cached,
+                        "uncovered_seconds":index.get("uncovered_seconds",0),
+                        "oversized_gaps":index.get("oversized_gaps",0),
                         "idle_seconds":round(sum(end-start for start,end in idle_spans(index["states"])),2),
                         "observations":dict(Counter(state for _,state,_ in index["states"]))})
     return indexes,reports
+
+
+def adaptive_review(assets,indexes,candidates,leads,cache_dir,stopped):
+    dense,notes=[],[]
+    for window in event_sequences.rescans(indexes,candidates,leads):
+        if stopped():
+            raise media.Cancelled()
+        asset=assets[window["asset_id"]]
+        try:
+            result=event_sequences.scan_window(asset,window,cache_dir,stopped)
+        except (OSError,RuntimeError,ValueError):
+            notes.append({**window,"status":"unavailable"})
+            continue
+        notes.append({**window,"status":"scanned",**result})
+        for signal in result["signals"]:
+            at=signal["at"]
+            if at<3 or at+3>indexes[asset["id"]]["duration"]:
+                continue
+            dense.append({**signal,"asset_id":asset["id"],"dense":True})
+    appended=[]
+    refined=set()
+    for lead in sorted(dense,key=lambda item:(-item["strength"],item["asset_id"],item["at"])):
+        nearby=[item for item in leads if item["asset_id"]==lead["asset_id"]
+                and abs(item["at"]-lead["at"])<7]
+        if any(item["asset_id"]==lead["asset_id"] and abs(item["at"]-lead["at"])<7 for item in appended):
+            continue
+        if nearby:
+            at=min(nearby,key=lambda item:abs(item["at"]-lead["at"]))["at"]
+            key=(lead["asset_id"],at)
+            if key in refined:
+                continue
+            refined.add(key)
+            lead={**lead,"refines_at":at}
+        appended.append(lead)
+        if len(appended)==3:
+            break
+    return appended,notes
 
 
 def inspect(data,indexes,candidates,cache_dir,stopped,progress, *, vision):
@@ -99,6 +145,13 @@ def inspect(data,indexes,candidates,cache_dir,stopped,progress, *, vision):
     report={"ran":True,"windows":len(leads),"indexed_samples":sum(index["samples"] for index in indexes.values()),
             "reviewed_windows":0,"events":[],"rejected":[]}
     assets={asset["id"]:asset for asset in data["assets"]}
+    scan_start=time.monotonic()
+    added,windows=adaptive_review(assets,indexes,candidates,leads,cache_dir,stopped)
+    report["adaptive_scan_seconds"]=round(time.monotonic()-scan_start,3)
+    report["adaptive_windows"]=windows
+    report["adaptive_leads"]=len(added)
+    leads.extend(added)
+    report["windows"]=len(leads)
     model=None
     if vision:
         try:
@@ -121,6 +174,8 @@ def inspect(data,indexes,candidates,cache_dir,stopped,progress, *, vision):
             asset=assets[lead["asset_id"]]
             second=lead["at"]
             location={"source":asset["name"],"at":second,"signal":lead["signal"]}
+            if "refines_at" in lead:
+                location["refines_at"]=lead["refines_at"]
             if not model:
                 report["rejected"].append({**location,"reason":"Local semantic review unavailable"})
                 continue
@@ -128,8 +183,12 @@ def inspect(data,indexes,candidates,cache_dir,stopped,progress, *, vision):
             progress(report["reviewed_windows"]/max(1,len(leads)),"Reviewing indexed gameplay changes")
             source=Path(asset["path"])
             try:
-                first=visual.confirm_progress(source,asset["id"],second,cache_dir,model,detail=True)
-                second_view=visual.confirm_progress(source,asset["id"],second,cache_dir,model,spread=11,detail=True) if first else None
+                if lead.get("dense"):
+                    first=visual.confirm_progress(source,asset["id"],second,cache_dir,model,spread=1,detail=True)
+                    second_view=visual.confirm_progress(source,asset["id"],second,cache_dir,model,spread=2,detail=True) if first else None
+                else:
+                    first=visual.confirm_progress(source,asset["id"],second,cache_dir,model,detail=True)
+                    second_view=visual.confirm_progress(source,asset["id"],second,cache_dir,model,spread=11,detail=True) if first else None
             except (OSError,ValueError,RuntimeError,subprocess.TimeoutExpired) as error:
                 report["rejected"].append({**location,"reason":"Local visual comparison failed"})
                 failures += 1

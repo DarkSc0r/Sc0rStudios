@@ -128,8 +128,10 @@ def match_edits(reference: Path, sources: dict[str, Path], cuts: list[dict], win
 
 def compare_metrics(reference, studio):
     keys = ("mapped_fraction", "median_shot_seconds", "median_speed_ratio", "unmapped_seconds")
-    return {key:{"reference":reference[key],"studio":studio[key],
-                 "difference":round(studio[key]-reference[key],4)} for key in keys}
+    result = {key:{"reference":reference[key],"studio":studio[key],
+                   "difference":round(studio[key]-reference[key],4)} for key in keys}
+    result["mapped_fraction"]["difference_percentage_points"] = round(result["mapped_fraction"]["difference"]*100,2)
+    return result
 
 
 def save_profile(editor: str, metrics: dict, preferences: dict, *, confirmed: bool) -> dict:
@@ -142,7 +144,8 @@ def save_profile(editor: str, metrics: dict, preferences: dict, *, confirmed: bo
     previous = core.read_json(path, {})
     if previous and previous["editor"] != editor:
         raise ValueError("Choose an editor name that has a distinct file identifier")
-    profile = {"editor":editor,"confirmed":True,"measured":metrics,"preferences":preferences,"updated_at":core.now()}
+    profile = {"schema_version":1,"editor":editor,"confirmed":True,"measured":metrics,
+               "preferences":preferences,"updated_at":core.now()}
     core.atomic_json(path, profile)
     return profile
 
@@ -178,6 +181,19 @@ def approved_preferences(editor: str) -> dict:
     keys = {"pacing","narration_style","humor"}
     return {key:value.strip()[:200] for key,value in profile.get("preferences",{}).items()
             if key in keys and isinstance(value,str) and value.strip()}
+
+
+def approved_shot_seconds(editor: str) -> float | None:
+    approved_preferences(editor)
+    profile=core.read_json(profile_path(editor),{})
+    measured=profile.get("measured",{})
+    seconds=measured.get("median_shot_seconds")
+    count=measured.get("clip_count")
+    coverage=measured.get("mapped_fraction")
+    if (type(seconds) not in (int,float) or not math.isfinite(seconds) or seconds<=0
+            or type(count) is not int or count<3 or type(coverage) not in (int,float) or not .60<=coverage<=1):
+        return None
+    return round(max(8,min(35,seconds)),2)
 
 
 def reference_metrics(reference: Path, sources: dict[str, Path], cuts: list[dict]) -> dict:

@@ -25,6 +25,14 @@ Create a private JSON mapping locally and run `python tools/measure_style_refere
 
 The report measures mapped coverage, shot duration, speed, and reused original footage. Confirm the timing from your own edit before setting the confirmation flag. The tool prints the report locally and leaves the media and preferences intact.
 
+### Event sequences, narrative review and evaluation
+
+- Studio groups nearby evidence on the same original recording. The sequence record separates creator marks, commentary and provisional visual evidence, and records setup, process or payoff only when supported. The final plan keeps chronology and explicitly reports partial arcs. A bounded alternate may fill more of the duration budget if it preserves supported payoffs and complete arcs.
+- Dense follow-up scanning samples short windows at 2 fps and uses a moving-scene control region to help distinguish interface contrast from camera motion. Detections remain hypotheses for native review. The rescan cache is local and does not modify sources.
+- An explicitly selected, confirmed Style DNA profile can apply a measured shot duration to eligible creator-marked footage. The reference needs at least three mapped clips and 60% mapped coverage. Style trims retain the cue, protect Shorts and spoken clips, and do not add material to fill time.
+- `python tools/evaluate_footage_events.py marker-matches.json --info-writer` creates positive annotation records from matched creator hotkeys. Add `--predictions predictions.json --tolerance 30` to compare timestamped predictions using one-to-one matches. For full precision and recall on a known span, supply an exhaustively annotated dataset explicitly marked `scope_exhaustive`. Run `--classify` only when the human labels contain explicit event classes.
+- Creator-hotkey coverage is a useful timing check. Unmarked footage cannot be scored as a false positive from those labels alone. Marker-assisted rescans use information from the labels and must be reported separately from independent retrieval.
+
 ### Complete-recording footage index checkpoint
 
 - Studio scans video packets sequentially and stores sampled grayscale frames at their source timestamps. Each five-minute proxy segment is reusable. A fixed-rate decode fills gaps when source keyframes provide inadequate cadence.

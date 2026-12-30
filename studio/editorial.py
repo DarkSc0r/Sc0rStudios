@@ -4,7 +4,7 @@ import json
 import re
 from pathlib import Path
 
-from . import core, local_ai, media
+from . import core, event_sequences, local_ai, media
 
 
 def editorial_options(value):
@@ -25,6 +25,7 @@ def duration_review(plan):
     seconds = sum(item["end"] - item["start"] for item in usable)
     target = plan["target_seconds"]
     return {"evidence_seconds":round(seconds, 3), "budget_seconds":target,
+            "shortfall_seconds":round(max(0,target-seconds),3),
             "status":("no_qualified_footage" if not usable else
                       "short_on_evidence" if seconds < target * .70 else "within_budget"),
             "needs_visual_review":sum(item["requires_visual_review"] for item in usable),
@@ -58,13 +59,46 @@ def coverage_alternate(data, candidates, target):
     return core.create_plan(data,list(variants[0][2]),target)
 
 
+def editorial_trim(clip, limit):
+    """Fit creator-marked shots to an approved timing profile without cutting their anchors."""
+    if (not clip.get("marker") or clip.get("format")=="short"
+            or clip["end"]-clip["start"]<=limit
+            or "commentary" in event_sequences.evidence_sources(clip)):
+        return clip
+    pivot=event_sequences.marker_pivot(clip)
+    phase=event_sequences.narrative_phase(clip)
+    history={"setup":.68,"process":.45,"payoff":.30}.get(phase,.45)
+    start=max(clip["start"],min(clip["end"]-limit,pivot-limit*history))
+    return {**clip,"start":round(start,3),"end":round(start+limit,3)}
+
+
+def arc_review(plan,sequences):
+    chosen={segment["candidate_id"] for segment in plan["segments"]}
+    grouped=[]
+    for sequence in sequences:
+        members=[member for member in sequence["members"] if member["candidate_id"] in chosen]
+        if not members:
+            continue
+        phases=[member["phase"] for member in members]
+        complete=any(phases[index]=="process" and "setup" in phases[:index] and "payoff" in phases[index+1:]
+                     for index in range(len(phases)))
+        grouped.append({"id":sequence["id"],"selected_members":len(members),"complete_arc":complete,
+                        "phases":[phase for phase in event_sequences.PHASES if phase in phases],
+                        "provenance":sorted({tag for member in members for tag in member["provenance"]})})
+    return {"groups":grouped,"complete_arcs":sum(item["complete_arc"] for item in grouped),
+            "partial_arcs":sum(not item["complete_arc"] and bool(item["phases"]) for item in grouped),
+            "payoff_sequences":sum("payoff" in item["phases"] for item in grouped)}
+
+
 def plan_episode(data: dict, candidates: list[dict], should_cancel) -> dict:
     series = core.profile_for(data["series_id"])
     preferences = core.accepted_preferences(data["series_id"])
     options = editorial_options(data.get("editorial_options") or {})
+    shot_seconds=None
     if options.get("style_editor"):
-        from .style_import import approved_preferences
+        from .style_import import approved_preferences, approved_shot_seconds
         preferences = {**preferences, **approved_preferences(options["style_editor"])}
+        shot_seconds=approved_shot_seconds(options["style_editor"])
     target = options["target_minutes"] or preferences.get("episode_duration", "short")
     target = f"{target} min" if isinstance(target, int) else target
     mode = data.get("detected_mode") or data.get("mode", "full_package")
@@ -83,7 +117,9 @@ def plan_episode(data: dict, candidates: list[dict], should_cancel) -> dict:
             raise ValueError("Studio found no short-form candidate from markers, speech or sparse visual screening. Add a Potential Short marker or import a source covering the event.")
         candidates = marked
     pace = preferences.get("pacing", "").casefold()
-    if any(word in pace for word in ("fast", "quick", "tight")):
+    if shot_seconds and mode not in {"shorts","repurpose"}:
+        candidates=[editorial_trim(clip,shot_seconds) for clip in candidates]
+    elif any(word in pace for word in ("fast", "quick", "tight")):
         tightened = []
         for clip in candidates:
             if clip.get("marker") and clip.get("format") != "short":
@@ -98,21 +134,35 @@ def plan_episode(data: dict, candidates: list[dict], should_cancel) -> dict:
         candidates = sorted(candidates, key=lambda clip: (
             not (clip.get("marker") and any(word in clip["label"].casefold() for word in progression)),
             -clip["score"]))
+    sequences=event_sequences.group_sequences(candidates)
+    members={member["candidate_id"]:(sequence,member) for sequence in sequences for member in sequence["members"]}
+    if mode not in {"shorts","repurpose"}:
+        candidates=sorted(candidates,key=lambda clip: (
+            not bool(members.get(clip["id"],({},{}))[0].get("complete_arc")),
+            not bool(clip.get("marker"))))
     plan = core.create_plan(data, candidates, target)
     review = duration_review(plan)
+    original_arc=arc_review(plan,sequences)
     if (review["status"] == "short_on_evidence" and len(candidates) > len(plan["segments"])
             and options["replan_attempts"] and mode not in {"shorts", "repurpose"}):
         if should_cancel():
             raise media.Cancelled()
         alternate = coverage_alternate(data, candidates, target)
         revised = duration_review(alternate)
+        alternate_arc=arc_review(alternate,sequences)
         adopted = (len(alternate["segments"]) >= len(plan["segments"])
                    and revised["evidence_seconds"] > review["evidence_seconds"] + 5
-                   and revised["needs_visual_review"] <= review["needs_visual_review"])
+                   and revised["needs_visual_review"] <= review["needs_visual_review"]
+                   and alternate_arc["complete_arcs"] >= original_arc["complete_arcs"]
+                   and alternate_arc["payoff_sequences"] >= original_arc["payoff_sequences"])
         if adopted:
             plan, review = alternate, revised
         review["automatic_replan"] = "adopted" if adopted else "kept original"
+    review["creator_marked_clips"] = sum(clip.get("marker") is not None and
+                                         any(segment["candidate_id"]==clip["id"] for segment in plan["segments"])
+                                         for clip in candidates)
     plan["editorial_review"] = review
+    plan["narrative_review"] = arc_review(plan,sequences)
     if review["status"] == "short_on_evidence" and mode not in {"shorts", "repurpose"}:
         plan["warnings"].append("The footage evidence falls short of the episode target. Review unused events or add confirmed evidence.")
     plan["duration_coverage"] = round(min(1.0, plan["duration"] / plan["target_seconds"]), 3)
@@ -124,6 +174,7 @@ def plan_episode(data: dict, candidates: list[dict], should_cancel) -> dict:
         "version": 1, "series_id": data["series_id"], "mode": mode,
         "episode_duration": target, "pacing": preferences.get("pacing", ""),
         "editor_profile": options.get("style_editor"),
+        "learned_shot_seconds": shot_seconds,
         "narration_style": preferences.get("narration_style", ""),
         "thumbnail_word_target": preferences["learned_thumbnail_words"],
         "music_gain": preferences["learned_music_gain"],
@@ -138,6 +189,8 @@ def plan_episode(data: dict, candidates: list[dict], should_cancel) -> dict:
                                         "opening" if i == 0 else
                                         "closing" if i == len(plan["segments"]) - 1 else "development",
                                 "label": item["label"],
+                                "sequence_id":members.get(item["candidate_id"],({},{}))[0].get("id"),
+                                "phase":members.get(item["candidate_id"],({},{}))[1].get("phase","unclassified"),
                                 "provenance": ("visual review" if item["requires_visual_review"] else
                                                "creator marker" if item["candidate_id"] in marker_labels else
                                                "transcript" if any(text.startswith("Transcript:") for text in item["evidence"]) else "other evidence"),

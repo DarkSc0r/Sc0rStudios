@@ -15,7 +15,7 @@ from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile
 from . import core, media, visual
 
 VERSION = 1
-INDEX_VERSION = 2
+INDEX_VERSION = 3
 CHUNK_SECONDS = 300
 MAX_GAP_SECONDS = 13.0
 FRAME_BYTES = visual.WIDTH * visual.HEIGHT
@@ -33,7 +33,7 @@ def gap_lengths(times, start, end):
     return [max(0, right-left) for left,right in zip(points,points[1:])]
 
 
-def decode(source, start, end, raw, logs, stopped, *, keyframes):
+def decode(source, start, end, raw, logs, stopped, *, keyframes, sample_rate=.25, dimensions=(visual.WIDTH,visual.HEIGHT)):
     duration = end - start
     args = [str(core.FFMPEG), "-nostdin", "-hide_banner", "-loglevel", "info",
             "-ss", f"{start:.6f}", "-threads", "2"]
@@ -41,10 +41,12 @@ def decode(source, start, end, raw, logs, stopped, *, keyframes):
         args.extend(["-skip_frame", "nokey"])
     args.extend(["-t", f"{duration:.6f}", "-i", str(source), "-map", "0:v:0",
                  "-an", "-sn", "-dn", "-filter_threads", "1"])
-    scale = f"scale={visual.WIDTH}:{visual.HEIGHT}:flags=area,format=gray"
+    width,height=dimensions
+    frame_bytes=width*height
+    scale = f"scale={width}:{height}:flags=area,format=gray"
     filters = f"trim=start=0:duration={duration:.6f},{scale},showinfo"
     if not keyframes:
-        filters = "fps=1/4:start_time=0," + filters
+        filters = f"fps={sample_rate}:start_time=0," + filters
     args.extend(["-vf", filters, "-fps_mode", "passthrough", "-threads", "1", "-f", "rawvideo", "pipe:1"])
     with raw.open("wb") as frames, logs.open("wb") as metadata:
         process = subprocess.Popen(args, stdout=frames, stderr=metadata,
@@ -64,7 +66,7 @@ def decode(source, start, end, raw, logs, stopped, *, keyframes):
     if process.returncode:
         raise RuntimeError("FFmpeg could not decode a footage proxy segment")
     times = [round(start+float(match), 4) for match in TIMESTAMPS.findall(logs.read_bytes())]
-    if (raw.stat().st_size != len(times)*FRAME_BYTES
+    if (raw.stat().st_size != len(times)*frame_bytes
             or times != sorted(set(times)) or any(not start-.01 <= t <= end+.01 for t in times)):
         raise RuntimeError("Proxy frame count or timing could not be verified")
     return times
@@ -76,6 +78,8 @@ def read_proxy(path):
         frames = bundle.read("frames.gray")
     times = info["timestamps"]
     if (len(frames) != info["count"] * FRAME_BYTES or info["count"] != len(times)
+            or any(not isinstance(point,(int,float)) or not math.isfinite(point) or
+                   not info.get("start",0)-.01 <= point <= info.get("end",math.inf)+.01 for point in times)
             or times != sorted(set(times))):
         raise ValueError("Corrupt footage proxy")
     return info, frames
@@ -186,13 +190,15 @@ def index_recording(asset, stopped, progress=lambda *_:None):
         progress((index+1)/chunks, "Indexing complete recording by interval")
     states, signals = describe_proxy(paths,stopped)
     gaps = gap_lengths(all_times,0,duration)
+    outages = [gap for gap in gaps if gap > MAX_GAP_SECONDS]
     updated = source.stat()
     if (stamp.st_size, stamp.st_mtime_ns) != (updated.st_size, updated.st_mtime_ns):
         raise ValueError("Recording changed during footage indexing")
     result = {"version":INDEX_VERSION,"key":key,"duration":duration,"chunks":chunks,"reused_chunks":reused,
               "chunk_sizes":[path.stat().st_size for path in paths],
               "samples":len(all_times),"largest_gap":round(max(gaps),3),
-              "cadence_coverage":round(1-sum(gap for gap in gaps if gap>MAX_GAP_SECONDS)/duration,5),
+              "cadence_coverage":round(1-sum(outages)/duration,5),
+              "oversized_gaps":len(outages),"uncovered_seconds":round(sum(outages),3),
               "proxy_bytes":sum(path.stat().st_size for path in paths),"states":states,"signals":signals}
     core.atomic_json(report_path,result)
     return result, False

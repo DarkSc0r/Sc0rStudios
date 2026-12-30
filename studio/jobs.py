@@ -291,9 +291,8 @@ def transcription_windows(data: dict, asset: dict):
         return None
     from datetime import datetime
     spans = []
-    stamp = asset.get("recording_start_local")
-    if stamp:
-        start = datetime.fromisoformat(stamp)
+    start = core.recording_clock(asset.get("recording_start_local"))
+    if start:
         for marker in core.match_markers(data):
             elapsed = (datetime.fromisoformat(marker["at_local"]) - start).total_seconds()
             if 0 <= elapsed < duration and marker["confidence"] >= .8:
@@ -377,7 +376,10 @@ def _stage(stage: str, project_id: str, progress, should_cancel) -> None:
             if not transcript_path:
                 continue
             transcript = core.read_json(Path(transcript_path), {})
-            segments = transcript.get("segments", [])
+            segments = [line for line in transcript.get("segments", []) if isinstance(line,dict)
+                        and isinstance(line.get("text"),str) and line["text"].strip()
+                        and all(type(line.get(field)) in (int,float) for field in ("start","end"))
+                        and 0 <= line["start"] < line["end"] < float("inf")]
             speech_segments += len(segments)
             for line in segments:
                 target, offset = core.gameplay_for(data, asset, line["start"])
@@ -476,6 +478,9 @@ def _stage(stage: str, project_id: str, progress, should_cancel) -> None:
             progress(.90 + .10 * (index + 1) / max(1, min(len(found), 12)), "Inspecting selected frames")
         if vision_loaded:
             local_ai.unload(vision_loaded)
+        from . import event_sequences
+        sequence_index = event_sequences.group_sequences(found)
+        core.atomic_json(folder / "Analysis" / "event-sequences.json", sequence_index)
         core.atomic_json(folder / "Analysis" / "candidates.json", found)
         data["candidate_count"] = len(found)
         data["analysis_summary"] = {
@@ -488,6 +493,8 @@ def _stage(stage: str, project_id: str, progress, should_cancel) -> None:
             "footage_index": footage_reports,
             "discovered_logs": [path.name for path in discovered],
             "deep_screen": deep_report,
+            "event_sequences": len(sequence_index),
+            "complete_event_arcs": sum(sequence["complete_arc"] for sequence in sequence_index),
             "shorts_candidates": len(media.short_candidates(found, data)),
         }
         core.save_project(data)

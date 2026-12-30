@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Group nearby gameplay evidence into narrative sequences and keep unknown phases explicit.
+- Rescan brief interface changes at 2 fps, preserve supported payoffs in a bounded replan, and apply confirmed Style DNA shot timing to eligible edits.
+- Evaluate local event predictions against positive creator markers or fully annotated spans.
+
 - Build reusable timestamped visual proxies and indexes across complete recordings. Review distinct changes using higher-resolution original frames, OBS markers and available speech evidence.
 - Compare a bounded alternative evidence sequence before reporting a duration shortfall. Use the same evidence gates for Shorts discovery and rendering.
 - Queue new backend scopes for footage integrity, editorial quality, audio analysis and confirmed Style DNA profiles.

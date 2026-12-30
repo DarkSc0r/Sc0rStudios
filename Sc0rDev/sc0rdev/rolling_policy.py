@@ -5,23 +5,25 @@ from pathlib import Path
 
 from .roadmap import digest
 
-POLICY = "studio-routine-implementation-v7"
-RECEIPT = "autonomous-standing-v7.json"
+POLICY = "studio-routine-implementation-v8"
+RECEIPT = "autonomous-standing-v8.json"
 WINDOW = 30
 FILES = {"web/app.js", "web/workspace.js", "web/style.css", "studio/scripts.py"}
 PARENTS = {"S01", "S02", "S03"}
 PRODUCTION_FILES = {
-    "F03": {"studio/visual.py", "studio/footage_index.py", "studio/footage_intel.py"},
+    "F03": {"studio/visual.py", "studio/footage_index.py", "studio/footage_intel.py",
+            "studio/event_sequences.py", "studio/event_eval.py"},
     "F04": {"studio/editorial.py", "studio/jobs.py"},
     "F05": {"studio/editorial.py", "studio/media.py"},
 }
 STYLE_PARENTS = {"L01", "L03", "L04"}
 STYLE_FILE = "studio/style_import.py"
+NARRATIVE_SCOPE = ("P03.02", "0.7.0", "studio/editorial.py")
 ACTIVE = {"Preparing", "Running", "Reviewing"}
 FINAL = {"Checkpointed", "Set aside"}
 SCOPES = json.loads(Path(__file__).with_name("rolling_scopes.json").read_text(encoding="utf8"))
 EXACT_SCOPES = {}
-for name in ("rolling_batch_3.json", "rolling_batch_4.json", "rolling_batch_5.json", "rolling_batch_6.json", "rolling_batch_7.json"):
+for name in ("rolling_batch_3.json", "rolling_batch_4.json", "rolling_batch_5.json", "rolling_batch_6.json", "rolling_batch_7.json", "rolling_batch_8.json"):
     BATCH = json.loads(Path(__file__).with_name(name).read_text(encoding="utf8"))
     if SCOPES.keys() & BATCH.keys():
         raise ValueError("Duplicate standing scope identifier")
@@ -39,6 +41,7 @@ def fingerprint(queue, rows, checks):
                    "scopes": SCOPES, "files": sorted(FILES), "parents": sorted(PARENTS),
                    "production_files": {parent: sorted(files) for parent, files in PRODUCTION_FILES.items()},
                    "style_parents": sorted(STYLE_PARENTS), "style_file": STYLE_FILE,
+                   "narrative_scope": NARRATIVE_SCOPE,
                    "window": WINDOW, "checks": checks, "max_repairs": 2,
                    "max_anchor_bytes": 1800, "max_replacement_bytes": 2200})
 
@@ -55,7 +58,8 @@ def allowed(key, row):
     stable_ui = parent in PARENTS and row["version"] == "0.2.2" and filename in FILES
     production = key in EXACT_SCOPES and row["version"] == "0.3.0" and filename in PRODUCTION_FILES.get(parent, ())
     style = key in EXACT_SCOPES and row["version"] == "0.4.0" and parent in STYLE_PARENTS and filename == STYLE_FILE
-    return ((stable_ui or production or style) and row["parent_risk"] in {"low", "medium"}
+    narrative = key in EXACT_SCOPES and (row["id"], row["version"], filename) == NARRATIVE_SCOPE
+    return ((stable_ui or production or style or narrative) and row["parent_risk"] in {"low", "medium"}
             and row["work_type"] == "bounded_implementation" and row["preferred_routing"] == "ollama-first"
             and key.startswith(row["id"]+"-")
             and 1 <= len(edits) <= 2 and all(

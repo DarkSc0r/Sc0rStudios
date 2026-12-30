@@ -552,6 +552,8 @@ def short_covers(data: dict, candidates: list[dict], progress=lambda *_: None,
                         "cover": str(cover),
                         "title": marker_title, "marker_label": c["label"],
                         "requires_visual_review": bool(c.get("requires_visual_review")),
+                        "evidence_kind": ("creator marker" if c.get("marker") else
+                                          "corroborated visual cue" if c.get("corroborated") else "commentary"),
                         "picture_source": picture["path"],
                         "audio_note": ("Recorded narration included" if narration else
                                        "Approved gameplay audio included" if audio else

@@ -1,0 +1,174 @@
+{
+  "F03.01-dense-proxy-decoder-identity": {
+    "child": "F03.01",
+    "title": "Invalidate cached dense cues when the FFmpeg implementation changes",
+    "file": "studio/event_sequences.py",
+    "edits": [
+      [
+        "|2fps-hud-v2\"",
+        "|{core.FFMPEG}|2fps-hud-v2\""
+      ]
+    ],
+    "requires": []
+  },
+  "F03.02-retire-long-gap-transients": {
+    "child": "F03.02",
+    "title": "Avoid calling discontinuous dense frames a single brief interface event",
+    "file": "studio/event_sequences.py",
+    "edits": [
+      [
+        "        for index in range(2,len(times)-3):\n            earlier=levels[index-2:index]",
+        "        for index in range(2,len(times)-3):\n            local_times=times[index-2:index+4]\n            if any(right-left > .8 for left,right in zip(local_times,local_times[1:])):\n                continue\n            earlier=levels[index-2:index]"
+      ]
+    ],
+    "requires": []
+  },
+  "F03.05-dense-source-fairness": {
+    "child": "F03.05",
+    "title": "Distribute a dense review budget across source recordings before extending one recording",
+    "file": "studio/event_sequences.py",
+    "edits": [
+      [
+        "    indexed=[(lead[\"asset_id\"],lead[\"at\"],\"persistent visual cue\") for lead in leads]\n    chosen(anchored[:max(1,limit//2)])",
+        "    indexed=[(lead[\"asset_id\"],lead[\"at\"],\"persistent visual cue\") for lead in leads]\n    primary={}\n    for row in anchored:\n        primary.setdefault(row[0],row)\n    anchored=list(primary.values())+[row for row in anchored if row!=primary[row[0]]]\n    chosen(anchored[:max(1,limit//2)])"
+      ]
+    ],
+    "requires": []
+  },
+  "F03.03-transient-short-session-bounds": {
+    "child": "F03.03",
+    "title": "Prefer the highest-contrast duplicate cue within a dense time neighborhood",
+    "file": "studio/event_sequences.py",
+    "edits": [
+      [
+        "                if any(abs(signal[\"at\"]-times[index])<2 and signal[\"region\"]==position for signal in result):\n                    continue\n                result.append({\"at\":times[index],\"end\":times[index+2],\"signal\":\"brief interface contrast\",\n                               \"strength\":round(lift,4),\"region\":position})",
+        "                nearby=next((signal for signal in result if abs(signal[\"at\"]-times[index])<2\n                             and signal[\"region\"]==position),None)\n                cue={\"at\":times[index],\"end\":times[index+2],\"signal\":\"brief interface contrast\",\n                     \"strength\":round(lift,4),\"region\":position}\n                if not nearby:\n                    result.append(cue)\n                elif cue[\"strength\"]>nearby[\"strength\"]:\n                    nearby.update(cue)"
+      ]
+    ],
+    "requires": []
+  },
+  "F03.04-dense-review-efficiency": {
+    "child": "F03.04",
+    "title": "Expose cold and reused rescan counts separately for event benchmarks",
+    "file": "studio/footage_intel.py",
+    "edits": [
+      [
+        "    report[\"adaptive_scan_seconds\"]=round(time.monotonic()-scan_start,3)\n    report[\"adaptive_windows\"]=windows",
+        "    report[\"adaptive_scan_seconds\"]=round(time.monotonic()-scan_start,3)\n    report[\"adaptive_reused_windows\"]=sum(window.get(\"cached\",False) for window in windows)\n    report[\"adaptive_unavailable_windows\"]=sum(window[\"status\"]==\"unavailable\" for window in windows)\n    report[\"adaptive_windows\"]=windows"
+      ]
+    ],
+    "requires": []
+  },
+  "F03.04-anchor-time-errors": {
+    "child": "F03.04",
+    "title": "Report matched anchor timing error distinctly from missed and unannotated events",
+    "file": "studio/event_eval.py",
+    "edits": [
+      [
+        "    matched=len(assigned)\n    coverage=round(matched/len(labels),4) if labels else None",
+        "    matched=len(assigned)\n    errors=[]\n    for point,label in assigned.items():\n        item=labels[label]\n        at=points[point][2]\n        errors.append(max(item[\"start\"]-at,at-item[\"end\"],0))\n    coverage=round(matched/len(labels),4) if labels else None"
+      ],
+      [
+        "            \"matched_labels\":matched,\"label_coverage\":coverage,\"tolerance_seconds\":tolerance,",
+        "            \"matched_labels\":matched,\"label_coverage\":coverage,\"tolerance_seconds\":tolerance,\n            \"matched_mean_error_seconds\":round(sum(errors)/matched,3) if matched else None,"
+      ]
+    ],
+    "requires": []
+  },
+  "F04.03-narrative-cue-confirmation-class": {
+    "child": "F04.03",
+    "title": "Count creator, voice, and model evidence classes separately for each sequence review",
+    "file": "studio/editorial.py",
+    "edits": [
+      [
+        "    return {\"groups\":grouped,\"complete_arcs\":sum(item[\"complete_arc\"] for item in grouped),\n            \"partial_arcs\":sum(not item[\"complete_arc\"] and bool(item[\"phases\"]) for item in grouped),\n            \"payoff_sequences\":sum(\"payoff\" in item[\"phases\"] for item in grouped)}",
+        "    return {\"groups\":grouped,\"complete_arcs\":sum(item[\"complete_arc\"] for item in grouped),\n            \"partial_arcs\":sum(not item[\"complete_arc\"] and bool(item[\"phases\"]) for item in grouped),\n            \"payoff_sequences\":sum(\"payoff\" in item[\"phases\"] for item in grouped),\n            \"multi_source_sequences\":sum(len(item[\"provenance\"])>1 for item in grouped),\n            \"visual_only_sequences\":sum(item[\"provenance\"]==[\"visual review\"] for item in grouped)}"
+      ]
+    ],
+    "requires": []
+  },
+  "P03.02-keep-context-at-arc-edges": {
+    "child": "P03.02",
+    "title": "Preserve approved setup and payoff shots ahead of isolated review leads",
+    "file": "studio/editorial.py",
+    "edits": [
+      [
+        "        candidates=sorted(candidates,key=lambda clip: (\n            not bool(members.get(clip[\"id\"],({},{}))[0].get(\"complete_arc\")),\n            not bool(clip.get(\"marker\"))))",
+        "        candidates=sorted(candidates,key=lambda clip: (\n            not bool(members.get(clip[\"id\"],({},{}))[0].get(\"complete_arc\")),\n            not bool(clip.get(\"marker\")),\n            members.get(clip[\"id\"],({},{}))[1].get(\"phase\") not in {\"setup\",\"payoff\"}))"
+      ]
+    ],
+    "requires": []
+  },
+  "F05.03-first-cut-unexplained-time": {
+    "child": "F05.03",
+    "title": "Report target coverage for creator or speech clips separately from pending visual review",
+    "file": "studio/editorial.py",
+    "edits": [
+      [
+        "            \"visual_review_seconds\":round(sum(item[\"end\"] - item[\"start\"] for item in usable\n                                               if item[\"requires_visual_review\"]), 3)}",
+        "            \"visual_review_seconds\":round(sum(item[\"end\"] - item[\"start\"] for item in usable\n                                               if item[\"requires_visual_review\"]), 3),\n            \"non_visual_review_seconds\":round(sum(item[\"end\"]-item[\"start\"] for item in usable\n                                                 if not item[\"requires_visual_review\"]),3)}"
+      ]
+    ],
+    "requires": []
+  },
+  "F05.01-clip-fit-short-preference": {
+    "child": "F05.01",
+    "title": "Prefer reviewable Short durations when event confidence and creator priority tie",
+    "file": "studio/media.py",
+    "edits": [
+      [
+        "    for clip in sorted(valid, key=lambda item: (-item[\"score\"], not bool(item.get(\"marker\")))):",
+        "    for clip in sorted(valid,key=lambda item:(-item[\"score\"],not bool(item.get(\"marker\")),\n                        not 12 <= item[\"end\"]-item[\"start\"] <= 35)):"
+      ]
+    ],
+    "requires": []
+  },
+  "L04.01-blend-timing-zero-contrast": {
+    "child": "L04.01",
+    "title": "Expose the spread of measured shot timing across approved source editors",
+    "file": "studio/style_import.py",
+    "edits": [
+      [
+        "    shared_preferences = {key:value for key,value in profiles[0][\"preferences\"].items()",
+        "    shot_lengths = [profile[\"measured\"][\"median_shot_seconds\"] for profile in profiles]\n    metrics[\"editor_shot_seconds_spread\"] = round(max(shot_lengths)-min(shot_lengths),3)\n    shared_preferences = {key:value for key,value in profiles[0][\"preferences\"].items()"
+      ]
+    ],
+    "requires": []
+  },
+  "F05.02-learned-pacing-state": {
+    "child": "F05.02",
+    "title": "Record where a timing profile was requested but had no eligible shot-length evidence",
+    "file": "studio/editorial.py",
+    "edits": [
+      [
+        "        \"learned_shot_seconds\": shot_seconds,",
+        "        \"learned_shot_seconds\": shot_seconds,\n        \"learned_timing_status\": (\"not requested\" if not options.get(\"style_editor\") else\n                                   \"no timing applied\" if shot_seconds is None or mode in {\"shorts\",\"repurpose\"} else\n                                   \"available for eligible creator-marked footage\"),"
+      ]
+    ],
+    "requires": []
+  },
+  "F04.02-transcript-timestamp-fallbacks": {
+    "child": "F04.02",
+    "title": "Skip malformed matched markers while establishing commentary search ranges",
+    "file": "studio/jobs.py",
+    "edits": [
+      [
+        "            elapsed = (datetime.fromisoformat(marker[\"at_local\"]) - start).total_seconds()\n            if 0 <= elapsed < duration",
+        "            at=core.recording_clock(marker.get(\"at_local\"))\n            if at is None:\n                continue\n            elapsed = (at - start).total_seconds()\n            if 0 <= elapsed < duration"
+      ]
+    ],
+    "requires": []
+  },
+  "L01.02-edit-approval-weight-stats": {
+    "child": "L01.02",
+    "title": "Persist how many source clips informed a confirmed editor profile",
+    "file": "studio/style_import.py",
+    "edits": [
+      [
+        "    core.atomic_json(path, profile)\n    return profile",
+        "    profile[\"timing_reference_clips\"] = metrics.get(\"clip_count\",0)\n    core.atomic_json(path, profile)\n    return profile"
+      ]
+    ],
+    "requires": []
+  }
+}
