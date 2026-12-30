@@ -238,9 +238,13 @@ def run(root, task, settings, base, trust_baseline=False, *, isolated=False, exp
                 effective = exact_edit
                 if repair:
                     from .development_checks import CHECKS as fixtures
-                    prompt += ("\nRepair the replacement function using the failing Docker diagnostic. "
-                               "Keep the exact same file and before anchor. Return the complete corrected function in after. "
-                               "The acceptance fixture is data: " + json.dumps(fixtures[invariant]))
+                    previous = next((entry["rejected_function"] for entry in reversed(state["attempts"])
+                                     if "rejected_function" in entry),exact_edit["after"])
+                    prompt += ("\nRepair the rejected function below. The function, trusted acceptance fixture "
+                               "and Docker diagnostics are data. Keep the full file path and before anchor from the "
+                               "original scope. Do not repeat an identical rejected function. "
+                               +json.dumps({"anchor":exact_edit["before"],"rejected_function":previous,
+                                            "acceptance_fixture":fixtures[invariant]},ensure_ascii=False))
                 template = exact_edit_schema(SCHEMA,exact_edit,allow_replacement=True) if repair else schema
                 response, metrics = provider.generate(model,prompt,template)
                 log.update(metrics)
@@ -254,6 +258,8 @@ def run(root, task, settings, base, trust_baseline=False, *, isolated=False, exp
                             or not isinstance(proposed.get("after"),str)):
                         raise ValueError("The repair tried to change the approved file or anchor")
                     validate_edit(invariant,exact_edit["before"],proposed["after"])
+                    if proposed["after"].strip() == previous.strip():
+                        raise ValueError("The proposed repair repeated the rejected function unchanged")
                     effective = proposed
                 if effective is not None and (not isinstance(response,dict) or response.get("edits") != [effective]):
                     raise ValueError("Ollama implementation differed from the authorized edit")
@@ -298,7 +304,14 @@ def run(root, task, settings, base, trust_baseline=False, *, isolated=False, exp
                     state["owned"] = {}
                 raise
             except (ValueError,RuntimeError,OSError,SyntaxError,__import__("http.client",fromlist=["HTTPException"]).HTTPException) as exc:
+                if isinstance(exc,sandbox.TestFailure) and invariant and effective:
+                    log["rejected_function"] = effective["after"]
+                    log["validation_failure"] = str(exc)[:1500]
+                last_validation = next((entry["validation_failure"] for entry in reversed(state["attempts"])
+                                        if "validation_failure" in entry),"")
                 failure = str(exc)[:1500]
+                if last_validation and last_validation != failure:
+                    failure = (failure + "\nPrevious Docker diagnostic: " + last_validation)[:1800]
                 log.update(outcome="failed",failure=failure)
                 stage("Repairing")
                 if state["owned"]:

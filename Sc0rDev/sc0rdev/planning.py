@@ -112,6 +112,32 @@ def prepare(base, drafts, generate):
     return {"status":"Scope prepared" if selected else "Planning proposal rejected","id":selected or fallback}
 
 
+def decomposition(drafts, *, ready):
+    """Project phase prerequisites without promoting a parent milestone."""
+    by_child = {row["child"]:row for row in drafts}
+    result = []
+    for key, contract in CONTRACTS.items():
+        foundation = key + "-foundation"
+        integration = key + "-integration"
+        implementation = [by_child.get(child, {"child":child,"status":"Needs review"})
+                          for child in contract["implementation"]]
+        result.append({
+            "id":key,
+            "stages":[
+                {"id":foundation,"phase":"Architectural foundation","objective":contract["foundation"],
+                 "status":"Reviewed interface" if ready and implementation else "Independent review","depends_on":[]},
+                *[{"id":row["child"],"phase":"Implementation","objective":row.get("title",row["child"]),
+                   "status":row["status"],"depends_on":[foundation,*row.get("blocked_by",[])]}
+                  for row in implementation],
+                {"id":integration,"phase":"Integration","objective":contract["integration"],
+                 "status":"Independent review","depends_on":[foundation,*contract["implementation"]]},
+                {"id":key+"-acceptance","phase":"Feature acceptance","objective":contract["acceptance"],
+                 "status":"Independent review","depends_on":[integration]},
+            ],
+        })
+    return result
+
+
 def summary(base, drafts):
     journal = read(base)
     managed = [row for row in drafts if row["child"] in MANAGED]

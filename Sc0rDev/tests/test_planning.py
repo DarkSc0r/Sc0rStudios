@@ -27,3 +27,11 @@ class PlanningTests(TestCase):
             planning.validate({"capability":"T03.01","path":"another.py"},{"T03.01":True})
         with self.assertRaisesRegex(ValueError,"outside"):
             planning.validate({"capability":"L04.01"},{"T03.01":True})
+
+    def test_local_checkpoint_cannot_verify_parent_integration(self):
+        result = planning.decomposition([{"child":"T03.01","status":"Checkpointed"}],ready=True)
+        timeline = next(row for row in result if row["id"]=="timeline")["stages"]
+        self.assertEqual(timeline[1]["depends_on"],["timeline-foundation"])
+        self.assertEqual(timeline[2]["depends_on"],["timeline-foundation","T03.01"])
+        self.assertEqual(timeline[2]["status"],"Independent review")
+        self.assertEqual(timeline[3]["depends_on"],["timeline-integration"])

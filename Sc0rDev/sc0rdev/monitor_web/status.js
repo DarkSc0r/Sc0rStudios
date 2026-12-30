@@ -52,6 +52,14 @@ const pages={
         note(p.completed+" checkpointed · "+p.implementation_parked+" implementation scopes parked"),
         list(p.recent_proposals.slice().reverse(),item=>[text("strong",item.child),badge(item.status),
           text("small",item.seconds+"s · "+clock(item.at))],"No planning proposals yet")),
+      ...(p?.decomposition||[]).filter(contract=>matches(contract.id,...contract.stages.map(stage=>stage.objective))).map(contract=>{
+        const details=append(text("details",""),text("summary",contract.id.replaceAll("-"," ")),
+          list(contract.stages,stage=>[text("strong",stage.phase),badge(stage.status),note(stage.objective),
+            stage.depends_on.length&&text("small","Requires "+stage.depends_on.join(", "))]));
+        details.open=openMilestones.has(contract.id);
+        details.addEventListener("toggle",()=>details.open?openMilestones.add(contract.id):openMilestones.delete(contract.id));
+        return details;
+      }),
       panel("Root blockers",...blockers(s))
     ];
   },

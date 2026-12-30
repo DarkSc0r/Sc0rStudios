@@ -142,6 +142,7 @@ def plan(base, *, include_audit=False):
                "availability":dict(Counter(row["status"] for row in all_items)),
                "proposals_reviewed":len(rows), "window":rolling.WINDOW}
     payload["planning"] = planning.summary(base,derived)
+    payload["planning"]["decomposition"] = planning.decomposition(derived,ready=bool(readiness))
     payload["workload"] = workload(folder, items, payload["availability"])
     if include_audit:
         existing = {child:"Existing reviewed implementation" for child in reviewed
