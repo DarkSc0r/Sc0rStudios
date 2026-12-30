@@ -5,14 +5,14 @@ from pathlib import Path
 
 from .roadmap import digest
 
-POLICY = "studio-routine-implementation-v9"
-RECEIPT = "autonomous-standing-v9.json"
+POLICY = "studio-routine-implementation-v10"
+RECEIPT = "autonomous-standing-v10.json"
 WINDOW = 30
 FILES = {"web/app.js", "web/workspace.js", "web/style.css", "studio/scripts.py"}
 PARENTS = {"S01", "S02", "S03"}
 PRODUCTION_FILES = {
     "F03": {"studio/visual.py", "studio/footage_index.py", "studio/footage_intel.py",
-            "studio/event_sequences.py", "studio/event_eval.py", "studio/edit_quality.py", "studio/annotations.py"},
+            "studio/event_sequences.py", "studio/temporal_events.py", "studio/event_eval.py", "studio/edit_quality.py", "studio/annotations.py"},
     "F04": {"studio/editorial.py", "studio/jobs.py"},
     "F05": {"studio/editorial.py", "studio/media.py"},
 }
@@ -25,7 +25,7 @@ ACTIVE = {"Preparing", "Running", "Reviewing"}
 FINAL = {"Checkpointed", "Set aside"}
 SCOPES = json.loads(Path(__file__).with_name("rolling_scopes.json").read_text(encoding="utf8"))
 EXACT_SCOPES = {}
-for name in ("rolling_batch_3.json", "rolling_batch_4.json", "rolling_batch_5.json", "rolling_batch_6.json", "rolling_batch_7.json", "rolling_batch_8.json", "rolling_batch_9.json"):
+for name in ("rolling_batch_3.json", "rolling_batch_4.json", "rolling_batch_5.json", "rolling_batch_6.json", "rolling_batch_7.json", "rolling_batch_8.json", "rolling_batch_9.json", "rolling_batch_10.json"):
     BATCH = json.loads(Path(__file__).with_name(name).read_text(encoding="utf8"))
     if SCOPES.keys() & BATCH.keys():
         raise ValueError("Duplicate standing scope identifier")

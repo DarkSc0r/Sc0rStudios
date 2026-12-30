@@ -26,7 +26,11 @@ def main():
     review.add_argument("reviewer")
     review.add_argument("--kind",choices=annotations.KINDS)
     review.add_argument("--note")
+    review.add_argument("--story",help="Stable ID linking shots the reviewer confirmed belong to the same story")
+    review.add_argument("--phase",choices=("setup","process","payoff"))
     operation.add_parser("list")
+    suggestions=operation.add_parser("import-suggestions")
+    suggestions.add_argument("ledger",type=Path)
     score=operation.add_parser("score")
     score.add_argument("predictions",type=Path)
     score.add_argument("--tolerance",type=float,default=5)
@@ -40,13 +44,16 @@ def main():
             result=annotations.add_annotation(dataset,asset_id=args.asset_id,start=args.start,end=args.end,
                 kind=args.kind,note=args.note,status="human-confirmed" if args.human else "suggestion",reviewer=args.human)
         elif args.operation=="confirm":
-            result=annotations.confirm_annotation(dataset,args.id,args.reviewer,kind=args.kind,note=args.note)
+            result=annotations.confirm_annotation(dataset,args.id,args.reviewer,kind=args.kind,note=args.note,story=args.story,phase=args.phase)
+        elif args.operation=="import-suggestions":
+            rows=json.loads(args.ledger.read_text(encoding="utf-8-sig"))
+            result=annotations.import_temporal_suggestions(dataset,rows)
         elif args.operation=="score":
             predictions=json.loads(args.predictions.read_text(encoding="utf-8-sig"))
             result=annotations.score_confirmed(dataset,predictions,tolerance=args.tolerance,exhaustive=args.exhaustive)
         else:
             result=dataset
-        if args.operation in {"add","confirm"}:
+        if args.operation in {"add","confirm","import-suggestions"}:
             core.atomic_json(args.dataset,dataset)
     except (OSError,KeyError,TypeError,ValueError) as error:
         parser.error(str(error))

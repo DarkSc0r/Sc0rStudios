@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Keep indexed and adaptive visual leads in a review ledger. Compare six ordered frames, with a separate structural follow-up for ambiguous installation footage.
+- Link human-confirmed setup, work and result annotations by story and show source and edit times for narration.
+- Export primary-picture review cuts as non-drop CMX3600 with an asset-ID relinking manifest.
+- Enqueue exact backend follow-ups for temporal evidence, narration and editor exchange within the existing Sc0rDev policy.
+
 - Measure and repair frozen intervals in source footage and silent vertical drafts, preserving creator cues and local copies.
 - Report audio intent, timestamp alignment, and timeline continuity in export review.
 - Add timestamp annotation, human-only event scoring, and native four-frame review for ambiguous visual events.

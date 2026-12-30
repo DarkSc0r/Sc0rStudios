@@ -39,6 +39,7 @@ def av_alignment(info):
     end = start+alength-vlength if all(t is not None for t in (start,vlength,alength)) else None
     return {"start_delta_seconds":round(start,4) if start is not None else None,
             "end_delta_seconds":round(end,4) if end is not None else None,
+            "largest_boundary_delta_ms":round(max((abs(t) for t in (start,end) if t is not None),default=0)*1000,2),
             "timing_warning":any(t is not None and abs(t)>.12 for t in (start,end))}
 
 
@@ -52,7 +53,8 @@ def timeline_concerns(plan):
         if end-start<2:
             concerns.append({"clip":number,"reason":"Very short cut needs continuity review"})
         if start<prior_end.get(asset,start)-.05:
-            concerns.append({"clip":number,"reason":"An original source interval is replayed or out of order"})
+            concerns.append({"clip":number,"reason":"An original source interval is replayed or out of order",
+                             "overlap_seconds":round(prior_end[asset]-start,3)})
         if abs(segment.get("timeline_start",cursor)-cursor)>.10:
             concerns.append({"clip":number,"reason":"Timeline has an unintended gap or overlap"})
         cursor+=end-start
@@ -96,7 +98,8 @@ def source_freezes(source, start, end, cache_dir, stopped, *, portrait=False):
             raise RuntimeError("Source freeze scan could not decode the candidate")
         notes.seek(0)
         log=notes.read(750000).decode("utf8","replace")
-    if source.stat().st_mtime_ns!=stamp.st_mtime_ns:
+    current=source.stat()
+    if (current.st_size,current.st_mtime_ns)!=(stamp.st_size,stamp.st_mtime_ns):
         raise ValueError("Recording changed during quality analysis")
     result=[[round(start+a,4),round(start+b,4)] for a,b in intervals(log,"freeze",end-start)]
     core.atomic_json(result_path,result)
@@ -108,8 +111,14 @@ def active_parts(start,end,stalls,pivot=None, *, minimum=3.0):
     if not (math.isfinite(start) and math.isfinite(end) and end>start):
         raise ValueError("Candidate range must be positive and finite")
     ranges=[]
-    cursor=start
+    merged=[]
     for left,right in sorted(stalls):
+        if merged and left<=merged[-1][1]:
+            merged[-1]=(merged[-1][0],max(right,merged[-1][1]))
+        else:
+            merged.append((left,right))
+    cursor=start
+    for left,right in merged:
         if right-left < 3 or (pivot is not None and left-.30<=pivot<=right+.30):
             continue
         cut_start=max(cursor,left+.33)
@@ -147,7 +156,7 @@ def repair_candidates(data, candidates, cache_dir, stopped, progress=lambda *_:N
         try:
             stalls=source_freezes(Path(asset["path"]),start,end,cache_dir,stopped)
         except (OSError,RuntimeError,ValueError):
-            proof.append({"candidate_id":clip["id"],"status":"source check unavailable"})
+            proof.append({"candidate_id":clip["id"],"asset_id":clip["asset_id"],"status":"source check unavailable"})
             output.append(clip)
             continue
         pivot=event_sequences.marker_pivot(clip) if clip.get("marker") else None

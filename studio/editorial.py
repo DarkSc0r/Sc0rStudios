@@ -26,6 +26,7 @@ def duration_review(plan):
     target = plan["target_seconds"]
     return {"evidence_seconds":round(seconds, 3), "budget_seconds":target,
             "shortfall_seconds":round(max(0,target-seconds),3),
+            "target_fill_fraction":round(seconds/target,4) if target else 0,
             "status":("no_qualified_footage" if not usable else
                       "short_on_evidence" if seconds < target * .70 else "within_budget"),
             "needs_visual_review":sum(item["requires_visual_review"] for item in usable),
@@ -94,6 +95,53 @@ def arc_review(plan,sequences):
             "visual_only_sequences":sum(item["provenance"]==["visual review"] for item in grouped)}
 
 
+def transcript_excerpt(line, evidence):
+    """Require contiguous source words before displaying an automatically proposed line."""
+    def words(text):
+        return " " + " ".join(re.findall(r"[\w']+", text.casefold())) + " "
+
+    phrase = words(line)
+    return bool(phrase.strip()) and any(
+        phrase in words(item.removeprefix("Transcript:"))
+        for item in evidence if item.startswith("Transcript:")
+    )
+
+
+def recording_slots(plan, candidates):
+    """Give the creator source and edit timecodes, keeping unverified facts out of copy."""
+    clips = {clip["id"]: clip for clip in candidates}
+    beats = {beat["id"]: beat for beat in plan.get("story_beats", [])}
+    slots = []
+    for segment in plan["segments"]:
+        identifier = segment["candidate_id"]
+        clip = clips.get(identifier, {})
+        phase = beats.get(identifier, {}).get("phase", "unclassified")
+        duration = segment["end"] - segment["start"]
+        if duration < 4:
+            continue
+        seconds = min(12, duration - 1)
+        words = int(seconds * 2.2)
+        start = segment["timeline_start"] + 0.5
+        note = clip.get("confirmed_observation", "") if clip.get("human_annotation") else ""
+        draft = segment.get("narration") or note
+        if segment["requires_visual_review"] or len(draft.split()) > words:
+            draft = ""
+        prompt = {
+            "setup": "Explain the starting state visible in this clip.",
+            "process": "Describe the action viewers can see and why you took it.",
+            "payoff": "Describe the visible result you can personally confirm.",
+        }.get(phase, "Explain the visible moment in your own words after reviewing the footage.")
+        slots.append({
+            "candidate_id": identifier, "phase": phase, "asset_id": segment["asset_id"],
+            "source_start": segment["start"], "source_end": segment["end"],
+            "timeline_start": round(start, 3), "timeline_end": round(start + seconds, 3),
+            "word_limit": words, "suggested": draft, "prompt": prompt,
+            "basis": ("transcript draft" if segment.get("narration") else "human annotation")
+            if draft else "review prompt",
+        })
+    return slots
+
+
 def plan_episode(data: dict, candidates: list[dict], should_cancel) -> dict:
     series = core.profile_for(data["series_id"])
     preferences = core.accepted_preferences(data["series_id"])
@@ -143,6 +191,7 @@ def plan_episode(data: dict, candidates: list[dict], should_cancel) -> dict:
     if mode not in {"shorts","repurpose"}:
         candidates=sorted(candidates,key=lambda clip: (
             not bool(members.get(clip["id"],({},{}))[0].get("complete_arc")),
+            not bool(clip.get("human_annotation") and clip.get("review_story")),
             not bool(clip.get("marker")),
             members.get(clip["id"],({},{}))[1].get("phase") not in {"setup","payoff"}))
     plan = core.create_plan(data, candidates, target)
@@ -166,8 +215,11 @@ def plan_episode(data: dict, candidates: list[dict], should_cancel) -> dict:
     review["creator_marked_clips"] = sum(clip.get("marker") is not None and
                                          any(segment["candidate_id"]==clip["id"] for segment in plan["segments"])
                                          for clip in candidates)
+    review["source_repair_families"] = len({item["edit_family"] for item in candidates if item.get("edit_family")})
     plan["editorial_review"] = review
     plan["narrative_review"] = arc_review(plan,sequences)
+    plan["narrative_review"]["repair_continuations"] = sum(bool(item.get("continuation")) and
+        any(clip["candidate_id"]==item["id"] for clip in plan["segments"]) for item in candidates)
     if review["status"] == "short_on_evidence" and mode not in {"shorts", "repurpose"}:
         plan["warnings"].append("The footage evidence falls short of the episode target. Review unused events or add confirmed evidence.")
     plan["duration_coverage"] = round(min(1.0, plan["duration"] / plan["target_seconds"]), 3)
@@ -207,6 +259,7 @@ def plan_episode(data: dict, candidates: list[dict], should_cancel) -> dict:
                                 "seconds": round(item["end"] - item["start"], 3)}
                                for i, item in enumerate(plan["segments"])]
     if not evidence or not data.get("ollama_preflight", {}).get("available", True):
+        plan["recording_slots"] = recording_slots(plan, candidates)
         return plan
     if should_cancel():
         raise media.Cancelled()
@@ -215,13 +268,12 @@ def plan_episode(data: dict, candidates: list[dict], should_cancel) -> dict:
                  "target_seconds": round(item["end"] - item["start"])}
                 for item in evidence[:16]]
     prompt = (
-        "Write first-person voiceover suggestions for a gaming video using only the supplied evidence. "
-        "Use one short line per clip and fit the available duration. Use a shorter line if evidence is weak. "
+        "Select a short contiguous quotation from each clip transcript as a suggested line to rerecord. "
+        "Do not paraphrase or combine disconnected speech. Fit the available duration. "
         "Keep the footage chronological. The creator has not said these lines yet. "
         "Marker labels are production notes and must never appear as events in the narration. "
         "Do not add a milestone, object, place or action absent from speech. "
-        "Use the first line to establish a concrete question, connect intermediate beats when the "
-        "evidence supports the connection, and end on the current state rather than invent a resolution. "
+        "Favor lines that already explain purpose in the opening, action in the middle, or a visible result at the end. "
         "Return JSON with story (a brief evidence-based summary) and moments (an array of objects "
         "containing id and narration). "
         "Omit a clip if no factual line can be written. Context, style and clips follow.\n"
@@ -239,7 +291,6 @@ def plan_episode(data: dict, candidates: list[dict], should_cancel) -> dict:
         draft = local_ai.structured(prompt, ["moments", "story"], cache_kind="episode-narration",
                                     model=model)
         drafts = draft["moments"]
-        plan["story_summary"] = draft["story"].strip()[:600]
         approved_ids = {item["id"] for item in material}
         by_id = {item.get("id"): item["narration"].strip()[:400] for item in drafts
                  if isinstance(item, dict) and isinstance(item.get("id"), str)
@@ -247,7 +298,7 @@ def plan_episode(data: dict, candidates: list[dict], should_cancel) -> dict:
         for item in evidence:
             line = by_id.get(item["candidate_id"])
             words = max(4, int((item["end"] - item["start"]) * 2.4))
-            if line and len(line.split()) <= words:
+            if line and len(line.split()) <= words and transcript_excerpt(line, item["evidence"]):
                 item["narration"] = line
         plan["narration_generated"] = any(item.get("narration") for item in evidence)
     except (OSError, RuntimeError, ValueError) as exc:
@@ -255,6 +306,7 @@ def plan_episode(data: dict, candidates: list[dict], should_cancel) -> dict:
     finally:
         if model:
             local_ai.unload(model)
+    plan["recording_slots"] = recording_slots(plan, candidates)
     return plan
 
 

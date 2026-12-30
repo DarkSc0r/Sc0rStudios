@@ -387,6 +387,8 @@ def _stage(stage: str, project_id: str, progress, should_cancel) -> None:
                         and all(type(line.get(field)) in (int,float) for field in ("start","end"))
                         and 0 <= line["start"] < line["end"] < float("inf")]
             speech_segments += len(segments)
+            if not segments:
+                continue
             for line in segments:
                 target, offset = core.gameplay_for(data, asset, line["start"])
                 if target is None:
@@ -491,6 +493,7 @@ def _stage(stage: str, project_id: str, progress, should_cancel) -> None:
         from . import event_sequences
         sequence_index = event_sequences.group_sequences(found)
         core.atomic_json(folder / "Analysis" / "event-sequences.json", sequence_index)
+        core.atomic_json(folder / "Analysis" / "event-review.json", deep_report.get("discovery", []))
         core.atomic_json(folder / "Analysis" / "candidates.json", found)
         data["candidate_count"] = len(found)
         data["analysis_summary"] = {
@@ -527,10 +530,13 @@ def _stage(stage: str, project_id: str, progress, should_cancel) -> None:
         core.atomic_json(folder / "Analysis" / "plan.json", plan)
         data["production_quality"] = plan["production_quality"]
         data["voice_blocks"] = core.voice_blocks(plan, core.profile_for(data["series_id"]))
-        for segment, block in zip(plan["segments"], data["voice_blocks"]):
-            if segment.get("narration"):
-                block["suggested"] = segment["narration"]
-                block["note"] = "Based on the cited footage. Record in your own words."
+        recording_slots = {slot["candidate_id"]: slot for slot in plan.get("recording_slots", [])}
+        for block in data["voice_blocks"]:
+            slot = recording_slots.get(block["candidate_id"])
+            if slot:
+                block["recording_slot"] = slot
+                block["suggested"] = slot["suggested"] or block["suggested"]
+                block["note"] = slot["prompt"]
         if data.get("mode") != "episode":
             main_ids = set(item["candidate_id"] for item in plan["segments"])
             for clip in media.short_candidates(found, data):

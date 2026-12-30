@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 import time
 
-from . import core, event_sequences, footage_index, local_ai, media, visual
+from . import core, event_sequences, footage_index, local_ai, media, temporal_events
 
 REVIEW_LIMIT = 12
 MIN_REVIEW_SEPARATION = 32
@@ -161,83 +161,96 @@ def inspect(data,indexes,candidates,cache_dir,stopped,progress, *, vision):
         except (OSError,ValueError,RuntimeError):
             pass
     report["vision_status"]="available" if model else "unavailable" if vision else "disabled"
-    accepted=[]
-    failures=0
+    accepted = []
+    failures = 0
+    structural_reviews_left = 3
+    ledger = []
+    for lead in leads:
+        asset = assets[lead["asset_id"]]
+        ledger.append({
+            "id": core.candidate_id(asset, lead["at"], lead["at"], "temporal lead"),
+            "asset_id": asset["id"], "source": asset["name"], "at": lead["at"],
+            "signal": lead["signal"], "strength": lead["strength"],
+            "discovery": "adaptive rescan" if lead.get("dense") else "recording index",
+            "refines_at": lead.get("refines_at"), "selection": "pending",
+        })
+    report["discovery"] = ledger
     loaded_before = {model}
     if model:
         try:
-            loaded_before = {item.get("name") for item in local_ai._request("/api/ps").get("models",[])}
-        except (OSError,ValueError,RuntimeError):
+            loaded_before = {item.get("name") for item in local_ai._request("/api/ps").get("models", [])}
+        except (OSError, ValueError, RuntimeError):
             pass
     try:
-        for lead in leads:
+        for row in ledger:
             if stopped():
                 raise media.Cancelled()
-            asset=assets[lead["asset_id"]]
-            second=lead["at"]
-            location={"source":asset["name"],"at":second,"signal":lead["signal"]}
-            if "refines_at" in lead:
-                location["refines_at"]=lead["refines_at"]
             if not model:
-                report["rejected"].append({**location,"reason":"Local semantic review unavailable"})
+                row["reason"] = "Local semantic review unavailable"
                 continue
-            report["reviewed_windows"]+=1
-            progress(report["reviewed_windows"]/max(1,len(leads)),"Reviewing indexed gameplay changes")
-            source=Path(asset["path"])
+            asset = assets[row["asset_id"]]
+            second = row["at"]
+            report["reviewed_windows"] += 1
+            progress(report["reviewed_windows"] / len(ledger), "Comparing before, during and after gameplay")
+            radius = 2 if row["discovery"] == "adaptive rescan" else 11
             try:
-                if lead.get("dense"):
-                    first=visual.confirm_progress(source,asset["id"],second,cache_dir,model,spread=1,detail=True)
-                    second_view=visual.confirm_progress(source,asset["id"],second,cache_dir,model,spread=2,detail=True) if first else None
-                else:
-                    first=visual.confirm_progress(source,asset["id"],second,cache_dir,model,detail=True)
-                    second_view=visual.confirm_progress(source,asset["id"],second,cache_dir,model,spread=11,detail=True) if first else None
-            except (OSError,ValueError,RuntimeError,subprocess.TimeoutExpired) as error:
-                report["rejected"].append({**location,"reason":"Local visual comparison failed"})
+                observation = temporal_events.review(
+                    Path(asset["path"]), asset["id"], second, cache_dir, model, radius=radius)
+                if (structural_reviews_left and observation["selection"] == "review"
+                        and observation.get("kind") in {"automation", "construction", "operation"}):
+                    structural_reviews_left -= 1
+                    structure = temporal_events.review(
+                        Path(asset["path"]), asset["id"], second, cache_dir, model,
+                        radius=11, work_only=True)
+                    row["structural_rescan"] = structure
+                    if structure["selection"] == "supporting_clip":
+                        row["initial_observation"] = observation
+                        observation = structure
+            except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
+                if isinstance(error, media.Cancelled):
+                    raise
+                row.update(selection="error", reason="Local temporal comparison failed")
                 failures += 1
                 resource_issue = "memory" in str(error).casefold()
-                report["vision_issue"]="Resources unavailable" if resource_issue else "Frame or model response failed"
+                report["vision_issue"] = "Resources unavailable" if resource_issue else "Frame or model response failed"
                 if resource_issue or failures >= 2:
                     break
                 continue
-            if not first:
-                report["rejected"].append({**location,"reason":"No visible gameplay outcome"})
+            row.update(observation)
+            supported = row["selection"] in {"supporting_clip", "outcome_to_review"}
+            report["events"].append({**row, "corroborated": supported, "human_verified": False})
+            if not supported:
                 continue
-            corroborated=visual.corroborate(first,second_view)
-            report["events"].append({**location,**first,"corroborated":corroborated})
-            if not corroborated:
-                report["rejected"].append({**location,"reason":"Other frames did not corroborate the event"})
-                continue
-            nearby=[clip for clip in candidates if clip["asset_id"]==asset["id"] and clip["confidence"]>=.55
-                    and clip["start"]<=second<=clip["end"]]
+            nearby = [clip for clip in candidates if clip["asset_id"] == asset["id"]
+                      and clip["confidence"] >= .55 and clip["start"] <= second <= clip["end"]]
             if nearby:
                 for clip in nearby:
-                    clip["evidence"].append("Indexed visual cue overlaps this marked or spoken moment; review original frames.")
+                    clip["evidence"].append("Temporal visual lead overlaps this marked or spoken moment. Check the cited frames.")
                 continue
-            if any(clip["asset_id"]==asset["id"] and clip["start"]-5<=second<=clip["end"]+5
+            if any(clip["asset_id"] == asset["id"] and clip["start"]-5 <= second <= clip["end"]+5
                    for clip in accepted):
                 continue
-            radius=2 if lead.get("dense") else 11
-            try:
-                support=visual.confirm_sequence_work(source,asset["id"],second,cache_dir,model,radius=radius)
-            except (OSError,ValueError,RuntimeError,subprocess.TimeoutExpired):
-                report["rejected"].append({**location,"reason":"Four-frame verification unavailable"})
-                continue
-            report["events"][-1]["sequence_support"]=support
-            if not support or (first["kind"]=="quest" and support["status"]!="outcome_visible"):
-                report["rejected"].append({**location,"reason":"Four frames do not establish the proposed event"})
-                continue
-            start,end=round(max(0,second-11),3),round(min(indexes[asset["id"]]["duration"],second+13),3)
-            short = first["kind"] in {"quest","automation","discovery"}
-            accepted.append({"id":core.candidate_id(asset,start,end,first["subject"]),"asset_id":asset["id"],
-                             "start":start,"end":end,"label":f"{first['kind'].capitalize()} clip to review",
-                             "visual_subject":first["subject"],"score":.78 if short else .75,
-                             "confidence":.64,"event_kind":first["kind"],"corroborated":True,
-                             "requires_visual_review":True,"format":"short" if short else "episode","marker":None,
-                             "evidence":["The visual model found a matching cue in two time ranges. "
-                                         "Check the original footage before writing claims or titles."]})
+            start = round(max(0, second - 11), 3)
+            end = round(min(indexes[asset["id"]]["duration"], second + 13), 3)
+            accepted.append({
+                "id": core.candidate_id(asset, start, end, row["id"]), "asset_id": asset["id"],
+                "start": start, "end": end, "label": f"{row['kind'].capitalize()} clip to review",
+                "visual_subject": row["subject"], "score": .76, "confidence": .60,
+                "event_kind": row["kind"], "corroborated": True, "requires_visual_review": True,
+                "format": "episode", "marker": None, "temporal_lead": row["id"],
+                "evidence": ["The local model proposed a visible change across three phases. "
+                             "Verify the source before writing a factual claim."],
+            })
     finally:
         if model and model not in loaded_before:
             local_ai.unload(model)
-    report["corroborated_events"]=sum(event["corroborated"] for event in report["events"])
-    report["sequence_supported_clips"]=len(accepted)
-    return candidates+accepted,report
+    for row in ledger:
+        if row["selection"] == "pending":
+            row.setdefault("reason", "Review paused after a local model failure")
+        if row["selection"] not in {"supporting_clip", "outcome_to_review"}:
+            report["rejected"].append({key: row[key] for key in ("source", "at", "signal", "reason")})
+    report["corroborated_events"] = sum(event["corroborated"] for event in report["events"])
+    report["sequence_supported_clips"] = len(accepted)
+    report["sequence_gate_rejections"] = sum(row["selection"] in {"review", "no_change"} for row in ledger)
+    report["selection_counts"] = dict(Counter(row["selection"] for row in ledger))
+    return candidates + accepted, report

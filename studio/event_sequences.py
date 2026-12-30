@@ -101,7 +101,8 @@ def interface_excursions(times, frames, dimensions=DENSE_DIMENSIONS):
                 nearby=next((signal for signal in result if abs(signal["at"]-times[index])<2
                              and signal["region"]==position),None)
                 cue={"at":times[index],"end":times[index+2],"signal":"brief interface contrast",
-                     "strength":round(lift,4),"region":position}
+                     "strength":round(lift,4),"region":position,
+                     "region_name":("upper left","upper center","upper right","lower right")[position]}
                 if not nearby:
                     result.append(cue)
                 elif cue["strength"]>nearby["strength"]:
@@ -152,6 +153,8 @@ def evidence_sources(clip):
 
 def narrative_phase(clip):
     """Classify explicit editorial cues. A missing phase remains unknown."""
+    if clip.get("human_annotation") and clip.get("review_phase") in PHASES:
+        return clip["review_phase"]
     label=(clip.get("marker") or {}).get("label","").casefold()
     if any(text in label for text in ("quest complete","milestone achieved","showcase","ending","result","payoff")):
         return "payoff"
@@ -166,10 +169,15 @@ def narrative_phase(clip):
 
 def group_sequences(candidates):
     by_asset=defaultdict(list)
+    reviewed=defaultdict(list)
     for clip in candidates:
         if (clip.get("confidence",0)>=.55 and
                 0 <= clip["start"] < clip["end"] and evidence_sources(clip)):
-            by_asset[clip["asset_id"]].append(clip)
+            story = clip.get("review_story") if clip.get("human_annotation") else None
+            if story and clip.get("review_phase") in PHASES:
+                reviewed[clip["asset_id"], story].append(clip)
+            else:
+                by_asset[clip["asset_id"]].append(clip)
     result=[]
     for asset_id, clips in sorted(by_asset.items()):
         groups=[]
@@ -198,4 +206,18 @@ def group_sequences(candidates):
                                       for index,phase in enumerate(order))
             del group["topics"]
             result.append(group)
+    for (asset_id, story), clips in sorted(reviewed.items()):
+        members = [dict(candidate_id=clip["id"], phase=clip["review_phase"],
+                        start=clip["start"], end=clip["end"], provenance=evidence_sources(clip))
+                   for clip in sorted(clips,key=lambda item:(item["start"],item["end"],item["id"]))]
+        complete = any(setup["end"] <= process["start"] and process["end"] <= payoff["start"]
+                       for setup in members if setup["phase"] == "setup"
+                       for process in members if process["phase"] == "process"
+                       for payoff in members if payoff["phase"] == "payoff")
+        result.append({"id": hashlib.sha256(f"{asset_id}:{story}".encode()).hexdigest()[:16],
+                       "asset_id": asset_id, "story": story, "start": members[0]["start"],
+                       "end": max(item["end"] for item in members), "members": members,
+                       "phases": [phase for phase in PHASES if any(item["phase"] == phase for item in members)],
+                       "provenance": sorted({source for item in members for source in item["provenance"]}),
+                       "complete_arc": complete})
     return result

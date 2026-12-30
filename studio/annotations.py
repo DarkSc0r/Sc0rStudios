@@ -41,10 +41,11 @@ def add_annotation(dataset, *, asset_id,start,end,kind,note,status,reviewer=None
     if reviewer:
         item["reviewer"]=reviewer.strip()
     items.append(item)
+    items.sort(key=lambda row:(row["asset_id"],row["start"],row["id"]))
     return item
 
 
-def confirm_annotation(dataset,identifier,reviewer, *, kind=None,note=None):
+def confirm_annotation(dataset,identifier,reviewer, *, kind=None,note=None, story=None, phase=None):
     item=next((item for item in dataset["annotations"] if item["id"]==identifier),None)
     if item is None:
         raise ValueError("Unknown annotation ID")
@@ -54,6 +55,10 @@ def confirm_annotation(dataset,identifier,reviewer, *, kind=None,note=None):
         raise ValueError("A human review needs the reviewer's name")
     if kind is not None and kind not in KINDS:
         raise ValueError("Use a supported footage label")
+    if story is not None or phase is not None:
+        if not story or not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}",story) or phase not in {"setup","process","payoff"}:
+            raise ValueError("Use a story ID (lowercase letters, digits, underscores or hyphens) and a narrative phase")
+        item.update(story=story, phase=phase)
     item["proposal"]={"event_kind":item["event_kind"],"note":item["note"]}
     item.update(status="human-confirmed",reviewer=reviewer.strip())
     if kind is not None:
@@ -63,13 +68,40 @@ def confirm_annotation(dataset,identifier,reviewer, *, kind=None,note=None):
     return item
 
 
+def import_temporal_suggestions(dataset, rows):
+    """Keep automated observations separate from human ground truth, including on reimport."""
+    known = {item.get("lead_id") for item in dataset.get("annotations", [])}
+    imported = []
+    aliases = {"operation": "automation", "state_change": "progression", "none": "ordinary"}
+    for row in rows:
+        key = row["id"]
+        if key in known:
+            continue
+        clock = row.get("frame_times") or [row["at"]]
+        kind = aliases.get(row.get("kind"), row.get("kind"))
+        item = add_annotation(
+            dataset, asset_id=row["asset_id"], start=min(clock), end=max(clock),
+            kind=kind if kind in KINDS else "ordinary", note=row.get("reason", ""),
+            status="suggestion",
+        )
+        item.update(lead_id=key, temporal_observation={
+            field: row[field] for field in ("selection", "before", "during", "after", "frame_times")
+            if field in row
+        })
+        imported.append(item)
+        known.add(key)
+    return imported
+
+
 def score_confirmed(dataset,predictions, *, tolerance, exhaustive=False):
     labels=[item for item in dataset.get("annotations",[]) if item.get("status")=="human-confirmed"]
     if not labels:
         raise ValueError("No independently confirmed human annotations are available to score")
     scoring={"annotation_type":"human-reviewed timestamp intervals",
              "scope_exhaustive":exhaustive,"labels":labels}
-    return event_eval.measured_events(scoring,predictions,tolerance=tolerance,classify=True)
+    result=event_eval.measured_events(scoring,predictions,tolerance=tolerance,classify=True)
+    result["suggestions_excluded"]=sum(item.get("status")=="suggestion" for item in dataset.get("annotations",[]))
+    return result
 
 
 def confirmed_candidates(dataset, assets):
@@ -95,6 +127,8 @@ def confirmed_candidates(dataset, assets):
         candidates.append({"id":core.candidate_id(asset,start,end,label),"asset_id":asset["id"],
                            "start":start,"end":end,"label":label,"score":.95,"confidence":.91,
                            "requires_visual_review":False,"human_annotation":item["id"],"event_kind":kind,
+                           "confirmed_observation":str(item.get("note") or "").strip()[:400],
+                           "review_story":item.get("story"),"review_phase":item.get("phase"),
                            "format":"episode","marker":None,
                            "evidence":["Source interval and activity were explicitly confirmed by a human editor."]})
     return candidates

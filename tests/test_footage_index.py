@@ -72,15 +72,13 @@ class FootageIndexTests(TestCase):
 
     def test_native_review_recovers_and_keeps_model_claims_out_of_draft(self):
         asset = {"id":"game","name":"recording","path":"sample.mkv"}
-        cue = {"asset_id":"game","at":30,"signal":"persistent transition"}
-        first = {"kind":"automation","subject":"bronze mixer","before":"Empty","after":"Unproven flow"}
-        later = {**first,"subject":"mixer outlet"}
+        cue = {"asset_id":"game","at":30,"signal":"persistent transition","strength":.7}
+        later = {"kind":"automation","subject":"mixer outlet","before":"Connection absent",
+                 "after":"Unproven flow","selection":"supporting_clip","reason":"Fixture"}
         with (patch.object(footage_intel,"ranked_leads",return_value=[cue,dict(cue,at=90)]),
               patch("studio.local_ai.vision_model",return_value="local-model"),
               patch("studio.local_ai._request",return_value={"models":[{"name":"local-model"}]}),
-              patch("studio.visual.confirm_progress",side_effect=[RuntimeError("Invalid result"),first,later]),
-              patch("studio.visual.confirm_sequence_work",return_value={"status":"work_visible",
-                                                                        "observation":"Pipe installation visible"})):
+              patch("studio.temporal_events.review",side_effect=[RuntimeError("Invalid result"),later])):
             clips, report = footage_intel.inspect({"assets":[asset]},{"game":{"samples":40,"duration":200}},
                                                 [],Path("."),lambda:False,lambda *_:None,vision=True)
         self.assertEqual(report["reviewed_windows"],2)

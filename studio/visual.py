@@ -488,7 +488,7 @@ def confirm_sequence_work(source,asset_id,second,cache_dir,model, *, radius=11):
 
 def sequence_support(response):
     status=response["status"].strip().casefold()
-    cue=response["visible_cue"].strip().casefold()
+    cue=response["visible_cue"].strip().strip('[]()"').strip().casefold()
     observation=response["observation"].strip()
     if len(observation)<12:
         return None

@@ -68,7 +68,7 @@ function previewVideo(path, captions=""){
     (captions?'<track kind="captions" srclang="en" label="English" src="'+mediaUrl(captions)+'">':"")+
     '</video>';
 }
-function projectOption(p) {return '<option value="'+esc(p.id)+'">'+esc(p.title)+" · "+esc(p.status)+"</option>"}
+function projectOption(p) {return '<option value="'+esc(p.id)+'">'+esc(p.title)+" Â· "+esc(p.status)+"</option>"}
 async function refresh() {
   state.bootstrap=await api("/api/bootstrap");
   const projects=state.bootstrap.projects;
@@ -171,7 +171,7 @@ function reviewPanel(p) {
   return '<div class="review-box" style="margin-top:18px"><h2>Final review</h2>'+
     '<p class="muted">Automated checks cannot judge story truth, music rights, or pacing. Watch the exports before approval.</p>'+
     (p.final_video?previewVideo(p.final_video,p.subtitle_file?.replace(/\.srt$/,".vtt")):"")+
-    '<p class="'+(issues.length?"qa-warn":"qa-good")+'">'+(issues.length?esc(issues.join(" · ")):"No technical warnings reported")+'</p>'+
+    '<p class="'+(issues.length?"qa-warn":"qa-good")+'">'+(issues.length?esc(issues.join(" Â· ")):"No technical warnings reported")+'</p>'+
     (p.status==="ready_for_review"?'<div class="field"><label for="continuity-note">Confirmed milestones or unfinished goals (optional)</label><textarea id="continuity-note"></textarea></div>':"")+
     '<div class="button-row"><button class="secondary" onclick="nav(\'publishing\')">Review publishing</button>'+
     '<button class="secondary" onclick="nav(\'thumbnails\')">Review thumbnails</button>'+
@@ -194,7 +194,7 @@ function recordingTracks(asset) {
     const options=Array.from({length:count},(_,ordinal)=>{
       const title=asset.media.audio_tracks?.[ordinal]?.title;
       return '<option value="'+ordinal+'" '+(ordinal===selected?"selected":"")+'>Track '+(ordinal+1)+
-        (title?' · '+esc(title):"")+'</option>';
+        (title?' Â· '+esc(title):"")+'</option>';
     });
     const automatic=purpose==="analysis"?'<option value="" '+(selected===null?"selected":"")+'>Automatic</option>':"";
     return '<label for="'+esc(id)+'">'+label+'</label><select id="'+esc(id)+'">'+automatic+options.join("")+'</select>';
@@ -219,7 +219,7 @@ function importView(c,p) {
   if(p) html+='<div id="dropzone" class="dropzone" style="margin-top:16px"><strong>Drop finished files here</strong><p class="muted small">Large recordings are copied into this project. Use Choose files to avoid the copy.</p></div>'+
     '<div class="panel" style="margin-top:16px"><h2>Imported references</h2><div class="list">'+
     (p.assets.map(a=>'<div class="list-item"><strong>'+esc(a.name)+'</strong><div class="meta">'+
-      esc(a.kind)+' · '+(a.media?sec(a.media.duration)+" · "+a.media.width+" × "+a.media.height+" · "+a.media.video_codec:"marker or text")+
+      esc(a.kind)+' Â· '+(a.media?sec(a.media.duration)+" Â· "+a.media.width+" Ã— "+a.media.height+" Â· "+a.media.video_codec:"marker or text")+
       '<br>'+esc(a.path)+'</div>'+
       (["video","audio"].includes(a.kind)&&["importing","imported","needs_evidence"].includes(p.status)?
         '<div class="field"><label for="recording-start-'+esc(a.id)+'">Recording start, local time (for InfoWriter)</label><input id="recording-start-'+a.id+'" placeholder="YYYY-MM-DD HH:MM:SS" value="'+esc(a.recording_start_local||"")+'"></div>'+
@@ -239,7 +239,7 @@ function queued(result){if(result.job){setDirty(false);nav("queue");notice(resul
 async function pickFiles(){
   await act(async()=>{
     const button=document.querySelector('button[onclick="pickFiles()"]');
-    if(button){button.disabled=true;button.setAttribute("aria-busy","true");button.textContent="Opening file picker…"}
+    if(button){button.disabled=true;button.setAttribute("aria-busy","true");button.textContent="Opening file pickerâ€¦"}
     try{
       const result=await post("/api/projects/"+state.projectId+"/pick");
       if(result.cancelled)notice("No files selected");
@@ -274,7 +274,7 @@ function queueView(c,p){
   const jobs=state.bootstrap.jobs||[];
   const items=p&&sessionStorage.getItem("studio-active-project-jobs")==="1"?jobs.filter(job=>job.project_id===p.id):jobs;
   c.innerHTML='<div class="panel"><h2>Background jobs</h2>'+(p?'<label class="check-row"><input type="checkbox" '+(sessionStorage.getItem("studio-active-project-jobs")==="1"?"checked":"")+' onchange="sessionStorage.setItem(\'studio-active-project-jobs\',this.checked?\'1\':\'0\');render()">Active project only</label>':'')+'<p class="muted small">Pause takes effect after the current operation. Cancel stops active FFmpeg work safely.</p>'+
-    (items.map(j=>'<div class="list-item"><div class="row"><strong>'+esc(j.kind.toUpperCase())+' · '+esc(j.stage)+'</strong><span class="pill '+(["failed","needs_evidence"].includes(j.state)?"warn":"")+'">'+
+    (items.map(j=>'<div class="list-item"><div class="row"><strong>'+esc(j.kind.toUpperCase())+' Â· '+esc(j.stage)+'</strong><span class="pill '+(["failed","needs_evidence"].includes(j.state)?"warn":"")+'">'+
       esc(j.state==="needs_evidence"?"Needs footage evidence":j.state)+'</span></div>'+
       '<div class="progress"><span style="width:'+pct(j.progress)+'%"></span></div>'+
       '<div class="row"><span class="small muted">'+esc(j.message)+'</span><span class="small">'+pct(j.progress)+'%</span></div>'+
@@ -291,25 +291,34 @@ function episodeEvidence(project){
   if(!summary)return "";
   const deep=summary.deep_screen||{};
   const events=deep.events||[], rejected=deep.rejected||[];
+  const discoveries=Array.isArray(deep.discovery)?deep.discovery:null;
+  const evidenceState={pending:"Awaiting model review",error:"Review interrupted",review:"Needs inspection",
+    no_change:"No visible change",supporting_clip:"Draft supporting clip",outcome_to_review:"Proposed outcome"};
   const rows=(items,format)=>items.slice(0,50).map(item=>'<li>'+format(item)+'</li>').join("")+
     (items.length>50?'<li>Showing the first 50 of '+items.length+' items.</li>':"");
-  const location=item=>esc(item.source)+' · '+sec(item.at);
+  const location=item=>esc(item.source)+' Â· '+sec(item.at);
   const indexed=(summary.footage_index||[]).filter(item=>item.status==="indexed");
   const samples=indexed.reduce((total,item)=>total+(Number(item.samples)||0),0);
   const logs=(summary.discovered_logs||[]).map(esc).join(", ");
   const markers=project.marker_matches||[];
   return '<section class="panel" style="margin-top:16px"><h2>Footage evidence</h2><p>'+
-    esc(summary.markers_matched||0)+' matched markers · '+esc(summary.transcribed_segments||0)+' speech segments'+
-    (indexed.length?' · '+esc(samples)+' indexed frames':"")+
-    (deep.ran?' · '+esc(deep.reviewed_windows??deep.windows??0)+' windows reviewed':"")+'</p>'+
+    esc(summary.markers_matched||0)+' matched markers Â· '+esc(summary.transcribed_segments||0)+' speech segments'+
+    (indexed.length?' Â· '+esc(samples)+' indexed frames':"")+
+    (deep.ran?' Â· '+esc(deep.reviewed_windows??deep.windows??0)+' windows reviewed':"")+'</p>'+
     (logs?'<p>Matched InfoWriter logs: '+logs+'</p>':"")+
     (markers.length?'<details><summary>'+markers.length+' InfoWriter events</summary><ul>'+
-      rows(markers,item=>esc(item.label)+' · '+(item.asset_id?sec(item.offset):'Unmatched')+' · '+esc(item.reason))+
+      rows(markers,item=>esc(item.label)+' Â· '+(item.asset_id?sec(item.offset):'Unmatched')+' Â· '+esc(item.reason))+
       '</ul></details>':"")+
-    (events.length?'<details><summary>'+events.length+' unverified visual leads</summary><ul>'+
-      rows(events,item=>location(item)+' · '+esc(item.subject)+' · '+esc(item.before)+' → '+esc(item.after))+'</ul></details>':"")+
-    (rejected.length?'<details><summary>'+rejected.length+' rejected windows</summary><ul>'+
-      rows(rejected,item=>location(item)+' · '+esc(item.reason))+'</ul></details>':"")+
+    (discoveries?.length?'<details><summary>'+discoveries.length+' visual candidates to review</summary><ul>'+
+      rows(discoveries,item=>location(item)+' · '+esc(evidenceState[item.selection]||'Needs inspection')+
+        ' · '+esc(item.reason||'')+(item.subject?' · '+esc(item.subject):'')+
+        (item.before&&item.during&&item.after?'<dl><dt>Before</dt><dd>'+esc(item.before)+
+          '</dd><dt>During</dt><dd>'+esc(item.during)+'</dd><dt>After</dt><dd>'+esc(item.after)+'</dd></dl>':''))+
+      '</ul></details>':"")+
+    (!discoveries&&events.length?'<details><summary>'+events.length+' unverified visual leads</summary><ul>'+
+      rows(events,item=>location(item)+' Â· '+esc(item.subject)+' Â· '+esc(item.before)+' â†’ '+esc(item.after))+'</ul></details>':"")+
+    (!discoveries&&rejected.length?'<details><summary>'+rejected.length+' rejected windows</summary><ul>'+
+      rows(rejected,item=>location(item)+' Â· '+esc(item.reason))+'</ul></details>':"")+
     '</section>';
 }
 function episodesView(c,p){
@@ -325,10 +334,10 @@ function episodesView(c,p){
     (p.music_free_video?'<p><a class="ghost" href="'+mediaUrl(p.music_free_video)+'" download>Download music-free episode</a></p>':"")+
     (p.subtitle_file?'<p><a class="ghost" href="'+mediaUrl(p.subtitle_file)+'" download>Download subtitles (SRT)</a></p>':'<p class="qa-warn small">Subtitles: '+esc(p.subtitle_status||"not generated")+'</p>')+
     '</div></div>'+episodeEvidence(p)+'<div class="panel" style="margin-top:16px"><h2>Selected footage</h2>'+
-    (segs.length?'<p class="muted">'+segs.length+' segments · '+sec(footageSeconds)+' of selected gameplay'+(sourceSeconds?' · '+sec(sourceSeconds)+' imported':'')+'</p>':"")+
+    (segs.length?'<p class="muted">'+segs.length+' segments Â· '+sec(footageSeconds)+' of selected gameplay'+(sourceSeconds?' Â· '+sec(sourceSeconds)+' imported':'')+'</p>':"")+
     (p.plan?.story_summary?'<p class="muted">'+esc(p.plan.story_summary)+'</p>':"")+'<div class="list">'+
     (segs.map((s,i)=>'<div class="list-item segment"><div class="number">'+String(i+1).padStart(2,"0")+'</div><div><strong>'+esc(s.label)+'</strong>'+
-      '<div class="meta">'+esc(s.source_path)+' · '+sec(s.start)+'–'+sec(s.end)+'</div>'+
+      '<div class="meta">'+esc(s.source_path)+' Â· '+sec(s.start)+'â€“'+sec(s.end)+'</div>'+
       '<div class="meta">'+esc(s.evidence.join("; "))+'</div></div><span class="pill '+(s.confidence<.5?"warn":"")+'">'+Math.round(s.confidence*100)+'% evidence</span></div>').join("")||'<p class="muted">No first cut yet.</p>')+
     '</div></div>';
 }
@@ -350,7 +359,7 @@ function voiceView(c,p){
     '</div></div><div class="stack" style="margin-top:16px">'+
     p.voice_blocks.map((b,i)=>'<div class="panel voice-card '+(state.voiceIndex===i?"current":"")+'" id="voice-'+i+'">'+
       '<div class="row"><h2>'+(i+1)+'. '+esc(b.screen)+'</h2><span class="pill '+(b.recording?"":"warn")+'">'+(b.recording?"RECORDED":"NEEDS VO")+'</span></div>'+
-      '<p class="meta">Target '+sec(b.target_seconds)+' · '+esc(b.note)+'</p>'+
+      '<p class="meta">Target '+sec(b.target_seconds)+' Â· '+esc(b.note)+'</p>'+
       '<textarea id="script-'+i+'" aria-label="Narration text for block '+(i+1)+'">'+esc(b.suggested)+'</textarea>'+
       '<div class="button-row" style="margin-top:12px"><button class="secondary" onclick="previewBlock('+i+')">Play footage</button>'+
       '<button class="secondary" onclick="saveScript('+i+')">Save text</button>'+
@@ -427,12 +436,12 @@ function shortsView(c,p){
   const analysis=p?.analysis_summary;
   const visualCounts=analysis?.visual_screen||{};
   const summary=analysis?'<div class="panel"><h2>Candidate evidence</h2><p>'+
-    esc(analysis.shorts_candidates)+' Short candidates · '+esc(analysis.markers_matched)+' matched markers · '+
+    esc(analysis.shorts_candidates)+' Short candidates Â· '+esc(analysis.markers_matched)+' matched markers Â· '+
     esc(analysis.markers_unmatched)+' unmatched markers</p><p class="muted small">'+
-    esc(analysis.audio_streams)+' audio streams · '+esc(analysis.microphone_sources)+' explicit microphone sources · '+
+    esc(analysis.audio_streams)+' audio streams Â· '+esc(analysis.microphone_sources)+' explicit microphone sources Â· '+
     esc(analysis.transcribed_segments)+' transcript segments</p><p class="muted small">'+
-    esc(visualCounts["visual review candidates"]||0)+' visual review leads · '+
-    esc(visualCounts.static||0)+' static samples · '+esc(visualCounts["program away windows skipped"]||0)+' away windows skipped</p></div>':"";
+    esc(visualCounts["visual review candidates"]||0)+' visual review leads Â· '+
+    esc(visualCounts.static||0)+' static samples Â· '+esc(visualCounts["program away windows skipped"]||0)+' away windows skipped</p></div>':"";
   c.innerHTML='<div class="panel"><h2>Vertical exports</h2>'+
     '<p class="muted small">Candidates can come from markers, transcripts or visual transitions. Review visual leads before publishing. Source audio requires approval.</p></div>'+summary+
     (shorts.length?'<div class="grid" style="margin-top:16px">'+shorts.map((s,i)=>
@@ -441,7 +450,7 @@ function shortsView(c,p){
       (s.subtitle_file?'<a class="ghost" href="'+mediaUrl(s.subtitle_file)+'" download>Download captions</a>':"")+
       (s.cover?'<a class="ghost" href="'+mediaUrl(s.cover)+'" download>Download cover</a>':"")+
       '<p class="muted small">'+(s.requires_visual_review?'Visual lead: verify the event before publishing. ':'')+
-      esc(s.status==="needs_audio"?"Needs approved audio before publishing. ":"")+esc(s.audio_note)+'<br>'+esc(s.source)+' · '+sec(s.start)+'–'+sec(s.end)+'</p></div>').join("")+'</div>':
+      esc(s.status==="needs_audio"?"Needs approved audio before publishing. ":"")+esc(s.audio_note)+'<br>'+esc(s.source)+' Â· '+sec(s.start)+'â€“'+sec(s.end)+'</p></div>').join("")+'</div>':
       '<div class="panel" style="margin-top:16px"><p class="muted">No qualifying Short was found or final production has not run yet. The app does not fill slots with weak clips.</p></div>');
 }
 function copyField(value){
@@ -470,7 +479,7 @@ function libraryView(c){
     '<button class="secondary" onclick="findClips()">Search</button><div id="clip-results"></div></div>'+
     '<div class="panel"><h2>Projects</h2><div class="list">'+
     (state.bootstrap.projects.map(p=>'<button class="list-item" style="text-align:left;color:inherit" onclick="openProject(\''+p.id+'\')"><strong>'+
-      esc(p.title)+'</strong><div class="meta">'+esc(p.series_id)+' · '+esc(p.status)+' · '+esc(p.created_at)+'</div></button>').join("")||
+      esc(p.title)+'</strong><div class="meta">'+esc(p.series_id)+' Â· '+esc(p.status)+' Â· '+esc(p.created_at)+'</div></button>').join("")||
       '<p class="muted">No projects yet.</p>')+'</div></div>';
 }
 async function findClips(){
@@ -479,8 +488,8 @@ async function findClips(){
     if(!query){$("clip-results").textContent="Enter a gameplay search term.";return}
     const clips=await api("/api/clips?q="+encodeURIComponent(query));
     $("clip-results").innerHTML=clips.map(clip=>'<div class="list-item"><strong>'+esc(clip.label)+'</strong>'+
-      '<div class="meta">'+esc(clip.source_path)+' · '+sec(clip.start)+'–'+sec(clip.end)+'</div>'+
-      '<div class="meta">'+esc([...clip.evidence,clip.visual_description].filter(Boolean).join(" · "))+'</div></div>').join("")||'<p>No matching clips.</p>';
+      '<div class="meta">'+esc(clip.source_path)+' Â· '+sec(clip.start)+'â€“'+sec(clip.end)+'</div>'+
+      '<div class="meta">'+esc([...clip.evidence,clip.visual_description].filter(Boolean).join(" Â· "))+'</div></div>').join("")||'<p>No matching clips.</p>';
   } catch(error){notice(error.message,true)}
 }
 function openProject(id){state.projectId=id;nav("dashboard");refresh()}
@@ -490,7 +499,7 @@ function settingsView(c){
     '<div class="field"><label>Mode</label><select id="setting-mode">'+
     ["low_resource","fast","balanced","high_quality"].map(v=>'<option '+(s.mode===v?"selected":"")+' value="'+v+'">'+v.replaceAll("_"," ")+'</option>').join("")+
     '</select></div><div class="field"><label>When to process</label><select id="setting-schedule">'+
-    [["anytime","Any time"],["idle","After three idle minutes"],["overnight","Overnight (11 PM–7 AM)"]].map(([id,label])=>
+    [["anytime","Any time"],["idle","After three idle minutes"],["overnight","Overnight (11 PMâ€“7 AM)"]].map(([id,label])=>
       '<option value="'+id+'" '+((s.processing_schedule||"anytime")===id?"selected":"")+'>'+label+'</option>').join("")+'</select></div>'+
     '<label><input type="checkbox" id="setting-finish-voice" '+(s.finish_after_voiceover!==false?"checked":"")+'> Finish production after the last voiceover</label><br>'+
     '<button class="secondary" onclick="enableNotifications()">Enable desktop notifications</button>'+
@@ -595,7 +604,7 @@ async function probeOllama(inference){
   const token=String(Number(output.dataset.probe||0)+1);
   output.dataset.probe=token;
   output.className="small muted";
-  output.textContent=inference?"Checking connection, loading the model, then testing inference…":"Checking the Ollama endpoint…";
+  output.textContent=inference?"Checking connection, loading the model, then testing inferenceâ€¦":"Checking the Ollama endpointâ€¦";
   try{
     const result=await post("/api/ollama/"+(inference?"inference":"connection"),
       {endpoint:value,model:selected,inference_timeout:Number(timeout.value)});
@@ -607,7 +616,7 @@ async function probeOllama(inference){
         names.map(name=>'<option value="'+esc(name)+'">'+esc(name)+'</option>').join("");
       model.value=active;
       if(!inference){
-        output.textContent="Connected to "+result.endpoint+" · "+names.length+" installed model(s)."+
+        output.textContent="Connected to "+result.endpoint+" Â· "+names.length+" installed model(s)."+
           (active&&selected&&active!==selected?" Save settings to use the current selection.":"");
         output.className="small qa-good";
         return;
@@ -616,7 +625,7 @@ async function probeOllama(inference){
     const phases={connection:"Connection check",model_selection:"Model selection",model_loading:"Model load",inference:"Inference"};
     output.className=result.passed?"small qa-good":"small qa-warn";
     output.textContent=result.passed?
-      result.model+" responded: "+result.sample+" · Load "+result.load_seconds+"s · Inference "+result.inference_seconds+"s":
+      result.model+" responded: "+result.sample+" Â· Load "+result.load_seconds+"s Â· Inference "+result.inference_seconds+"s":
       (result.available?"Server connected. ":"")+(phases[result.phase]||"Ollama")+" failed. "+(result.reason||"");
   }catch(error){
     if($("ollama-status")===output&&output.dataset.probe===token){

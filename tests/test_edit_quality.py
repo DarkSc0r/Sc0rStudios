@@ -32,22 +32,23 @@ class ProductionQualityTests(TestCase):
         concerns=edit_quality.timeline_concerns(timeline)
         self.assertEqual([item["clip"] for item in concerns],[2,2,2])
 
-    def test_four_frame_uncertainty_blocks_visual_short(self):
+    def test_uncertain_temporal_lead_remains_reviewable_without_creating_short(self):
         asset={"id":"a","name":"source","path":"fixture.mkv"}
-        cue={"asset_id":"a","at":20,"signal":"persistent change"}
-        event={"kind":"automation","subject":"Bronze Mixer","before":"Pipe beside machine","after":"Pipe in front"}
+        cue={"asset_id":"a","at":20,"signal":"persistent change","strength":.7}
+        event={"kind":"automation","subject":"Bronze Mixer","before":"Pipe beside machine","after":"Pipe in front",
+               "selection":"review","reason":"Other frames do not establish a changed connection"}
         with (patch.object(footage_intel,"ranked_leads",return_value=[cue]),
               patch.object(footage_intel,"adaptive_review",return_value=([],[])),
               patch("studio.local_ai.vision_model",return_value="local-model"),
               patch("studio.local_ai._request",return_value={"models":[{"name":"local-model"}]}),
-              patch("studio.visual.confirm_progress",return_value=event),
-              patch("studio.visual.confirm_sequence_work",return_value=None)):
+              patch("studio.temporal_events.review",return_value=event)):
             clips,report=footage_intel.inspect({"assets":[asset]},{"a":{"samples":20,"duration":100}},
                                              [],Path("."),lambda:False,lambda *_:None,vision=True)
         self.assertFalse(clips)
-        self.assertEqual(report["corroborated_events"],1)
+        self.assertEqual(report["corroborated_events"],0)
         self.assertEqual(report["sequence_supported_clips"],0)
-        self.assertIn("Four frames",report["rejected"][0]["reason"])
+        self.assertEqual(report["selection_counts"],{"review":1})
+        self.assertEqual(report["discovery"][0]["subject"],"Bronze Mixer")
 
 
 class FootageAnnotationTests(TestCase):

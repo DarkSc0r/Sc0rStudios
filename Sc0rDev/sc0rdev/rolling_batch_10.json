@@ -1,0 +1,126 @@
+{
+  "F03.05-temporal-source-stamp": {
+    "child": "F03.05",
+    "title": "Invalidate temporal frames if the recording is replaced",
+    "file": "studio/temporal_events.py",
+    "edits": [
+      [
+        "    stamp=source.stat().st_mtime_ns",
+        "    source_stat = source.stat()\n    stamp = f\"{source_stat.st_size}-{source_stat.st_mtime_ns}\""
+      ]
+    ],
+    "requires": []
+  },
+  "F03.05-temporal-source-consistency": {
+    "child": "F03.05",
+    "title": "Detect a recording growing while its temporal frames are extracted",
+    "file": "studio/temporal_events.py",
+    "edits": [
+      [
+        "    payload=BytesIO()",
+        "    if source.stat().st_mtime_ns != source_stat.st_mtime_ns or source.stat().st_size != source_stat.st_size:\n        raise ValueError(\"Recording changed during temporal evidence collection\")\n    payload=BytesIO()"
+      ]
+    ],
+    "requires": [
+      "F03.05-temporal-source-stamp"
+    ]
+  },
+  "F03.04-temporal-aliases": {
+    "child": "F03.04",
+    "title": "Normalize event classification casing for annotation import",
+    "file": "studio/temporal_events.py",
+    "edits": [
+      [
+        "    kind=evidence[\"kind\"].casefold()",
+        "    kind=evidence[\"kind\"].casefold()\n    evidence[\"kind\"] = kind"
+      ]
+    ],
+    "requires": []
+  },
+  "F03.02-lead-timeline-region": {
+    "child": "F03.02",
+    "title": "Preserve the native scan region that produced a temporal lead",
+    "file": "studio/footage_intel.py",
+    "edits": [
+      [
+        "            \"refines_at\": lead.get(\"refines_at\"), \"selection\": \"pending\",",
+        "            \"refines_at\": lead.get(\"refines_at\"), \"selection\": \"pending\",\n            \"discovery_region\": lead.get(\"region_name\"),"
+      ]
+    ],
+    "requires": []
+  },
+  "F03.04-annotation-lead-provenance": {
+    "child": "F03.04",
+    "title": "Preserve the original discovery source when importing model suggestions",
+    "file": "studio/annotations.py",
+    "edits": [
+      [
+        "(\"selection\", \"before\", \"during\", \"after\", \"frame_times\")",
+        "(\"selection\", \"discovery\", \"discovery_region\", \"before\", \"during\", \"after\", \"frame_times\")"
+      ]
+    ],
+    "requires": [
+      "F03.02-lead-timeline-region"
+    ]
+  },
+  "F03.01-visual-review-attempt-count": {
+    "child": "F03.01",
+    "title": "Report exactly how many extra structural model calls were attempted",
+    "file": "studio/footage_intel.py",
+    "edits": [
+      [
+        "    report[\"selection_counts\"] = dict(Counter(row[\"selection\"] for row in ledger))",
+        "    report[\"selection_counts\"] = dict(Counter(row[\"selection\"] for row in ledger))\n    report[\"structural_review_attempts\"] = 3 - structural_reviews_left"
+      ]
+    ],
+    "requires": []
+  },
+  "F05.01-recording-word-estimate": {
+    "child": "F05.01",
+    "title": "Show the creator how many words a generated recording slot contains",
+    "file": "studio/editorial.py",
+    "edits": [
+      [
+        "            \"word_limit\": words, \"suggested\": draft, \"prompt\": prompt,",
+        "            \"word_limit\": words, \"suggested\": draft, \"draft_word_count\": len(draft.split()), \"prompt\": prompt,"
+      ]
+    ],
+    "requires": []
+  },
+  "L03.01-edl-expected-frames": {
+    "child": "L03.01",
+    "title": "Report frame-exact edit duration in a review timeline manifest",
+    "file": "studio/style_import.py",
+    "edits": [
+      [
+        "\"timeline_start\": stamp(origin), \"reels\": reels}",
+        "\"timeline_start\": stamp(origin), \"duration_frames\": cursor, \"reels\": reels}"
+      ]
+    ],
+    "requires": []
+  },
+  "L03.01-edl-relink-transforms": {
+    "child": "L03.01",
+    "title": "Record stream purpose for primary-picture relinking",
+    "file": "studio/style_import.py",
+    "edits": [
+      [
+        "reels[reel] = {\"asset_id\": asset_id, \"start\": \"00:00:00:00\"}",
+        "reels[reel] = {\"asset_id\": asset_id, \"start\": \"00:00:00:00\", \"track\": \"primary-picture\"}"
+      ]
+    ],
+    "requires": []
+  },
+  "F03.04-event-eval-signed-offsets": {
+    "child": "F03.04",
+    "title": "Report earliest and latest matched offsets for temporal tuning",
+    "file": "studio/event_eval.py",
+    "edits": [
+      [
+        "            \"precision\":round(matched/len(points),4) if points and exhaustive else None,",
+        "            \"minimum_error_seconds\":round(min(errors),3) if errors else None,\n            \"maximum_error_seconds\":round(max(errors),3) if errors else None,\n            \"precision\":round(matched/len(points),4) if points and exhaustive else None,"
+      ]
+    ],
+    "requires": []
+  }
+}

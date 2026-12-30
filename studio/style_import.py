@@ -64,6 +64,43 @@ def edl_cuts(text: str, fps: int, reels: dict[str, dict], timeline_start: str | 
     return cuts
 
 
+def export_edl(plan: dict, fps: int) -> tuple[str, dict]:
+    """Export primary picture cuts and a separate local relinking manifest."""
+    timecode("00:00:00:00", fps)
+    segments = plan["segments"]
+    if not 1 <= len(segments) <= MAX_SHOTS:
+        raise ValueError(f"Export between 1 and {MAX_SHOTS} cuts per timeline")
+
+    def stamp(frames):
+        seconds, frame = divmod(frames, fps)
+        minutes, second = divmod(seconds, 60)
+        hour, minute = divmod(minutes, 60)
+        if not 0 <= hour < 24:
+            raise ValueError("EDL source and edit timecodes must fit within one day")
+        return f"{hour:02}:{minute:02}:{second:02}:{frame:02}"
+
+    rows = ["TITLE: STUDIO REVIEW", "FCM: NON-DROP FRAME", ""]
+    reels, aliases = {}, {}
+    origin = 3600 * fps
+    cursor = 0
+    for number, shot in enumerate(segments, 1):
+        asset_id = shot["asset_id"]
+        if asset_id not in aliases:
+            reel = f"R{len(aliases)+1:05}"
+            aliases[asset_id] = reel
+            reels[reel] = {"asset_id": asset_id, "start": "00:00:00:00"}
+        reel = aliases[asset_id]
+        left = round(shot["start"] * fps)
+        count = round((shot["timeline_start"] + shot["end"] - shot["start"]) * fps) - cursor
+        if count <= 0 or left < 0 or abs(shot["timeline_start"] * fps - cursor) > .51:
+            raise ValueError("Export requires positive-duration, consecutive straight cuts")
+        source_range = f"{stamp(left)} {stamp(left + count)}"
+        edit_range = f"{stamp(origin + cursor)} {stamp(origin + cursor + count)}"
+        rows.append(f"{number:03}  {reel:<8} V     C        {source_range} {edit_range}")
+        cursor += count
+    return "\n".join(rows) + "\n", {"fps": fps, "timeline_start": stamp(origin), "reels": reels}
+
+
 def match_edits(reference: Path, sources: dict[str, Path], cuts: list[dict], windows: list[dict],
                 *, sample=visual.frame, step: float = 1.0) -> dict:
     """Locate unchanged picture sequences in supplied original ranges. Leave ambiguous cuts unresolved."""
@@ -147,6 +184,7 @@ def save_profile(editor: str, metrics: dict, preferences: dict, *, confirmed: bo
     profile = {"schema_version":1,"editor":editor,"confirmed":True,"measured":metrics,
                "preferences":preferences,"updated_at":core.now()}
     profile["timing_reference_clips"] = metrics.get("clip_count",0)
+    profile["timing_reference_coverage"] = metrics.get("mapped_fraction")
     core.atomic_json(path, profile)
     return profile
 
@@ -172,6 +210,8 @@ def combine_profiles(editors: list[str], *, approved: bool) -> dict:
         metrics[key] = round(sum(profile["measured"][key]*weight for profile,weight in zip(profiles,weights))/sum(weights),4)
     shot_lengths = [profile["measured"]["median_shot_seconds"] for profile in profiles]
     metrics["editor_shot_seconds_spread"] = round(max(shot_lengths)-min(shot_lengths),3)
+    metrics["editor_shot_seconds_min"] = min(shot_lengths)
+    metrics["editor_shot_seconds_max"] = max(shot_lengths)
     shared_preferences = {key:value for key,value in profiles[0]["preferences"].items()
                           if all(key in p["preferences"] and p["preferences"][key]==value for p in profiles[1:])}
     return {"editors":editors,"approved":True,"measured":metrics,"shared_preferences":shared_preferences}
