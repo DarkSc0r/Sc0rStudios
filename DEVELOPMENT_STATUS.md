@@ -1,5 +1,11 @@
 # Dark Sc0r Studio development status
 
+## Feature-first development policy
+
+Implement the approved roadmap using unit tests, controlled fixtures, and targeted integration checks. Use real recordings only when a specific capability requires them. Full episode and Shorts renders are reserved for features that require end-to-end media proof. Creative acceptance and improvement assignments come from creator use. Never hand-edit an episode to demonstrate an automatic feature.
+
+Alpha 2 reserves a verified three-part episode sequence when it fits the requested budget. Hook placement and coverage replanning preserve it. Timestamped visual suggestions are displayed separately from verified links. The next stages are linked event review and jump-to-source, safe cross-recording connections, and selecting complete Shorts beats. Cross-recording connections need a trusted shared clock or an explicitly confirmed order. Visual suggestions never independently authorize outcome claims.
+
 Updated after the Maximum Automation development pass. Resume from this checkpoint and the JSON test report before repeating any media render.
 
 ## 0.3.0 production development

@@ -9,8 +9,9 @@ def editorial_roles(plan,candidates):
     for index,item in enumerate(segments):
         candidate = by_id.get(item["candidate_id"],{})
         phase = event_sequences.narrative_phase(candidate or item)
-        label = (candidate.get("marker") or {}).get("label","").casefold()
-        if phase=="payoff" and label in {"episode ending","end of episode","outro","closing"}:
+        marker_label = (candidate.get("marker") or {}).get("label")
+        label = marker_label.casefold() if isinstance(marker_label,str) else ""
+        if phase=="payoff" and not candidate.get("human_annotation") and label in {"episode ending","end of episode","outro","closing"}:
             phase = "unclassified"
         role = ("hook" if index==0 else "conclusion" if index==len(segments)-1 else
                 "context" if index==1 or phase=="setup" else "payoff" if phase=="payoff" else "progression")

@@ -48,7 +48,7 @@ def seed_short(project, found, seed, native=False):
     return {"segments":[{**selected,"asset_id":source["id"],"start":start,"end":start+duration,"timeline_start":0}]}
 
 
-def place_hook(plan, eligible):
+def place_hook(plan, eligible, *, protected=()):
     """Open with one distinct marked or confirmed moment and keep the remaining chronology."""
     if len(plan["segments"]) < 3:
         return
@@ -59,10 +59,12 @@ def place_hook(plan, eligible):
         key = item.get("asset_id")
         last_by_recording[key] = max(item["end"],last_by_recording.get(key,0))
     def ending(segment):
+        if segment["candidate_id"] in protected:
+            return False
         label = segment["label"].casefold()
         return (any(text in label for text in ("episode ending","end of episode","outro","closing"))
                 and last_by_recording[segment.get("asset_id")]-segment["end"]<=45)
-    hook = next((item for item in segments[1:] if not ending(item) and
+    hook = next((item for item in segments[1:] if item["candidate_id"] not in protected and not ending(item) and
                  not item.get("requires_visual_review",True) and
                  indexed.get(item["candidate_id"],{}).get("marker") and
                  indexed[item["candidate_id"]].get("format")=="short"),None)

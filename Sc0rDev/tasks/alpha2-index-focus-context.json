@@ -1,0 +1,45 @@
+{
+  "id": "alpha2-index-focus-context",
+  "role": "Sc0rDev",
+  "risk": "low",
+  "objective": "When ranking candidate lead windows, avoid duplicate windows for a matching source and time by keeping the higher strength. Leave independent sources unchanged. Preserve the current input and return shapes.",
+  "requirements": [
+    "Change only context_candidates in studio/sequence_intelligence.py. Preserve old records and callers. Add no dependency. Do not change test or validation code."
+  ],
+  "allowed": [
+    "studio/sequence_intelligence.py"
+  ],
+  "forbidden": [
+    "desktop/",
+    "Data/",
+    "tests/",
+    "tools/",
+    "Sc0rDev/",
+    "studio/server.py",
+    "studio/jobs.py"
+  ],
+  "context": [
+    "studio/sequence_intelligence.py"
+  ],
+  "acceptance": [
+    {
+      "op": "contains",
+      "path": "studio/sequence_intelligence.py",
+      "text": "context"
+    }
+  ],
+  "required_tests": [
+    "studio-unittest"
+  ],
+  "permitted_commands": [
+    "studio-unittest"
+  ],
+  "dependency_policy": "no changes",
+  "max_repairs": 2,
+  "completion": [
+    "Docker unit tests pass and proposed diff is retained for review."
+  ],
+  "escalation": [
+    "Stop after at most two repairs. Continue other independent scopes and preserve attempts."
+  ]
+}

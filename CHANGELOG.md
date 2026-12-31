@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.4.0-alpha.2
+
+### New functionality
+
+- Episode planning can preserve a connected three-part sequence when its verified shots fit the target. The Connected Events panel shows when a sequence was preserved.
+- Temporal visual suggestions retain their source and timestamp for review.
+
+### Bug fixes
+
+- Explicit creator-assigned phases take precedence over conflicting marker wording. A hook or coverage replan cannot discard a preserved sequence.
+
+### Known limitations and testing
+
+- Automatic sequences currently use one recording. Visual suggestions require confirmation before they can support factual claims.
+- In Studio, mark planning, building and completion for the same named subject at three distinct times in one recording. Produce a draft and open Connected Events to inspect the sequence. Select a target short enough to test the fallback when the three shots cannot fit.
+
 ## Studio 0.4.0-alpha.1
 
 - Prioritize connected actions when a shared subject is supported. Show event links and hold excess unconnected visual ranges for review.

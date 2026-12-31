@@ -1,8 +1,9 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase,skipUnless
+from unittest.mock import patch
 
-from studio import contextual_events,core,cut_model,cut_playback
+from studio import contextual_events,core,cut_model,cut_playback,draft_production,footage_intel
 
 
 def scene(key,start,label,*,source="video",review=False):
@@ -25,6 +26,44 @@ class ContextualTests(TestCase):
         kept,held=contextual_events.constrain(candidates,{"edges":[]})
         self.assertEqual(len(kept),2)
         self.assertEqual(held,["1","2"])
+
+    def test_reserved_arc_survives_budget_and_hook_placement(self):
+        rows = [scene("generic", 60, "Scenery"), scene("goal", 5, "Plan inventory"),
+                dict(scene("work", 20, "Built inventory"), format="short"),
+                scene("result", 35, "Completed inventory")]
+        for row in rows:
+            row["evidence"] = []
+        ranked, ids = contextual_events.reserve_arc(rows, contextual_events.relationships(rows), 24)
+        self.assertEqual(ids, ("goal", "work", "result"))
+        data = {"assets": [{"id": "video", "path": "fixture.mp4"}]}
+        with patch.object(core, "episode_target_seconds", return_value=24):
+            plan = core.create_plan(data, ranked)
+        draft_production.place_hook(plan, ranked, protected=ids)
+        self.assertEqual(tuple(row["candidate_id"] for row in plan["segments"]), ids)
+        self.assertEqual(plan["duration"], 24)
+        self.assertEqual(contextual_events.reserve_arc(rows, contextual_events.relationships(rows), 23)[1], ())
+
+    def test_two_links_with_different_subjects_do_not_make_an_arc(self):
+        rows = [scene("goal", 5, "Plan inventory"),
+                scene("work", 20, "Build inventory refinery"),
+                scene("result", 35, "Completed refinery")]
+        graph = contextual_events.relationships(rows)
+        self.assertEqual(len(graph["edges"]), 2)
+        self.assertEqual(contextual_events.reserve_arc(rows, graph, 30)[1], ())
+
+    def test_creator_phase_wins_and_visual_suggestion_does_not_confirm_a_result(self):
+        human = dict(scene("human", 1, "Plan inventory"), human_annotation="a",
+                     review_phase="payoff", review_story="inventory")
+        lead = dict(scene("lead", 12, "Unknown", review=True), marker=None)
+        suggestion = {"id":"visual","at":16,"subject":"inventory","kind":"operation",
+                      "selection":"outcome_to_review"}
+        footage_intel.record_temporal_lead(lead,suggestion)
+        footage_intel.record_temporal_lead(lead,suggestion)
+        self.assertEqual(contextual_events.describe(human)["role"], "result")
+        graph = contextual_events.relationships([human,lead])
+        self.assertEqual(graph["nodes"][1]["visual_leads"],[suggestion])
+        self.assertFalse(graph["nodes"][1]["verified"])
+        self.assertFalse(graph["edges"])
 
     def test_speed_ripples_later_picture_and_uses_source_frames(self):
         assets={"video":{"kind":"video","media":{"duration":25}}}

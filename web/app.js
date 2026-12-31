@@ -382,8 +382,11 @@ function episodeEvidence(project){
       rows(deep.context_sequences,item=>sec(item.start)+'–'+sec(item.end)+' · '+esc(item.reason))+'</ul></details>':"")+
     (project.plan?.event_context?'<details><summary>Connected events</summary><p>'+
       esc(project.plan.event_context.selected_links)+' links among selected moments · '+
-      esc(project.plan.event_context.unlinked_withheld.length)+' unlinked ranges held for review</p><ul>'+
-      rows(project.plan.event_context.edges,link=>esc(link.kind+' · '+link.basis+' · '+link.shared_subjects.join(", ")))+'</ul></details>':"")+
+      esc(project.plan.event_context.unlinked_withheld.length)+' unlinked ranges held for review</p>'+
+      (project.plan.event_context.reserved_arc?.length?'<p>The draft preserves a connected three-part sequence.</p>':'')+'<ul>'+
+      rows(project.plan.event_context.edges,link=>esc(link.kind+' · '+link.basis+' · '+link.shared_subjects.join(", ")))+
+      rows(project.plan.event_context.nodes.flatMap(node=>(node.visual_leads||[]).map(lead=>({...lead,source:node.asset_id}))).slice(0,24),
+        lead=>esc('Visual suggestion · '+lead.subject+' · '+Number(lead.at).toFixed(1)+'s'+' · source '+lead.source))+'</ul></details>':"")+
     (project.plan?.editorial_decisions?.length?'<details><summary>Editorial decisions</summary><ul>'+
       rows(project.plan.editorial_decisions.filter(item=>/^[a-zA-Z0-9_-]+$/.test(item.candidate_id)),item=>
         esc(sec(item.start)+'–'+sec(item.end)+' · '+item.technique+' · '+item.intensity)+' · '+esc(item.reason)+

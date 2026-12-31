@@ -12,6 +12,18 @@ REVIEW_LIMIT = 12
 MIN_REVIEW_SEPARATION = 32
 
 
+
+def record_temporal_lead(clip, observation):
+    """Retain timestamped visual suggestions separately from confirmed evidence."""
+    lead = {"id": observation["id"], "at": observation["at"],
+            "subject": observation["subject"], "kind": observation["kind"],
+            "selection": observation["selection"]}
+    existing = clip.setdefault("temporal_leads", [])
+    if len(existing) >= 8 or any(row["id"] == lead["id"] for row in existing):
+        return
+    existing.append(lead)
+
+
 def source_recordings(data):
     videos = [asset for asset in data["assets"] if asset["kind"] == "video"
               and asset.get("role") not in {"vertical","replay"}
@@ -230,7 +242,7 @@ def inspect(data,indexes,candidates,cache_dir,stopped,progress, *, vision):
                       and clip["confidence"] >= .55 and clip["start"] <= second <= clip["end"]]
             if nearby:
                 for clip in nearby:
-                    clip["evidence"].append("Temporal visual lead overlaps this marked or spoken moment. Check the cited frames.")
+                    record_temporal_lead(clip,row)
                 continue
             if any(clip["asset_id"] == asset["id"] and clip["start"]-5 <= second <= clip["end"]+5
                    for clip in accepted):
@@ -246,6 +258,7 @@ def inspect(data,indexes,candidates,cache_dir,stopped,progress, *, vision):
                 "evidence": ["The local model proposed a visible change across three phases. "
                              "Verify the source before writing a factual claim."],
             })
+            record_temporal_lead(accepted[-1],row)
     finally:
         if model and model not in loaded_before:
             local_ai.unload(model)

@@ -1,0 +1,45 @@
+{
+  "id": "alpha2-import-clock-unknown",
+  "role": "Sc0rDev",
+  "risk": "low",
+  "objective": "Treat a blank optional recording clock as missing without changing any valid recording offset behavior. Keep the existing function signature and do not invent timestamps.",
+  "requirements": [
+    "Change only recording_clock in studio/core.py. Preserve old records and callers. Add no dependency. Do not change test or validation code."
+  ],
+  "allowed": [
+    "studio/core.py"
+  ],
+  "forbidden": [
+    "desktop/",
+    "Data/",
+    "tests/",
+    "tools/",
+    "Sc0rDev/",
+    "studio/server.py",
+    "studio/jobs.py"
+  ],
+  "context": [
+    "studio/core.py"
+  ],
+  "acceptance": [
+    {
+      "op": "contains",
+      "path": "studio/core.py",
+      "text": "strip()"
+    }
+  ],
+  "required_tests": [
+    "studio-unittest"
+  ],
+  "permitted_commands": [
+    "studio-unittest"
+  ],
+  "dependency_policy": "no changes",
+  "max_repairs": 2,
+  "completion": [
+    "Docker unit tests pass and proposed diff is retained for review."
+  ],
+  "escalation": [
+    "Stop after at most two repairs. Continue other independent scopes and preserve attempts."
+  ]
+}

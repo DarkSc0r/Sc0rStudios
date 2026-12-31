@@ -205,6 +205,10 @@ def plan_episode(data: dict, candidates: list[dict], should_cancel) -> dict:
     from . import contextual_events
     context=contextual_events.relationships(candidates)
     candidates,unrelated=contextual_events.constrain(candidates,context)
+    reserved_arc=()
+    if mode not in {"shorts","repurpose"}:
+        candidates,reserved_arc=contextual_events.reserve_arc(
+            candidates,context,core.episode_target_seconds(target))
     plan = core.create_plan(data, candidates, target)
     review = duration_review(plan)
     original_arc=arc_review(plan,sequences)
@@ -215,7 +219,9 @@ def plan_episode(data: dict, candidates: list[dict], should_cancel) -> dict:
         alternate = coverage_alternate(data, candidates, target)
         revised = duration_review(alternate)
         alternate_arc=arc_review(alternate,sequences)
-        adopted = (len(alternate["segments"]) >= len(plan["segments"])
+        alternate_ids = {segment["candidate_id"] for segment in alternate["segments"]}
+        adopted = (alternate_ids.issuperset(reserved_arc)
+                   and len(alternate["segments"]) >= len(plan["segments"])
                    and revised["evidence_seconds"] > review["evidence_seconds"] + 5
                    and revised["needs_visual_review"] <= review["needs_visual_review"]
                    and alternate_arc["complete_arcs"] >= original_arc["complete_arcs"]
@@ -225,7 +231,7 @@ def plan_episode(data: dict, candidates: list[dict], should_cancel) -> dict:
         review["automatic_replan"] = "adopted" if adopted else "kept original"
     if mode not in {"shorts","repurpose"}:
         from . import draft_production
-        draft_production.place_hook(plan,candidates)
+        draft_production.place_hook(plan,candidates,protected=reserved_arc)
     from . import creative_review
     removed = creative_review.remove_redundant_context(plan,{asset["id"]:asset for asset in data["assets"]}) if options["replan_attempts"] else []
     if removed:
@@ -241,8 +247,12 @@ def plan_episode(data: dict, candidates: list[dict], should_cancel) -> dict:
                 member["candidate_id"] in selected_ids for member in sequence.get("members",[]))<3:
             decision.update(technique="jump_cut",reason="The selected range uses a straight cut")
     plan["editorial_decisions"]=decisions[:240]
+    positions={row["candidate_id"]:index for index,row in enumerate(plan["segments"])}
     plan["event_context"]={**context,"unlinked_withheld":unrelated,
-                           "selected_links":sum(edge["from"] in selected_ids and edge["to"] in selected_ids for edge in context["edges"])}
+                           "reserved_arc":list(reserved_arc) if selected_ids.issuperset(reserved_arc) else [],
+                           "selected_links":sum(edge["from"] in positions and edge["to"] in positions
+                                                and positions[edge["from"]] < positions[edge["to"]]
+                                                for edge in context["edges"])}
     if unrelated:
         plan["creative_review"]["findings"].append("Withheld unrelated visual context. Review the unused ranges if the story needs more support.")
     plan["editorial_roles"]={

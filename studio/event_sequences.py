@@ -143,7 +143,7 @@ def evidence_sources(clip):
         sources.append("creator marker")
     elif clip.get("continuation") and clip.get("edit_family"):
         sources.append("related source range")
-    if any(text.startswith("Transcript:") for text in clip.get("evidence",[])):
+    if any(isinstance(text,str) and text.startswith("Transcript:") for text in clip.get("evidence",[])):
         sources.append("commentary")
     if clip.get("human_annotation"):
         sources.append("human annotation")
@@ -156,7 +156,8 @@ def narrative_phase(clip):
     """Classify explicit editorial cues. A missing phase remains unknown."""
     if clip.get("human_annotation") and clip.get("review_phase") in PHASES:
         return clip["review_phase"]
-    label=(clip.get("marker") or {}).get("label","").casefold()
+    label=(clip.get("marker") or {}).get("label")
+    label=label.casefold() if isinstance(label,str) else ""
     if any(text in label for text in ("quest complete","milestone achieved","showcase","ending","result","payoff")):
         return "payoff"
     if any(text in label for text in ("setup","intro","planning","start build","prep")):

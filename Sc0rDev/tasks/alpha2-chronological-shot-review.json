@@ -1,0 +1,45 @@
+{
+  "id": "alpha2-chronological-shot-review",
+  "role": "Sc0rDev",
+  "risk": "low",
+  "objective": "Report middle-body source reversals using only two consecutive appearances on the same source. Skip opening and closing labels when reporting confusing time jumps. Preserve the existing early-exit behavior.",
+  "requirements": [
+    "Change only assess in studio/creative_review.py. Preserve old records and callers. Add no dependency. Do not change test or validation code."
+  ],
+  "allowed": [
+    "studio/creative_review.py"
+  ],
+  "forbidden": [
+    "desktop/",
+    "Data/",
+    "tests/",
+    "tools/",
+    "Sc0rDev/",
+    "studio/server.py",
+    "studio/jobs.py"
+  ],
+  "context": [
+    "studio/creative_review.py"
+  ],
+  "acceptance": [
+    {
+      "op": "contains",
+      "path": "studio/creative_review.py",
+      "text": "returns to earlier footage"
+    }
+  ],
+  "required_tests": [
+    "studio-unittest"
+  ],
+  "permitted_commands": [
+    "studio-unittest"
+  ],
+  "dependency_policy": "no changes",
+  "max_repairs": 2,
+  "completion": [
+    "Docker unit tests pass and proposed diff is retained for review."
+  ],
+  "escalation": [
+    "Stop after at most two repairs. Continue other independent scopes and preserve attempts."
+  ]
+}
