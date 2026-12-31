@@ -1,0 +1,33 @@
+"""Contextual technique recommendations with an explicit capability boundary."""
+
+TECHNIQUES = {
+    "jump_cut": ("Advance between selected shots", "Distinct nonoverlapping source ranges", "Frame-based draft cuts", "Check for interrupted action", "implemented"),
+    "j_cut": ("Lead with following audio", "An independent aligned audio stem", "Split edit across picture and audio", "Check audible continuity", "proposed"),
+    "l_cut": ("Carry outgoing audio over a cut", "An independent aligned audio stem", "Independent audio edit endpoints", "Check sync after the overlap", "proposed"),
+    "timelapse": ("Condense a documented process", "Repeated action with real progress", "Variable-speed source mapping", "Retain readable steps", "proposed"),
+    "montage": ("Summarize separate stages", "Several readable, distinct moments", "Straight cuts in the draft", "Check that stages are distinct", "implemented"),
+    "punch_in": ("Show a small detail", "Readable evidence at native resolution", "Per-clip crop and zoom", "Protect HUD and captions", "proposed"),
+    "b_roll": ("Show illustrative context", "An authorized source with relevant details", "Picture overlap with continuous audio", "Check visual claims and timing", "proposed"),
+    "freeze_frame": ("Hold an intentional reveal", "Creator-approved hold", "Explicit freeze metadata", "Keep duration intentional", "proposed"),
+    "text_callout": ("Name a visible detail", "Creator-approved wording", "Dedicated text track", "Check accuracy and contrast", "proposed"),
+    "captions": ("Support accessibility", "Creator-authored text and timecodes", "Existing draft caption track", "Verify wording and cue timing", "manual"),
+    "audio_transition": ("Reduce abrupt changes", "An authorized audio track", "Existing fades on audio clips", "Listen for jumps and silence", "manual"),
+    "music_transition": ("Open or close a bed", "Approved local music", "Existing bed fades and ducking", "Check licensing and speech clarity", "manual"),
+    "sound_effect": ("Emphasize a visible beat", "Authorized relevant sound", "Approved effect library", "Avoid repetition or invented cues", "proposed"),
+    "narrative_callback": ("Recall an earlier detail", "Two verified references to the same event", "Explicit editorial linkage", "Check the connection is factual", "proposed"),
+    "before_after": ("Show a change in the same subject", "Verified ordered setup and payoff", "Two clocked source ranges in order", "Verify both images establish the claim", "proposed"),
+}
+
+
+def catalog():
+    return {key:dict(zip(("purpose","suitable_when","requires","quality_check","status"),row))
+            for key,row in TECHNIQUES.items()}
+
+
+def choose(clip, brief, *, sequence_size=0):
+    speech=any(str(line).startswith("Transcript:") for line in clip.get("evidence",[]))
+    if speech:
+        return "jump_cut","restrained","Preserve the complete explanation and the following cut"
+    if brief["content_type"]=="development" and sequence_size>=3:
+        return "montage",brief["intensity"],"Several linked source ranges can show progress"
+    return "jump_cut",brief["intensity"],"Straight cuts preserve the source action without an added effect"

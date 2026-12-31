@@ -1,0 +1,45 @@
+{
+  "id": "brief-creative-shallow-inspection",
+  "role": "Sc0rDev",
+  "risk": "low",
+  "objective": "Explain a missing conclusion in single-shot drafts",
+  "requirements": [
+    "Edit only assess. Add one finding with exact text A single excerpt offers no distinct ending. only when one shot is selected. Do not change other review requirements or any validation."
+  ],
+  "allowed": [
+    "studio/creative_review.py"
+  ],
+  "forbidden": [
+    "desktop/",
+    "Data/",
+    "tests/",
+    "tools/",
+    "Sc0rDev/",
+    "studio/server.py",
+    "studio/jobs.py"
+  ],
+  "context": [
+    "studio/creative_review.py"
+  ],
+  "acceptance": [
+    {
+      "op": "contains",
+      "path": "studio/creative_review.py",
+      "text": "A single excerpt offers no distinct ending."
+    }
+  ],
+  "required_tests": [
+    "studio-unittest"
+  ],
+  "permitted_commands": [
+    "studio-unittest"
+  ],
+  "dependency_policy": "no changes",
+  "max_repairs": 2,
+  "completion": [
+    "Bounded change passes existing isolated tests."
+  ],
+  "escalation": [
+    "Preserve the attempt record and stop after two repairs."
+  ]
+}

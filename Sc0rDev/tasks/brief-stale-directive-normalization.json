@@ -1,0 +1,45 @@
+{
+  "id": "brief-stale-directive-normalization",
+  "role": "Sc0rDev",
+  "risk": "low",
+  "objective": "Normalize interior whitespace before exact directive matching",
+  "requirements": [
+    "Edit only rank. Edit rank only. For comma-separated preserve/avoid phrases normalize each nonempty phrase using ' '.join(item.casefold().split()). Preserve exact matching, ordering and existing feedback precedence."
+  ],
+  "allowed": [
+    "studio/adaptive_editor.py"
+  ],
+  "forbidden": [
+    "desktop/",
+    "Data/",
+    "tests/",
+    "tools/",
+    "Sc0rDev/",
+    "studio/server.py",
+    "studio/jobs.py"
+  ],
+  "context": [
+    "studio/adaptive_editor.py"
+  ],
+  "acceptance": [
+    {
+      "op": "contains",
+      "path": "studio/adaptive_editor.py",
+      "text": "item.casefold().split()"
+    }
+  ],
+  "required_tests": [
+    "studio-unittest"
+  ],
+  "permitted_commands": [
+    "studio-unittest"
+  ],
+  "dependency_policy": "no changes",
+  "max_repairs": 2,
+  "completion": [
+    "Bounded change passes existing isolated tests."
+  ],
+  "escalation": [
+    "Preserve the attempt record and stop after two repairs."
+  ]
+}

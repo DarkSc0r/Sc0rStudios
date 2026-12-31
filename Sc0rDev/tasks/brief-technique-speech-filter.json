@@ -1,0 +1,45 @@
+{
+  "id": "brief-technique-speech-filter",
+  "role": "Sc0rDev",
+  "risk": "low",
+  "objective": "Ignore empty transcript fragments when preserving speech",
+  "requirements": [
+    "Edit only choose. Treat a line as speech only if it starts with Transcript: and has non-whitespace after that prefix. Keep macro technique selection unchanged."
+  ],
+  "allowed": [
+    "studio/creative_techniques.py"
+  ],
+  "forbidden": [
+    "desktop/",
+    "Data/",
+    "tests/",
+    "tools/",
+    "Sc0rDev/",
+    "studio/server.py",
+    "studio/jobs.py"
+  ],
+  "context": [
+    "studio/creative_techniques.py"
+  ],
+  "acceptance": [
+    {
+      "op": "contains",
+      "path": "studio/creative_techniques.py",
+      "text": "removeprefix(\"Transcript:\")"
+    }
+  ],
+  "required_tests": [
+    "studio-unittest"
+  ],
+  "permitted_commands": [
+    "studio-unittest"
+  ],
+  "dependency_policy": "no changes",
+  "max_repairs": 2,
+  "completion": [
+    "Bounded change passes existing isolated tests."
+  ],
+  "escalation": [
+    "Preserve the attempt record and stop after two repairs."
+  ]
+}

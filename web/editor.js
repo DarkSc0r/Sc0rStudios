@@ -92,7 +92,8 @@ function editWorkspace(container, project) {
     button("redo").disabled = !draft?.can_redo;
     for (const item of ["preview","export","picture","audio","insert","append"]) button(item).disabled = !draft || (["preview","export"].includes(item) && !(draft.review?.render_ready ?? total()));
     button("source").disabled = !selection;
-    get("setup").innerHTML = draft ? '<span class="ed-revision">Saved revision '+esc(draft.revision.slice(0,8))+'</span>' :
+    get("setup").innerHTML = draft ? '<span class="ed-revision">Saved revision '+esc(draft.revision.slice(0,8))+'</span>'+
+      (kind==="episode" && project.plan?.segments?.length?' <button data-action="apply-plan">Apply latest plan</button>':"") :
       (kind!=="episode" ? '<select data-ed="candidate" aria-label="Shorts candidate"><option value="">Blank Short</option>'+
         candidates.map(item=>'<option value="'+esc(item.id)+'">'+esc((item.short_rank?"#"+item.short_rank+" ":"")+item.label)+'</option>').join("")+
         '</select> <label><input data-ed="native" type="checkbox" checked> Prefer aligned vertical source</label> ' : "")+
@@ -277,6 +278,9 @@ function editWorkspace(container, project) {
       const value=key=>Number(get(key).value);
       if(action==="initialize" || action==="undo" || action==="redo") return save(action);
       if(action==="blank")return save("initialize",undefined,true);
+      if(action==="apply-plan" && confirm("Apply the latest planned picture as a new revision? Undo restores your full current edit.")){
+        return save("apply-plan");
+      }
       if(action==="load-lead"){
         const item=candidates.find(row=>row.id===get("lead").value);
         if(!item)throw new Error("Choose an analysis lead first");

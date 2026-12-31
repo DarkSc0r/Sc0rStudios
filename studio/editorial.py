@@ -150,10 +150,20 @@ def plan_episode(data: dict, candidates: list[dict], should_cancel) -> dict:
     series = core.profile_for(data["series_id"])
     preferences = core.accepted_preferences(data["series_id"])
     options = editorial_options(data.get("editorial_options") or {})
+    from . import adaptive_editor, creative_brief
     shot_seconds=None
-    if options.get("style_editor"):
+    style={}
+    override=creative_brief.validate_overrides(data.get("creative_brief_overrides",{}))
+    if override.get("editors"):
+        from .style_import import combine_profiles
+        style=combine_profiles(override["editors"],approved=True)
+        preferences={**preferences,**style["shared_preferences"]}
+        shot_seconds=style["measured"].get("median_shot_seconds")
+    elif options.get("style_editor"):
         from .style_import import approved_preferences, approved_shot_seconds
-        preferences = {**preferences, **approved_preferences(options["style_editor"])}
+        confirmed=approved_preferences(options["style_editor"])
+        style={"editors":[options["style_editor"]],"shared_preferences":confirmed,"approved":True}
+        preferences = {**preferences, **confirmed}
         shot_seconds=approved_shot_seconds(options["style_editor"])
     target = options["target_minutes"] or preferences.get("episode_duration", "short")
     target = f"{target} min" if isinstance(target, int) else target
@@ -172,41 +182,26 @@ def plan_episode(data: dict, candidates: list[dict], should_cancel) -> dict:
         if not marked:
             raise ValueError("Studio found no short-form candidate from markers, speech or sparse visual screening. Add a Potential Short marker or import a source covering the event.")
         candidates = marked
-    pace = preferences.get("pacing", "").casefold()
+    brief=creative_brief.generate(data,candidates,core.episode_target_seconds(target),preferences,style=style)
+    pace = brief["pacing"].casefold()
     if shot_seconds and mode not in {"shorts","repurpose"}:
         candidates=[editorial_trim(clip,shot_seconds) for clip in candidates]
-    elif any(word in pace for word in ("fast", "quick", "tight")):
+    elif brief["intensity"]=="energetic" or any(word in pace for word in ("fast", "quick", "tight")):
         tightened = []
         for clip in candidates:
-            if clip.get("marker") and clip.get("format") != "short":
+            if (clip.get("marker") and clip.get("format")!="short" and
+                    "commentary" not in event_sequences.evidence_sources(clip) and
+                    not clip.get("human_annotation")):
                 pivot = clip["marker"].get("offset")
                 if pivot is not None and clip["start"] <= pivot <= clip["end"]:
                     clip = {**clip, "start": max(clip["start"], pivot - 9),
                             "end": min(clip["end"], pivot + 13)}
             tightened.append(clip)
         candidates = tightened
-    if mode not in {"shorts", "repurpose"}:
-        progression = ("progress", "quest", "automation", "showcase")
-        candidates = sorted(candidates, key=lambda clip: (
-            not (clip.get("marker") and any(word in clip["label"].casefold() for word in progression)),
-            -clip["score"]))
-    objective = options.get("objective","")
-    keyword = set(re.findall(r"[a-z0-9]{4,}",objective.casefold()))
-    if keyword and mode not in {"shorts","repurpose"}:
-        def objective_support(clip):
-            if clip.get("requires_visual_review"):
-                return 0
-            text = " ".join([clip["label"],*clip.get("evidence",[])])
-            return len(keyword & set(re.findall(r"[a-z0-9]{4,}",text.casefold())))
-        candidates = sorted(candidates,key=lambda item:-objective_support(item))
+    objective=options.get("objective","")
     sequences=event_sequences.group_sequences(candidates)
     members={member["candidate_id"]:(sequence,member) for sequence in sequences for member in sequence["members"]}
-    if mode not in {"shorts","repurpose"}:
-        candidates=sorted(candidates,key=lambda clip: (
-            not bool(members.get(clip["id"],({},{}))[0].get("complete_arc")),
-            not bool(clip.get("human_annotation") and clip.get("review_story")),
-            not bool(clip.get("marker")),
-            members.get(clip["id"],({},{}))[1].get("phase") not in {"setup","payoff"}))
+    candidates,decisions=adaptive_editor.rank(candidates,brief,members,data.get("editorial_feedback",[]))
     plan = core.create_plan(data, candidates, target)
     review = duration_review(plan)
     original_arc=arc_review(plan,sequences)
@@ -233,6 +228,24 @@ def plan_episode(data: dict, candidates: list[dict], should_cancel) -> dict:
     if removed:
         review.update(duration_review(plan))
     plan["creative_review"] = creative_review.assess(plan,candidates,removed)
+    plan["creative_brief"]=brief
+    selected_ids={row["candidate_id"] for row in plan["segments"]}
+    for decision in decisions:
+        key=decision["candidate_id"]
+        decision["selected"]=key in selected_ids
+        sequence=members.get(key,({},{}))[0]
+        if decision["technique"]=="montage" and sum(
+                member["candidate_id"] in selected_ids for member in sequence.get("members",[]))<3:
+            decision.update(technique="jump_cut",reason="The selected range uses a straight cut")
+    plan["editorial_decisions"]=decisions[:240]
+    plan["editorial_roles"]={
+        "researcher":"Existing indexed footage, source clocks and commentary",
+        "director":"Per-production Creative Brief",
+        "editor":"Sequence-specific priorities and frame-based cut",
+        "audio_engineer":"Existing source consent, matched creator takes and approved music",
+        "quality_reviewer":"Creative review and bounded undoable repair",
+        "style_specialist":"Confirmed Style DNA and project-only corrections",
+    }
     if objective:
         plan["creative_review"]["creator_objective"] = objective
     review["creator_marked_clips"] = sum(clip.get("marker") is not None and

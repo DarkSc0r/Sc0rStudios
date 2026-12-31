@@ -141,6 +141,59 @@ function render() {
 function emptyProject() {
   return '<div class="panel highlight"><h2>Start with a recording</h2><p class="muted">Create an episode, then reference your finished recording and marker files. Originals stay where they are.</p><button class="primary" onclick="nav(\'import\')">Import Stream</button></div>';
 }
+const creativeFields=["audience","purpose","narrative","pacing","emotion","visual","audio","preserve","avoid"];
+const creativeWeights=["entertainment","story_progression","information","emotional_impact","visual_quality","originality"];
+function creativeControls(project){
+  const generated=project.plan?.creative_brief || {};
+  const saved=project.creative_brief_overrides || {};
+  const brief={...generated,...saved};
+  const select=(key,choices)=>'<select id="brief-'+key+'"><option value="">Automatic</option>'+
+    choices.map(value=>'<option value="'+value+'" '+(saved[key]===value?"selected":"")+'>'+value+'</option>').join("")+'</select>';
+  return '<details class="panel" style="margin-top:12px"><summary>Creative Brief</summary>'+
+    (generated.content_type?'<p>'+esc(generated.content_type)+' · '+sec(generated.target)+' planned duration · '+esc(generated.intensity)+' intensity</p>':
+      '<p>Produce Episode will generate a brief from your source evidence. Set overrides here first if you prefer.</p>')+
+    '<div class="field"><label for="brief-content_type">Content type</label>'+select("content_type",["gameplay","tutorial","development","highlights","recap","short"])+'</div>'+
+    '<div class="field"><label for="brief-intensity">Editing intensity</label>'+select("intensity",["restrained","balanced","energetic"])+'</div>'+
+    creativeFields.map(key=>'<div class="field"><label for="brief-'+key+'">'+key+'</label><input id="brief-'+key+
+      '" maxlength="320" placeholder="'+esc(generated[key]||"")+'" value="'+esc(saved[key]||"")+'"></div>').join("")+
+    '<div class="field"><label for="brief-editors">Approved editor combination (comma separated)</label><input id="brief-editors" value="'+
+      esc(saved.editors?.join(", ")||"")+'"></div>'+
+    '<p>Enter all six weights to override automatic priorities. Leave them blank to adapt per video.</p>'+
+    creativeWeights.map(key=>'<div class="field"><label for="brief-'+key+'">'+key.replaceAll("_"," ")+'</label><input id="brief-'+key+
+      '" type="number" min="0" max="100" step="any" value="'+esc(saved.priorities?.[key]??"")+'" placeholder="'+
+      esc(generated.priorities?.[key]==null?"":(generated.priorities[key]*100).toFixed(1))+'"></div>').join("")+
+    '<button class="secondary" onclick="saveCreativeBrief()">Save Creative Brief</button>'+
+    (project.creative_techniques?'<details><summary>Technique library</summary><ul>'+
+      Object.entries(project.creative_techniques).map(([key,row])=>'<li><strong>'+esc(key.replaceAll("_"," "))+
+      '</strong> · '+esc(row.status)+' · '+esc(row.purpose)+' · '+esc(row.suitable_when)+' · '+
+      esc(row.requires)+' · '+esc(row.quality_check)+'</li>').join("")+'</ul></details>':"")+'</details>';
+}
+async function saveCreativeBrief(){
+  await act(async()=>{
+    const values={};
+    for(const key of [...creativeFields,"content_type","intensity"]){
+      const value=$("brief-"+key).value.trim();
+      if(value)values[key]=value;
+    }
+    const editors=$("brief-editors").value.split(",").map(name=>name.trim()).filter(Boolean);
+    if(editors.length)values.editors=editors;
+    const weights=creativeWeights.map(key=>$("brief-"+key).value);
+    if(weights.some(value=>value!=="")){
+      if(weights.some(value=>value===""))throw new Error("Enter all six editorial priorities.");
+      values.priorities=Object.fromEntries(creativeWeights.map((key,index)=>[key,Number(weights[index])]));
+    }
+    await api("/api/projects/"+state.projectId+"/creative-brief",{method:"PUT",
+      headers:{"Content-Type":"application/json"},body:JSON.stringify(values)});
+    notice("Creative Brief saved for the next production");
+  });
+}
+async function editorialFeedback(candidate,action){
+  await act(async()=>{
+    await api("/api/projects/"+state.projectId+"/editorial-feedback",{method:"POST",
+      headers:{"Content-Type":"application/json"},body:JSON.stringify({candidate_id:candidate,action})});
+    notice("Feedback saved for this project");
+  });
+}
 function editorialControls(project){
   const options=project.editorial_options || {};
   return '<details class="panel" style="margin-top:12px"><summary>Episode objective and duration</summary>'+
@@ -172,7 +225,7 @@ function dashboard(c,p) {
   if(p.status==="awaiting_voiceover"){title="Record your voiceovers";detail="All narration blocks are gathered in one session.";button='<button class="primary" onclick="nav(\'voice\')">Open Voiceover Studio</button>'}
   if(["ready_for_review","approved_locally","diagnostic_review"].includes(p.status)){title=p.status==="diagnostic_review"?"Review diagnostic export":"Review finished content";detail="Watch the export, inspect QA, thumbnails, and publishing text together.";button='<button class="primary" onclick="nav(\'episodes\')">Review episode</button>'}
   const videos=p.assets.filter(a=>a.kind==="video").length;
-  c.innerHTML=flow(p.status)+'<div class="panel highlight"><p class="eyebrow">NEXT ACTION</p><h2>'+esc(title)+'</h2><p class="muted">'+esc(detail)+'</p>'+button+'</div>'+editorialControls(p)+
+  c.innerHTML=flow(p.status)+'<div class="panel highlight"><p class="eyebrow">NEXT ACTION</p><h2>'+esc(title)+'</h2><p class="muted">'+esc(detail)+'</p>'+button+'</div>'+editorialControls(p)+creativeControls(p)+
     '<div class="grid" style="margin-top:16px"><div class="panel"><p class="muted small">SOURCE VIDEOS</p><div class="metric">'+videos+'</div></div>'+
     '<div class="panel"><p class="muted small">CANDIDATES</p><div class="metric">'+(p.candidate_count||0)+'</div></div>'+
     '<div class="panel"><p class="muted small">STATUS</p><div class="metric" style="font-size:20px">'+esc(p.status.replaceAll("_"," "))+'</div></div></div>'+
@@ -327,6 +380,13 @@ function episodeEvidence(project){
     (logs?'<p>Matched InfoWriter logs: '+logs+'</p>':"")+
     (deep.context_sequences?.length?'<details><summary>'+esc(deep.context_selected||0)+' retained visual sequences · '+esc(deep.context_rejected||0)+' rejected</summary><ul>'+
       rows(deep.context_sequences,item=>sec(item.start)+'–'+sec(item.end)+' · '+esc(item.reason))+'</ul></details>':"")+
+    (project.plan?.editorial_decisions?.length?'<details><summary>Editorial decisions</summary><ul>'+
+      rows(project.plan.editorial_decisions.filter(item=>/^[a-zA-Z0-9_-]+$/.test(item.candidate_id)),item=>
+        esc(sec(item.start)+'–'+sec(item.end)+' · '+item.technique+' · '+item.intensity)+' · '+esc(item.reason)+
+        ' · '+(item.selected?"Selected":"Unused")+
+        ' <button class="secondary" onclick="editorialFeedback(\''+esc(item.candidate_id)+'\',\'keep\')">Keep next draft</button>'+
+        ' <button class="secondary" onclick="editorialFeedback(\''+esc(item.candidate_id)+'\',\'reject\')">Exclude next draft</button>'+
+        ' <button class="secondary" onclick="editorialFeedback(\''+esc(item.candidate_id)+'\',\'reject_technique\')">Simplify technique</button>')+'</ul></details>':"")+
     (project.plan?.creative_review?.findings?.length?'<details><summary>Creative review</summary><ul>'+
       rows(project.plan.creative_review.findings,esc)+'</ul></details>':"")+
     (markers.length?'<details><summary>'+markers.length+' InfoWriter events</summary><ul>'+

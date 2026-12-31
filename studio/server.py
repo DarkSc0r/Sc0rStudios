@@ -399,7 +399,8 @@ def get_project(project_id: str):
         data = core.project(project_id)
         folder = core.project_path(project_id)
         data["candidates"] = core.read_json(folder / "Analysis" / "candidates.json", [])
-        from . import draft_production
+        from . import creative_techniques,draft_production
+        data["creative_techniques"]=creative_techniques.catalog()
         data["draft_candidates"] = draft_production.draft_candidates(data,data["candidates"])
         data["plan"] = core.read_json(folder / "Analysis" / "plan.json")
         data["marker_matches"] = core.read_json(folder / "Analysis" / "marker-matches.json", [])
@@ -693,6 +694,61 @@ async def save_voice_recording(project_id: str, block_id: str,
         except ValueError:
             pass
     return block
+
+
+@app.put("/api/projects/{project_id}/creative-brief")
+def save_creative_brief(project_id: str, payload: dict):
+    from . import creative_brief,style_import
+    try:
+        with jobs._guard,core._lock:
+            project_admin.idle(project_id)
+            data=core.project(project_id)
+            proposed=creative_brief.validate_overrides(payload)
+            if proposed.get("editors"):
+                style_import.combine_profiles(proposed["editors"],approved=True)
+            data["creative_brief_overrides"]=proposed
+            core.save_project(data)
+        return proposed
+    except Exception as exc:
+        handle(exc)
+
+
+@app.post("/api/projects/{project_id}/editorial-feedback")
+def save_editorial_feedback(project_id: str, payload: dict):
+    from . import creative_brief
+    try:
+        with jobs._guard,core._lock:
+            project_admin.idle(project_id)
+            data=core.project(project_id)
+            action=payload.get("action")
+            candidate=payload.get("candidate_id")
+            category=payload.get("category")
+            if action not in {"keep","reject","emphasize","reject_technique"}:
+                raise ValueError("Choose an editorial feedback action")
+            note=payload.get("note","")
+            if not isinstance(note,str) or len(note)>320:
+                raise ValueError("Use a feedback note up to 320 characters")
+            plan=core.read_json(core.project_path(project_id)/"Analysis"/"plan.json",{})
+            rows=plan.get("editorial_decisions",[])
+            known=next((row for row in rows if row["candidate_id"]==candidate),None)
+            if action=="emphasize":
+                if category not in creative_brief.CATEGORIES:
+                    raise ValueError("Choose a Creative Brief category")
+            elif known is None:
+                raise ValueError("Select an analyzed candidate in this project")
+            record={"action":action,"candidate_id":candidate,"category":category,"note":note.strip(),"at":core.now()}
+            if known:
+                record["technique"]=known["technique"]
+                record["asset_id"]=known["asset_id"]
+                record["start"],record["end"]=known["start"],known["end"]
+            history=data.get("editorial_feedback",[])
+            if action in {"keep","reject"}:
+                history=[item for item in history if not (item.get("candidate_id")==candidate and item.get("action") in {"keep","reject"})]
+            data["editorial_feedback"]=[*history,record][-100:]
+            core.save_project(data)
+        return record
+    except Exception as exc:
+        handle(exc)
 
 
 @app.patch("/api/projects/{project_id}/editorial")

@@ -126,6 +126,13 @@ def update(project_id, kind, request, *, automatic=False, repaired=None):
                 if not 0<=cursor<len(history):
                     raise ValueError("No revision in that direction")
                 cut_model.validate(history[cursor],assets)
+            elif action=="apply-plan" and kind=="episode":
+                plan=core.read_json(root/"Analysis"/"plan.json")
+                if not isinstance(plan,dict) or not plan.get("segments"):
+                    raise ValueError("Analyze footage before applying a plan to this draft")
+                new=cut_model.from_episode(plan,assets,history[cursor]["fps"])
+                history=(history[:cursor+1]+[new])[-HISTORY_LIMIT:]
+                cursor=len(history)-1
             elif action=="edit" and isinstance(request.get("command"),dict):
                 new = cut_model.execute(history[cursor],request["command"],assets)
                 new.pop("automatic",None)

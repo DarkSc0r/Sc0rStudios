@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Generate an editable video-specific Creative Brief with six priorities and sequence-level pacing decisions.
+- Show why shots were selected and record keep, exclude, or simpler-technique decisions in the current project.
+- Inspect the editing technique library, including the distinction between automatic, manual and proposed techniques.
+- Apply the latest episode plan as a new undoable revision. Keep existing edits during analysis and export.
+
 - Assemble editable Episodes and distinct Shorts after analysis, preserving existing draft edits.
 - Expand active source context around useful events and flag weak, repeated or obscured sequences.
 - Set an episode objective and duration, then review setup, payoff, repetition and narration gaps before export.
