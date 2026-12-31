@@ -155,7 +155,10 @@ def job_list(visible: str = ""):
 def bootstrap():
     projects = core.list_projects()
     visible = {project["id"] for project in projects}
-    return {"projects": [project_summary(project) for project in projects], "profiles": core.profiles(),
+    build=core.read_json(core.APP_ROOT/"BUILD.json",{})
+    version_file=core.APP_ROOT/"VERSION"
+    version=build.get("version") or (version_file.read_text(encoding="utf8").strip() if version_file.is_file() else None)
+    return {"studio_version":version,"projects": [project_summary(project) for project in projects], "profiles": core.profiles(),
             "settings": core.settings(),
             "jobs": [job for job in jobs.list_jobs() if job["project_id"] in visible or job["kind"] in jobs.TASKS],
             "preferences": core.read_json(core.DATA / "creator_preferences.json", {}),

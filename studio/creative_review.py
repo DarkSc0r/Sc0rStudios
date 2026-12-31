@@ -48,6 +48,8 @@ def assess(plan,candidates,removals):
         findings.append("Review the opening and explain why this moment matters.")
     if len(beats)<3 or not any(beat["phase"]=="setup" for beat in beats):
         findings.append("No explicit setup was verified. Check whether a viewer can understand the starting state.")
+    if len(segments)==1:
+        findings.append("A single excerpt offers no distinct ending.")
     if "payoff" not in {beat["phase"] for beat in beats}:
         findings.append("The visible payoff is unconfirmed. Review the ending before claiming a completed objective.")
     seen = {}

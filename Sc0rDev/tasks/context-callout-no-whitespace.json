@@ -1,0 +1,45 @@
+{
+  "id": "context-callout-no-whitespace",
+  "role": "Sc0rDev",
+  "risk": "low",
+  "objective": "Treat whitespace-only callout metadata as empty when testing repair eligibility.",
+  "requirements": [
+    "Edit only trim_holds. Use clip.get('callout','').strip() instead of accepting a whitespace-only callout as a barrier. Keep other audio and caption barriers unchanged."
+  ],
+  "allowed": [
+    "studio/draft_repair.py"
+  ],
+  "forbidden": [
+    "desktop/",
+    "Data/",
+    "tests/",
+    "tools/",
+    "Sc0rDev/",
+    "studio/server.py",
+    "studio/jobs.py"
+  ],
+  "context": [
+    "studio/draft_repair.py"
+  ],
+  "acceptance": [
+    {
+      "op": "contains",
+      "path": "studio/draft_repair.py",
+      "text": "strip()"
+    }
+  ],
+  "required_tests": [
+    "studio-unittest"
+  ],
+  "permitted_commands": [
+    "studio-unittest"
+  ],
+  "dependency_policy": "no changes",
+  "max_repairs": 2,
+  "completion": [
+    "Passing isolated tests and inspected changes."
+  ],
+  "escalation": [
+    "Stop after two repairs; retain the existing attempt records."
+  ]
+}

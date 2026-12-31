@@ -101,15 +101,17 @@ internal sealed partial class PackageStore
     }
 
     private static Regex Hex(int count) => new("^[0-9a-f]{" + count + "}$", RegexOptions.CultureInvariant);
-    [GeneratedRegex("^([0-9]{1,3})\\.([0-9]{1,3})\\.([0-9]{1,3})-dev\\.([0-9]{1,6})$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\A(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})-(dev|alpha|beta|rc)\.(0|[1-9][0-9]{0,5})\z", RegexOptions.CultureInvariant)]
     private static partial Regex DevelopmentVersion();
 
-    internal static (int, int, int, int) VersionKey(string value)
+    internal static (int, int, int, int, int) VersionKey(string value)
     {
         var match = DevelopmentVersion().Match(value);
-        if (!match.Success) throw new InvalidDataException("Use a version such as 0.3.0-dev.1.");
+        if (!match.Success) throw new InvalidDataException("Use a supported internal prerelease, such as 0.4.0-alpha.1.");
+        // Legacy dev builds sort before alpha. All other supported stage names follow SemVer lexical order.
+        int stage = match.Groups[4].Value switch { "dev" => 0, "alpha" => 1, "beta" => 2, _ => 3 };
         return (int.Parse(match.Groups[1].Value), int.Parse(match.Groups[2].Value),
-                int.Parse(match.Groups[3].Value), int.Parse(match.Groups[4].Value));
+                int.Parse(match.Groups[3].Value), stage, int.Parse(match.Groups[5].Value));
     }
 
     internal async Task<string> Install(Build build, bool repair, Func<string, CancellationToken, Task> probe,
@@ -268,8 +270,9 @@ internal sealed partial class PackageStore
 
     internal string ResolveBuild(string id)
     {
-        if (!Regex.IsMatch(id, "^[0-9.]+-dev\\.[0-9]+-[0-9a-f]{12}$"))
+        if (id.Length <= 13 || id[^13] != '-' || !Hex(12).IsMatch(id[^12..]))
             throw new InvalidDataException("Invalid installed version identifier.");
+        _ = VersionKey(id[..^13]);
         var folder = Path.Combine(Builds, id);
         RejectLinks(folder);
         return folder;

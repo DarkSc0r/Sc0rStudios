@@ -539,7 +539,9 @@ def trim_inactive(data,candidates,should_cancel,progress=lambda *_:None):
     rejected=[]
     timeline=[item for item in candidates if item.get("confidence",0)>=.55 and item["end"]-item["start"]>=12]
     for candidate in candidates:
-        if candidate not in timeline:
+        if candidate not in timeline or candidate.get("human_annotation") or any(
+                isinstance(note,str) and note.startswith("Transcript:") and note.removeprefix("Transcript:").strip()
+                for note in candidate.get("evidence",[])):
             kept.append(candidate)
             continue
         if should_cancel():

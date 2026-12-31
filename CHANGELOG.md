@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## Studio 0.4.0-alpha.1
+
+- Prioritize connected actions when a shared subject is supported. Show event links and hold excess unconnected visual ranges for review.
+- Preserve static source windows when they contain commentary or creator-confirmed footage.
+- Add undoable clip speed, centered zoom, burned-in callouts and independent audio lead or lag.
+- Adopt independent Studio, Launcher and Sc0rDev versions. Preserve older signed Development builds and rollback history.
+- The Studio stable-release hold remains active.
 
 - Generate an editable video-specific Creative Brief with six priorities and sequence-level pacing decisions.
 - Show why shots were selected and record keep, exclude, or simpler-technique decisions in the current project.

@@ -380,6 +380,10 @@ function episodeEvidence(project){
     (logs?'<p>Matched InfoWriter logs: '+logs+'</p>':"")+
     (deep.context_sequences?.length?'<details><summary>'+esc(deep.context_selected||0)+' retained visual sequences · '+esc(deep.context_rejected||0)+' rejected</summary><ul>'+
       rows(deep.context_sequences,item=>sec(item.start)+'–'+sec(item.end)+' · '+esc(item.reason))+'</ul></details>':"")+
+    (project.plan?.event_context?'<details><summary>Connected events</summary><p>'+
+      esc(project.plan.event_context.selected_links)+' links among selected moments · '+
+      esc(project.plan.event_context.unlinked_withheld.length)+' unlinked ranges held for review</p><ul>'+
+      rows(project.plan.event_context.edges,link=>esc(link.kind+' · '+link.basis+' · '+link.shared_subjects.join(", ")))+'</ul></details>':"")+
     (project.plan?.editorial_decisions?.length?'<details><summary>Editorial decisions</summary><ul>'+
       rows(project.plan.editorial_decisions.filter(item=>/^[a-zA-Z0-9_-]+$/.test(item.candidate_id)),item=>
         esc(sec(item.start)+'–'+sec(item.end)+' · '+item.technique+' · '+item.intensity)+' · '+esc(item.reason)+

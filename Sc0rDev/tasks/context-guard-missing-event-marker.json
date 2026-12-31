@@ -1,0 +1,45 @@
+{
+  "id": "context-guard-missing-event-marker",
+  "role": "Sc0rDev",
+  "risk": "low",
+  "objective": "Ignore legacy marker labels that are not text.",
+  "requirements": [
+    "Edit only describe. Set marker to the empty string if the normalized marker label is not a str, before role classification or casefold. Preserve the existing role/relationship evidence."
+  ],
+  "allowed": [
+    "studio/contextual_events.py"
+  ],
+  "forbidden": [
+    "desktop/",
+    "Data/",
+    "tests/",
+    "tools/",
+    "Sc0rDev/",
+    "studio/server.py",
+    "studio/jobs.py"
+  ],
+  "context": [
+    "studio/contextual_events.py"
+  ],
+  "acceptance": [
+    {
+      "op": "contains",
+      "path": "studio/contextual_events.py",
+      "text": "isinstance(marker,str)"
+    }
+  ],
+  "required_tests": [
+    "studio-unittest"
+  ],
+  "permitted_commands": [
+    "studio-unittest"
+  ],
+  "dependency_policy": "no changes",
+  "max_repairs": 2,
+  "completion": [
+    "Passing isolated tests and inspected changes."
+  ],
+  "escalation": [
+    "Stop after two repairs; retain the existing attempt records."
+  ]
+}

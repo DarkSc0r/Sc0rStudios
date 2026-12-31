@@ -1,0 +1,45 @@
+{
+  "id": "context-hud-literal-cleanup",
+  "role": "Sc0rDev",
+  "risk": "low",
+  "objective": "Keep event tokenization safe for missing optional HUD or marker strings.",
+  "requirements": [
+    "Edit only terms. Return an empty set when text is not a string, before case-folding. Do not change tokenization of any valid string."
+  ],
+  "allowed": [
+    "studio/contextual_events.py"
+  ],
+  "forbidden": [
+    "desktop/",
+    "Data/",
+    "tests/",
+    "tools/",
+    "Sc0rDev/",
+    "studio/server.py",
+    "studio/jobs.py"
+  ],
+  "context": [
+    "studio/contextual_events.py"
+  ],
+  "acceptance": [
+    {
+      "op": "contains",
+      "path": "studio/contextual_events.py",
+      "text": "isinstance(text,str)"
+    }
+  ],
+  "required_tests": [
+    "studio-unittest"
+  ],
+  "permitted_commands": [
+    "studio-unittest"
+  ],
+  "dependency_policy": "no changes",
+  "max_repairs": 2,
+  "completion": [
+    "Passing isolated tests and inspected changes."
+  ],
+  "escalation": [
+    "Stop after two repairs; retain the existing attempt records."
+  ]
+}

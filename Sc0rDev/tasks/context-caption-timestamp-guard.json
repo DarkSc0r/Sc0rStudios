@@ -1,0 +1,45 @@
+{
+  "id": "context-caption-timestamp-guard",
+  "role": "Sc0rDev",
+  "risk": "low",
+  "objective": "Validate the formatter's frame rate before converting timestamps.",
+  "requirements": [
+    "Edit only tracks. Return None if fps is not a positive integer. Preserve caption minimum and maximum durations."
+  ],
+  "allowed": [
+    "studio/draft_captions.py"
+  ],
+  "forbidden": [
+    "desktop/",
+    "Data/",
+    "tests/",
+    "tools/",
+    "Sc0rDev/",
+    "studio/server.py",
+    "studio/jobs.py"
+  ],
+  "context": [
+    "studio/draft_captions.py"
+  ],
+  "acceptance": [
+    {
+      "op": "contains",
+      "path": "studio/draft_captions.py",
+      "text": "type(fps) is not int"
+    }
+  ],
+  "required_tests": [
+    "studio-unittest"
+  ],
+  "permitted_commands": [
+    "studio-unittest"
+  ],
+  "dependency_policy": "no changes",
+  "max_repairs": 2,
+  "completion": [
+    "Passing isolated tests and inspected changes."
+  ],
+  "escalation": [
+    "Stop after two repairs; retain the existing attempt records."
+  ]
+}

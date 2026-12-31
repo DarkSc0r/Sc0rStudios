@@ -46,5 +46,5 @@ class AdaptiveEditorialTests(TestCase):
         for invalid in (float("inf"),True,-1):
             with self.assertRaises(ValueError):
                 creative_brief.validate_overrides({"priorities":{**sample,"entertainment":invalid}})
-        self.assertEqual(creative_techniques.catalog()["timelapse"]["status"],"proposed")
+        self.assertEqual(creative_techniques.catalog()["timelapse"]["status"],"manual")
         self.assertEqual(creative_techniques.catalog()["jump_cut"]["status"],"implemented")

@@ -15,7 +15,7 @@ from packaging.requirements import Requirement
 ROOT = Path(__file__).resolve().parents[1]
 RUNTIME = ("python.exe", "python312.dll", "python3.dll", "vcruntime140.dll", "vcruntime140_1.dll", "LICENSE.txt")
 SOURCE = re.compile(r"^(studio/[a-zA-Z0-9_]+\.py|web/[a-zA-Z0-9_.-]+\.(html|css|js)|LICENSE-PENDING\.md)$")
-VERSION = re.compile(r"[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}-dev\.[0-9]{1,6}")
+VERSION = re.compile(r"(?:0|[1-9][0-9]{0,2})(?:\.(?:0|[1-9][0-9]{0,2})){2}-(?:alpha|beta|rc)\.(?:0|[1-9][0-9]{0,5})")
 
 
 sys.path.insert(0,str(ROOT))
@@ -106,7 +106,7 @@ def main():
     if args.icon_only:
         return
     if not all((args.ref,args.version,args.date,args.notes or args.draft_notes_from)) or not VERSION.fullmatch(args.version):
-        parser.error("Supply a reviewed commit, development version, date and release notes or their baseline")
+        parser.error("Supply a reviewed commit, internal prerelease version, date and release notes or their baseline")
     commit, source = tracked(args.ref)
     runtime, packages = bundled_files(args.whisper)
     if args.draft_notes_from:

@@ -1,0 +1,45 @@
+{
+  "id": "context-inactive-unmeasured-spans",
+  "role": "Sc0rDev",
+  "risk": "low",
+  "objective": "Avoid extending context across an unmeasured edge.",
+  "requirements": [
+    "Edit only context_bounds. Check that each pair of adjacent selected left or right measurements is separated by no more than 6 seconds before using that edge. Continue requiring active samples."
+  ],
+  "allowed": [
+    "studio/sequence_intelligence.py"
+  ],
+  "forbidden": [
+    "desktop/",
+    "Data/",
+    "tests/",
+    "tools/",
+    "Sc0rDev/",
+    "studio/server.py",
+    "studio/jobs.py"
+  ],
+  "context": [
+    "studio/sequence_intelligence.py"
+  ],
+  "acceptance": [
+    {
+      "op": "contains",
+      "path": "studio/sequence_intelligence.py",
+      "text": "<=6"
+    }
+  ],
+  "required_tests": [
+    "studio-unittest"
+  ],
+  "permitted_commands": [
+    "studio-unittest"
+  ],
+  "dependency_policy": "no changes",
+  "max_repairs": 2,
+  "completion": [
+    "Passing isolated tests and inspected changes."
+  ],
+  "escalation": [
+    "Stop after two repairs; retain the existing attempt records."
+  ]
+}

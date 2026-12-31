@@ -1,0 +1,45 @@
+{
+  "id": "context-temporal-provenance-number",
+  "role": "Sc0rDev",
+  "risk": "low",
+  "objective": "Require a specific visible outcome rather than a bare numerical glyph.",
+  "requirements": [
+    "Edit only evaluate. Treat an outcome quote containing only 0 as unknown in the existing set. Do not change action, relationship or other acceptance behavior."
+  ],
+  "allowed": [
+    "studio/temporal_events.py"
+  ],
+  "forbidden": [
+    "desktop/",
+    "Data/",
+    "tests/",
+    "tools/",
+    "Sc0rDev/",
+    "studio/server.py",
+    "studio/jobs.py"
+  ],
+  "context": [
+    "studio/temporal_events.py"
+  ],
+  "acceptance": [
+    {
+      "op": "contains",
+      "path": "studio/temporal_events.py",
+      "text": "\"0\""
+    }
+  ],
+  "required_tests": [
+    "studio-unittest"
+  ],
+  "permitted_commands": [
+    "studio-unittest"
+  ],
+  "dependency_policy": "no changes",
+  "max_repairs": 2,
+  "completion": [
+    "Passing isolated tests and inspected changes."
+  ],
+  "escalation": [
+    "Stop after two repairs; retain the existing attempt records."
+  ]
+}

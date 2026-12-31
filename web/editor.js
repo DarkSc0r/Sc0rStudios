@@ -67,7 +67,7 @@ function editWorkspace(container, project) {
   const tracks = () => draft?.cut.tracks || [];
   const selectedTrack = () => tracks().find(track => track.id === trackId);
   const selectedClip = () => selectedTrack()?.clips.find(clip => clip.id === clipId);
-  const end = clip => clip.at + clip.out - clip.in;
+  const end = clip => clip.at + Math.ceil((clip.out-clip.in)/(clip.rate || 1));
   const total = () => Math.max(0,...tracks().flatMap(track => track.clips.map(end)));
   const position = frame => {
     const whole = Math.floor(frame / fps());
@@ -115,10 +115,18 @@ function editWorkspace(container, project) {
         (track.kind==="picture"?"V":"A")+ (tracks().slice(0,index+1).filter(row=>row.kind===track.kind).length)+ ' · '+esc(track.kind)+
         (track.muted?" · Muted":"")+(track.solo?" · Solo":"")+'</button><div class="ed-lane '+track.kind+'">'+track.clips.map(clip =>
           '<button aria-pressed="'+(clip.id===clipId)+'" title="'+esc(name(asset(clip.asset)))+'" class="ed-clip" data-clip="'+esc(clip.id)+'" data-owner="'+esc(track.id)+
-          '" style="left:'+Math.floor(clip.at*scale)+'px;width:'+Math.max(2,Math.ceil((clip.out-clip.in)*scale))+'px">'+esc(name(asset(clip.asset)))+'</button>'
+          '" style="left:'+Math.floor(clip.at*scale)+'px;width:'+Math.max(2,Math.ceil((end(clip)-clip.at)*scale))+'px">'+esc(name(asset(clip.asset)))+'</button>'
         ).join("")+'</div></div>').join("")+'<div class="ed-playhead" aria-hidden="true"></div></div>';
     area.scrollLeft = left;
     showPosition();
+  }
+  function treatment(clip){
+    const options=(values,current,suffix)=>values.map(value=>'<option value="'+value+'" '+
+      (value===current?'selected':'')+'>'+value+suffix+'</option>').join("");
+    return '<label>Playback speed <select data-ed="rate">'+options([1,2,4,8],clip.rate||1,"×")+
+      '</select></label><label>Centered zoom <select data-ed="clip-zoom">'+options([100,110,125,150],clip.zoom||100,"%")+
+      '</select></label><label>On-screen callout <input maxlength="100" data-ed="callout" value="'+
+      esc(clip.callout||"")+'"></label><button data-action="picture-treatment">Apply picture treatment</button>';
   }
   function drawInspector() {
     const track = selectedTrack(), clip = selectedClip();
@@ -126,8 +134,9 @@ function editWorkspace(container, project) {
       (track.kind==="audio" ? '<div class="ed-inspector-actions"><button data-action="mute" aria-pressed="'+!!track.muted+'">Mute</button><button data-action="solo" aria-pressed="'+!!track.solo+'">Solo</button></div>'+
         field("gain","Track gain (dB)",track.gain_db ?? 0,-60,12)+'<button data-action="gain">Set gain</button><button data-action="align">Align and insert OBS stem</button>' : "")+
       (clip ? '<p class="ed-clip-name">'+esc(name(asset(clip.asset)))+'</p>'+
-        (track.kind==="picture"?'<label>On-screen caption <input data-ed="caption" maxlength="140" value="'+esc(clip.caption || "")+'"></label><button data-action="caption">Save caption</button>':"")+field("at","Timeline start (frame)",clip.at)+field("in","Source in (frame)",clip.in)+field("out","Source out (exclusive frame)",clip.out)+
-        (track.kind==="audio" ? field("fade-in","Fade in (frames)",clip.fade_in || 0)+field("fade-out","Fade out (frames)",clip.fade_out || 0)+'<button data-action="fades">Set fades</button>' : "")+
+        (track.kind==="picture"?'<label>On-screen caption <input data-ed="caption" maxlength="140" value="'+esc(clip.caption || "")+'"></label><button data-action="caption">Save caption</button>'+treatment(clip):"")+field("at","Timeline start (frame)",clip.at)+field("in","Source in (frame)",clip.in)+field("out","Source out (exclusive frame)",clip.out)+
+        (track.kind==="audio" ? field("fade-in","Fade in (frames)",clip.fade_in || 0)+field("fade-out","Fade out (frames)",clip.fade_out || 0)+'<button data-action="fades">Set fades</button>'+
+        field("audio-offset","Audio lead / lag (frames)",0,-2*fps(),2*fps())+'<button data-action="audio-offset">Move audio only</button>' : "")+
         '<button class="ed-primary" data-action="trim">Apply trim / position</button><div class="ed-inspector-actions"><button data-action="split">Split</button><button data-action="earlier">Move earlier</button><button data-action="later">Move later</button><button data-action="remove">Remove clip</button><button data-action="ripple-delete">Ripple delete on track</button></div>' : '<p>Select a clip to edit its bounds.</p>');
   }
   function showPosition() {
@@ -307,6 +316,8 @@ function editWorkspace(container, project) {
       if(action==="mute" || action==="solo") return edit(action,{value:!selectedTrack()[action==="mute"?"muted":"solo"]});
       if(action==="gain")return edit(action,{value:value("gain")});
       if(action==="caption")return edit(action,{text:get("caption").value.trim()});
+      if(action==="picture-treatment")return edit(action,{rate:value("rate"),zoom:value("clip-zoom"),callout:get("callout").value.trim()});
+      if(action==="audio-offset")return edit(action,{frames:value("audio-offset")});
       if(action==="fades")return edit(action,{fade_in:value("fade-in"),fade_out:value("fade-out")});
       if(action==="trim")return edit(action,{in:value("in"),out:value("out"),at:value("at")});
       if(action==="split")return edit(action,{at:cursor,new_id:slug("clip")});

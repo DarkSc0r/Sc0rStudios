@@ -22,7 +22,7 @@ try {
     $candidatePath = [IO.Path]::GetFullPath($Candidate)
     $body = [IO.File]::ReadAllBytes($candidatePath)
     $data = [Text.Encoding]::UTF8.GetString($body) | ConvertFrom-Json
-    if ($data.channel -ne 'development' -or $data.version -cnotmatch '^\d{1,3}\.\d{1,3}\.\d{1,3}-dev\.\d{1,6}$' -or
+    if ($data.channel -ne 'development' -or $data.version -cnotmatch '\A(?:0|[1-9][0-9]{0,2})(?:\.(?:0|[1-9][0-9]{0,2})){2}-(?:alpha|beta|rc)\.(?:0|[1-9][0-9]{0,5})\z' -or
         $data.package -cne "DarkSc0rStudio-$($data.version)-win-x64.zip") { throw 'Invalid internal development candidate.' }
     if ($data.notes.StartsWith('DRAFT FOR REVIEW',[StringComparison]::Ordinal)) { throw 'Review and replace generated release notes before approving this candidate.' }
     $archive = Join-Path (Split-Path -Parent $candidatePath) $data.package

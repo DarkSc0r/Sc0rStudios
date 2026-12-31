@@ -69,7 +69,7 @@ def review(source,asset_id,center,cache_dir,model, *, radius=11, work_only=False
     focus = ("Check only structural or connection changes. Ignore all machine output and quest claims. "
              if work_only else "")
     prompt=(focus +
-        "Read six consecutive Minecraft frames in order 1ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“3 on the top row, then 4ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“6 on the bottom. "
+        "Read six ordered frames from the same creator recording in order 1ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“3 on the top row, then 4ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“6 on the bottom. "
         "Before is frames 1ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“2, during is 3ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“4, after is 5ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“6. Under each picture are its magnified HUD and sound subtitles. "
         "Return kind, subject, before, during, after, relationship, change, action, outcome_quote, all strings. "
         "Kind is construction, automation, operation, quest, crafting, exploration, state_change, or none. "

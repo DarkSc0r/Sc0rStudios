@@ -54,8 +54,8 @@ def rank(candidates,brief,members,feedback):
             decision.update(technique="jump_cut",intensity="restrained",reason="Creator requested a simpler cut for this range")
         directives=brief.get("override_fields",[])
         label=" ".join(clip.get("label","").casefold().split())
-        avoid=[item.strip().casefold() for item in brief["avoid"].split(",") if item.strip()] if "avoid" in directives else []
-        preserve=[item.strip().casefold() for item in brief["preserve"].split(",") if item.strip()] if "preserve" in directives else []
+        avoid=[" ".join(item.casefold().split()) for item in brief["avoid"].split(",") if item.strip()] if "avoid" in directives else []
+        preserve=[" ".join(item.casefold().split()) for item in brief["preserve"].split(",") if item.strip()] if "preserve" in directives else []
         decision["excluded_by_creator"]=clip["id"] in excluded or (label in avoid and clip["id"] not in kept)
         decision["retained_by_creator"]=clip["id"] in kept or label in preserve
         if label in avoid or label in preserve:

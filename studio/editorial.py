@@ -202,6 +202,9 @@ def plan_episode(data: dict, candidates: list[dict], should_cancel) -> dict:
     sequences=event_sequences.group_sequences(candidates)
     members={member["candidate_id"]:(sequence,member) for sequence in sequences for member in sequence["members"]}
     candidates,decisions=adaptive_editor.rank(candidates,brief,members,data.get("editorial_feedback",[]))
+    from . import contextual_events
+    context=contextual_events.relationships(candidates)
+    candidates,unrelated=contextual_events.constrain(candidates,context)
     plan = core.create_plan(data, candidates, target)
     review = duration_review(plan)
     original_arc=arc_review(plan,sequences)
@@ -238,6 +241,10 @@ def plan_episode(data: dict, candidates: list[dict], should_cancel) -> dict:
                 member["candidate_id"] in selected_ids for member in sequence.get("members",[]))<3:
             decision.update(technique="jump_cut",reason="The selected range uses a straight cut")
     plan["editorial_decisions"]=decisions[:240]
+    plan["event_context"]={**context,"unlinked_withheld":unrelated,
+                           "selected_links":sum(edge["from"] in selected_ids and edge["to"] in selected_ids for edge in context["edges"])}
+    if unrelated:
+        plan["creative_review"]["findings"].append("Withheld unrelated visual context. Review the unused ranges if the story needs more support.")
     plan["editorial_roles"]={
         "researcher":"Existing indexed footage, source clocks and commentary",
         "director":"Per-production Creative Brief",

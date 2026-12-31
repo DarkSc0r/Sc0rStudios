@@ -34,15 +34,21 @@ def picture_spans(cut):
             visible.pop(rank,None)
         visible.update(starts[left])
         clip = visible[max(visible)] if visible else None
-        source = clip["in"]+left-clip["at"] if clip else 0
+        rate=clip.get("rate",1) if clip else 1
+        zoom=clip.get("zoom",100) if clip else 100
+        callout=clip.get("callout","") if clip else ""
+        source = clip["in"]+(left-clip["at"])*rate if clip else 0
         asset = clip["asset"] if clip else None
-        if spans and asset==spans[-1]["asset"] and (clip is None or not clip.get("caption")) and (
+        if spans and rate==1 and zoom==100 and not callout and not spans[-1].get("rate") and not spans[-1].get("zoom") and not spans[-1].get("callout") and asset==spans[-1]["asset"] and (clip is None or not clip.get("caption")) and (
                 asset is None or not spans[-1].get("caption")) and (
                 clip is None or spans[-1].get("candidate_id")==clip.get("candidate_id")) and (asset is None or
                 source==spans[-1]["source"]+spans[-1]["end"]-spans[-1]["start"]):
             spans[-1]["end"] = right
         else:
             spans.append({"start":left,"end":right,"asset":asset,"source":source,
+                          **({"rate":rate,"source_frames":min(clip["out"]-source,(right-left)*rate)} if rate!=1 else {}),
+                          **({"zoom":zoom} if zoom!=100 else {}),
+                          **({"callout":callout} if callout else {}),
                           **({"caption":clip["caption"]} if clip and clip.get("caption") else {}),
                           **({"candidate_id":clip["candidate_id"]} if clip and clip.get("candidate_id") else {})})
     return spans,duration
@@ -120,16 +126,28 @@ def render(cut, assets, folder, *, preview, audio_allowed, progress, stopped, mu
             n = span["end"]-span["start"]
             path = paths.get(span["asset"])
             piece = temp/f"picture-{i:04d}.mp4"
-            args = _video_args(path,span["source"],n,size,fps)
+            args = _video_args(path,span["source"],span.get("source_frames",n),size,fps)
             video_filter = media._video_filter(*size,fps,extra=1/fps)
             if path is not None and cut.get("portrait") and cut.get("portrait_crop"):
                 width,height = size
                 video_filter = (f"scale={width}:{height}:force_original_aspect_ratio=increase,"
                                 f"crop={width}:{height},fps={fps},setsar=1,format=yuv420p,"
                                 f"tpad=stop_mode=clone:stop_duration={1/fps:.5f}")
+            if span.get("rate"):
+                video_filter=f"setpts=(PTS-STARTPTS)/{span['rate']},"+video_filter
+            if span.get("zoom"):
+                width,height=size
+                zoom=span["zoom"]
+                video_filter+=f",scale={2*round(width*zoom/200)}:{2*round(height*zoom/200)},crop={width}:{height},setsar=1"
+            if span.get("callout"):
+                textfile=f"callout-{i:04d}.txt"
+                (temp/textfile).write_text(span["callout"],encoding="utf8")
+                video_filter+=(f",drawtext=textfile={textfile}:expansion=none:fontsize=h/36:fontcolor=white:"
+                               "box=1:boxcolor=0x000000B8:boxborderw=12:x=(w-tw)/2:y=h/10:enable='lt(t,5)'")
             media.ffmpeg([*args,"-an","-vf",video_filter,"-frames:v",n,
                           "-c:v","libx264","-threads","2","-preset","ultrafast","-crf","23",piece],
-                         piece,n/fps,lambda value,_:progress(.70*(i+value)/len(spans),"Rendering draft picture"),stopped)
+                         piece,n/fps,lambda value,_:progress(.70*(i+value)/len(spans),"Rendering draft picture"),stopped,
+                         working_directory=temp if span.get("callout") else None)
             pieces.append(piece)
         picture = temp/"picture.mp4"
         media._concat(pieces,picture,duration,lambda value,_:progress(.70+.05*value,"Joining picture"),stopped)

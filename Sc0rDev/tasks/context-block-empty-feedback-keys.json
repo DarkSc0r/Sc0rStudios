@@ -1,0 +1,45 @@
+{
+  "id": "context-block-empty-feedback-keys",
+  "role": "Sc0rDev",
+  "risk": "low",
+  "objective": "Ignore feedback entries missing their candidate key.",
+  "requirements": [
+    "Edit only rank. Build keep and exclude sets only from records whose candidate_id is a nonempty string. Retain both existing action sets and precedence."
+  ],
+  "allowed": [
+    "studio/adaptive_editor.py"
+  ],
+  "forbidden": [
+    "desktop/",
+    "Data/",
+    "tests/",
+    "tools/",
+    "Sc0rDev/",
+    "studio/server.py",
+    "studio/jobs.py"
+  ],
+  "context": [
+    "studio/adaptive_editor.py"
+  ],
+  "acceptance": [
+    {
+      "op": "contains",
+      "path": "studio/adaptive_editor.py",
+      "text": "item.get(\"candidate_id\")"
+    }
+  ],
+  "required_tests": [
+    "studio-unittest"
+  ],
+  "permitted_commands": [
+    "studio-unittest"
+  ],
+  "dependency_policy": "no changes",
+  "max_repairs": 2,
+  "completion": [
+    "Passing isolated tests and inspected changes."
+  ],
+  "escalation": [
+    "Stop after two repairs; retain the existing attempt records."
+  ]
+}

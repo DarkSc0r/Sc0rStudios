@@ -25,7 +25,9 @@ def _identifier(value):
 
 
 def _bounds(clip):
-    return clip["at"], clip["at"] + clip["out"] - clip["in"]
+    source=clip["out"]-clip["in"]
+    rate=clip.get("rate",1)
+    return clip["at"],clip["at"]+(source+rate-1)//rate
 
 
 def validate(cut, assets):
@@ -69,6 +71,14 @@ def validate(cut, assets):
                 raise ValueError("An audio track requires media with audio")
             if not all(_frame(clip.get(field)) for field in ("in","out","at")) or clip["in"]>=clip["out"]:
                 raise ValueError("Clip source range must contain at least one frame")
+            rate,zoom=clip.get("rate",1),clip.get("zoom",100)
+            if type(rate) is not int or rate not in {1,2,4,8} or type(zoom) is not int or zoom not in {100,110,125,150}:
+                raise ValueError("Choose a supported speed and zoom preset")
+            callout=clip.get("callout","")
+            if not isinstance(callout,str) or len(callout)>100 or any(ord(char)<32 for char in callout):
+                raise ValueError("Use a one-line callout of up to 100 characters")
+            if kind=="audio" and (rate!=1 or zoom!=100 or callout):
+                raise ValueError("Picture treatments require a picture clip")
             caption = clip.get("caption","")
             if not isinstance(caption,str) or len(caption)>140 or any(ord(char)<32 for char in caption):
                 raise ValueError("Use a caption of up to 140 characters on one line")
@@ -129,6 +139,26 @@ def execute(cut, command, assets):
             earlier["at"] = _bounds(later)[1]+gap
         elif action=="trim":
             clip.update({key:command.get(key,clip[key]) for key in ("in","out","at")})
+        elif action=="picture-treatment":
+            if track["kind"]!="picture":
+                raise ValueError("Select a picture clip")
+            previous=clip.get("rate",1)
+            rate=command.get("rate",previous)
+            before=_bounds(clip)[1]
+            if rate!=previous and (len(tracks)!=1 or rate not in {1,2,4,8} or type(rate) is not int):
+                raise ValueError("Change playback speed on a single-picture-track draft before adding other tracks")
+            clip.update(rate=rate,zoom=command.get("zoom",clip.get("zoom",100)),
+                        callout=command.get("callout",clip.get("callout","")))
+            if rate!=previous:
+                change=_bounds(clip)[1]-before
+                for other in track["clips"]:
+                    if other is not clip and other["at"]>=before:
+                        other["at"]+=change
+        elif action=="audio-offset":
+            delta=command.get("frames")
+            if track["kind"]!="audio" or type(delta) is not int or not -2*cut["fps"]<=delta<=2*cut["fps"]:
+                raise ValueError("Select audio and enter an offset between minus and plus two seconds")
+            clip["at"]+=delta
         elif action=="caption":
             clip["caption"] = command.get("text")
         elif action=="fades":
@@ -138,7 +168,7 @@ def execute(cut, command, assets):
             left,right = _bounds(clip)
             if not _frame(point) or not left<point<right:
                 raise ValueError("Split must land inside the clip")
-            offset = clip["in"]+point-left
+            offset = clip["in"]+(point-left)*clip.get("rate",1)
             if (clip.get("fade_in",0)>point-left or clip.get("fade_out",0)>right-point):
                 raise ValueError("Move the split beyond the outer fades")
             track["clips"].append({**clip,"id":command.get("new_id"),"at":point,"in":offset,"fade_in":0})
@@ -198,5 +228,7 @@ def from_episode(plan, assets, fps):
         end = frame_count(segment["timeline_start"]+(segment["end"]-segment["start"]),fps)
         clips.append({"id":f"picture-{index}","asset":segment["asset_id"],
                       "in":start,"out":start+end-at,"at":at,
-                      **({"candidate_id":segment["candidate_id"]} if segment.get("candidate_id") else {})})
+                      **({"candidate_id":segment["candidate_id"]} if segment.get("candidate_id") else {}),
+                      **({"preserve_hold":True} if any(isinstance(note,str) and note.startswith("Transcript:")
+                                                       for note in segment.get("evidence",[])) else {})})
     return validate({"fps":fps,"tracks":[{"id":"picture","kind":"picture","clips":clips}]},assets)

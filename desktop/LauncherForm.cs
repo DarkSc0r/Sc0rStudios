@@ -43,6 +43,10 @@ internal sealed class LauncherForm : Form
         settings = store.Settings();
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         Text = "Dark Sc0r Launcher";
+        var release = typeof(LauncherForm).Assembly
+            .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+            .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault();
+        if (release is not null) AccessibleDescription = "Launcher " + release.InformationalVersion.Split('+')[0];
         Size = new(1080, 800);
         MinimumSize = new Size(750, 690);
         StartPosition = FormStartPosition.CenterScreen;

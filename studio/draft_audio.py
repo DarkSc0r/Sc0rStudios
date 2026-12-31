@@ -13,7 +13,7 @@ def aligned_stems(project, cut):
         candidates = [asset for asset in sources.values() if asset.get("kind")=="audio" and asset.get("role")==role]
         clips = []
         for index,span in enumerate(spans):
-            if not span["asset"]:
+            if not span["asset"] or span.get("rate",1)!=1:
                 continue
             picture = sources[span["asset"]]
             for stem in candidates:
@@ -51,7 +51,7 @@ def creator_narration(project,cut):
         candidate = block.get("candidate_id")
         if not candidate:
             continue
-        matching = [span for span in spans if span.get("candidate_id")==candidate]
+        matching = [span for span in spans if span.get("candidate_id")==candidate and span.get("rate",1)==1]
         if not matching:
             continue
         recording = media.voice_file(project,block)

@@ -9,7 +9,7 @@ def trim_holds(cut, ranges):
     if not cut.get("automatic") or len(cut["tracks"])!=1 or cut_model.draft_review(cut)["picture_gaps"]:
         return None
     track = cut["tracks"][0]
-    if track["kind"]!="picture" or track.get("locked") or any(clip.get("caption") for clip in track["clips"]):
+    if track["kind"]!="picture" or track.get("locked") or any(clip.get("caption") or clip.get("callout") or clip.get("preserve_hold") or clip.get("rate",1)!=1 for clip in track["clips"]):
         return None
     fps = cut["fps"]
     total = cut_model.draft_review(cut)["duration_frames"]
