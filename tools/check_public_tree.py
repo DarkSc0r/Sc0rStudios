@@ -49,7 +49,8 @@ def scan(refs=None, *, check_identity=False):
         checked.add((name, blob))
         p = PurePosixPath(name)
         banned = PRIVATE.intersection(part.lower() for part in p.parts)
-        if banned or PRIVATE_NAMES.search(p.name) or (p.suffix.lower() not in ALLOWED and p.name not in ROOT_FILES):
+        desktop_source = len(p.parts)==2 and p.parts[0]=="desktop" and p.suffix.lower() in {".cs",".csproj"}
+        if banned or PRIVATE_NAMES.search(p.name) or (p.suffix.lower() not in ALLOWED and p.name not in ROOT_FILES and not desktop_source):
             print(f"{origin}: {name}: excluded file type or directory", file=sys.stderr)
             failed = True
             continue

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Launch installed Development builds in a dedicated Windows Studio window without launching a script or opening a browser tab.
+- See signed package versions, release notes and previous installations in Dark Sc0r Launcher. Safely update, repair or roll back your Studio installation.
+- Save local feedback with an optional screenshot and export sanitized launcher diagnostics.
+- Keep Beta and Stable locked while the Pillow release hold remains active.
+
 - Add a professional editing workspace with source proxies, a rendered program monitor, multitrack editing, a frame inspector and revision-based exports.
 - Mix explicitly selected, approved audio tracks with gain, mute, solo and clip fades. Validate exported frames, duration, dimensions and A/V boundaries.
 

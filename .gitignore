@@ -26,6 +26,14 @@
 !tests/fixtures/*-markers.txt
 !tools/
 !tools/*.py
+!/tools/Approve-DesktopBuild.ps1
+!/desktop/
+!/desktop/*.cs
+!/desktop/*.csproj
+!/desktop/Install-Launcher.ps1
+!/desktop/packages.lock.json
+!/desktop/README.md
+!/desktop/.gitignore
 !examples/
 !examples/*.example.json
 !.github/

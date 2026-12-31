@@ -1,0 +1,45 @@
+{
+  "id": "launcher-diagnostics-redaction-tests",
+  "role": "Sc0rTest",
+  "risk": "low",
+  "objective": "Add a test for the minimal payload of the local desktop health endpoint.",
+  "requirements": [
+    "Mock the job listing with paths and credentials as data. Assert the returned fields include only readiness and aggregate active-job count. Keep real diagnostics and environment untouched.",
+    "Use temporary fixtures and preserve the existing tests. Do not change runtime code, signatures or installer policy."
+  ],
+  "allowed": [
+    "tests/test_desktop_tooling.py"
+  ],
+  "forbidden": [
+    "desktop/",
+    "tools/",
+    "studio/",
+    "Data/",
+    "Sc0rDev/"
+  ],
+  "context": [
+    "studio/server.py",
+    "tests/test_desktop_tooling.py"
+  ],
+  "acceptance": [
+    {
+      "op": "contains",
+      "path": "tests/test_desktop_tooling.py",
+      "text": "def test_desktop_health_excludes_sensitive_fields"
+    }
+  ],
+  "required_tests": [
+    "studio-unittest"
+  ],
+  "permitted_commands": [
+    "studio-unittest"
+  ],
+  "dependency_policy": "no changes",
+  "max_repairs": 2,
+  "completion": [
+    "Passing Docker baseline and regression checks with a test-only diff."
+  ],
+  "escalation": [
+    "Escalate tests that require native Windows, live app state or any signing key. Stop after two repairs."
+  ]
+}

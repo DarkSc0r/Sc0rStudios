@@ -87,7 +87,11 @@ internal sealed class LauncherForm : Form
         repair = Add(left, "Repair current install", async () => await Run(token => Install(true, token)));
         left.Controls.Add(Labeled("Previous installations", previous, 213));
         rollBack = Add(left, "Rollback to selected version", async () => await Run(Rollback));
-        previous.SelectedIndexChanged += (_, _) => RefreshNotes();
+        previous.SelectedIndexChanged += (_, _) =>
+        {
+            rollBack.Enabled = current is null && previous.SelectedItem is not null;
+            RefreshNotes();
+        };
 
         var right = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3,
             BackColor = Graphite, Padding = new Padding(16), Margin = new Padding(0) };
@@ -213,11 +217,11 @@ internal sealed class LauncherForm : Form
             PackageStore.VersionKey(newBuild.Release.Version).CompareTo(PackageStore.VersionKey(active.Version)) > 0);
         update.Text = active is null ? "Install approved build" : "Update Studio";
         repair.Enabled = active is not null && available.Any(build => build.Release == active);
-        rollBack.Enabled = state.History.Any(id => id != state.Active);
         var picked = previous.SelectedItem as string;
         previous.Items.Clear();
         previous.Items.AddRange(state.History.Where(id => id != state.Active).Cast<object>().ToArray());
-        if (previous.Items.Count > 0) previous.SelectedIndex = Math.Max(0, previous.Items.IndexOf(picked ?? ""));
+        if (picked is not null) previous.SelectedIndex = previous.Items.IndexOf(picked);
+        rollBack.Enabled = current is null && previous.SelectedItem is not null;
         RefreshNotes();
     }
 

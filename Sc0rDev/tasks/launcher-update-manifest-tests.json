@@ -1,0 +1,45 @@
+{
+  "id": "launcher-update-manifest-tests",
+  "role": "Sc0rTest",
+  "risk": "low",
+  "objective": "Test that unsigned build candidates describe the resolved commit and approved internal channel.",
+  "requirements": [
+    "Mock the Git resolver and feed metadata. Verify literal development channel, exact commit, declared archive length, and digest of the archive.",
+    "Use temporary fixtures and preserve the existing tests. Do not change runtime code, signatures or installer policy."
+  ],
+  "allowed": [
+    "tests/test_desktop_tooling.py"
+  ],
+  "forbidden": [
+    "desktop/",
+    "tools/",
+    "studio/",
+    "Data/",
+    "Sc0rDev/"
+  ],
+  "context": [
+    "tools/build_desktop.py",
+    "tests/test_desktop_tooling.py"
+  ],
+  "acceptance": [
+    {
+      "op": "contains",
+      "path": "tests/test_desktop_tooling.py",
+      "text": "def test_candidate_uses_reviewed_commit"
+    }
+  ],
+  "required_tests": [
+    "studio-unittest"
+  ],
+  "permitted_commands": [
+    "studio-unittest"
+  ],
+  "dependency_policy": "no changes",
+  "max_repairs": 2,
+  "completion": [
+    "Passing Docker baseline and regression checks with a test-only diff."
+  ],
+  "escalation": [
+    "Escalate tests that require native Windows, live app state or any signing key. Stop after two repairs."
+  ]
+}

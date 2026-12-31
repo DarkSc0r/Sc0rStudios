@@ -24,6 +24,7 @@ try {
     $data = [Text.Encoding]::UTF8.GetString($body) | ConvertFrom-Json
     if ($data.channel -ne 'development' -or $data.version -cnotmatch '^\d{1,3}\.\d{1,3}\.\d{1,3}-dev\.\d{1,6}$' -or
         $data.package -cne "DarkSc0rStudio-$($data.version)-win-x64.zip") { throw 'Invalid internal development candidate.' }
+    if ($data.notes.StartsWith('DRAFT FOR REVIEW',[StringComparison]::Ordinal)) { throw 'Review and replace generated release notes before approving this candidate.' }
     $archive = Join-Path (Split-Path -Parent $candidatePath) $data.package
     if ((Get-Item -LiteralPath $archive).Length -ne $data.bytes -or
         (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant() -cne $data.sha256) {

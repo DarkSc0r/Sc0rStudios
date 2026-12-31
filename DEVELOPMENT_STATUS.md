@@ -162,3 +162,9 @@ Select imported media and load a 15-second proxy around the requested source sec
 Use an audio track for an imported OBS microphone or gameplay recording. Align and insert uses the project recording clocks and a matching cached correlation when available. Track gain, mute, solo and clip fades are applied when rebuilding previews and exports. The existing Settings source-audio permission controls remain in effect.
 
 The program monitor plays a rendered revision, the source monitor reads 15-second proxy windows, and this render adapter accepts up to 24 audible clips. Picture layers cut to the uppermost visible track. A fast chapter-style workflow is available while immediate live multitrack playback, scrub audio, continuous waveforms and mix automation remain future work. Logo B was unavailable in this checkout. The gate for stable release remains closed.
+
+## Windows Launcher development checkpoint
+
+Dark Sc0r Launcher uses a native WinForms shell and the installed Evergreen WebView2 runtime. It runs the existing Studio UI against a packaged, authenticated loopback backend. Windows Desktop Runtime 10 and external FFmpeg tools are required. The package includes local Whisper libraries without model weights. Launcher binaries and signed internal packages remain in private local storage.
+
+The Windows update harness installed two Development builds and verified recovery after interrupted staging, failed launch, cancellation, tampered metadata, rollback, repair, and untouched scratch project checksums. Studio, Sc0rDev and the Docker browser checks were run independently. The existing release authorization and Pillow hold remain in force.

@@ -1,0 +1,45 @@
+{
+  "id": "launcher-changelog-classification-tests",
+  "role": "Sc0rTest",
+  "risk": "low",
+  "objective": "Test public release-note grouping and deduplication with reviewed Git subjects and roadmap titles.",
+  "requirements": [
+    "Patch check_output only. Assert one reviewed feature, one fix and one performance entry in their correct sections and keep the draft marker.",
+    "Use temporary fixtures and preserve the existing tests. Do not change runtime code, signatures or installer policy."
+  ],
+  "allowed": [
+    "tests/test_desktop_tooling.py"
+  ],
+  "forbidden": [
+    "desktop/",
+    "tools/",
+    "studio/",
+    "Data/",
+    "Sc0rDev/"
+  ],
+  "context": [
+    "tools/draft_desktop_notes.py",
+    "tests/test_desktop_tooling.py"
+  ],
+  "acceptance": [
+    {
+      "op": "contains",
+      "path": "tests/test_desktop_tooling.py",
+      "text": "def test_notes_group_conventional_changes"
+    }
+  ],
+  "required_tests": [
+    "studio-unittest"
+  ],
+  "permitted_commands": [
+    "studio-unittest"
+  ],
+  "dependency_policy": "no changes",
+  "max_repairs": 2,
+  "completion": [
+    "Passing Docker baseline and regression checks with a test-only diff."
+  ],
+  "escalation": [
+    "Escalate tests that require native Windows, live app state or any signing key. Stop after two repairs."
+  ]
+}

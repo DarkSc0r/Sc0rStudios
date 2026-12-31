@@ -98,7 +98,9 @@ def main():
     parser.add_argument("--ref")
     parser.add_argument("--version")
     parser.add_argument("--date")
-    parser.add_argument("--notes", type=Path)
+    notes_source=parser.add_mutually_exclusive_group()
+    notes_source.add_argument("--notes", type=Path)
+    notes_source.add_argument("--draft-notes-from")
     parser.add_argument("--whisper", action="store_true")
     parser.add_argument("--icon-only", action="store_true")
     args = parser.parse_args()
@@ -106,11 +108,15 @@ def main():
     icon(args.out/"dark-sc0r.ico")
     if args.icon_only:
         return
-    if not all((args.ref,args.version,args.date,args.notes)) or not VERSION.fullmatch(args.version):
-        parser.error("Supply a reviewed commit, development version, date and release notes")
+    if not all((args.ref,args.version,args.date,args.notes or args.draft_notes_from)) or not VERSION.fullmatch(args.version):
+        parser.error("Supply a reviewed commit, development version, date and release notes or their baseline")
     commit, source = tracked(args.ref)
     runtime, packages = bundled_files(args.whisper)
-    notes = args.notes.read_text(encoding="utf-8-sig").strip()
+    if args.draft_notes_from:
+        from draft_desktop_notes import draft
+        notes = draft(args.draft_notes_from,commit,()).strip()
+    else:
+        notes = args.notes.read_text(encoding="utf-8-sig").strip()
     if len(notes) > 12000 or not notes:
         raise ValueError("Provide concise release notes for review")
     source["App/BUILD.json"] = json.dumps({"commit":commit,"version":args.version,
