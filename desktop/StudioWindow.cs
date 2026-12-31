@@ -135,6 +135,9 @@ internal sealed class StudioWindow : Form
     private readonly string profile;
     private bool closing;
     private bool stopped;
+    internal event Action<string, bool>? StartupChanged;
+    internal CoreWebView2 Browser => view.CoreWebView2;
+
 
     internal StudioWindow(StudioProcess service, string profile, Icon icon)
     {
@@ -177,6 +180,30 @@ internal sealed class StudioWindow : Form
                     MessageBox.Show(this, "The Studio rendering window stopped. Reopen Studio from the launcher.");
                     Close();
                 });
+            };
+            web.NavigationCompleted += async (_, eventArgs) =>
+            {
+                if (!eventArgs.IsSuccess)
+                {
+                    StartupChanged?.Invoke($"Studio page failed to load ({eventArgs.WebErrorStatus}, HTTP {eventArgs.HttpStatusCode}).", false);
+                    return;
+                }
+                try
+                {
+                    for (int attempt = 0; attempt < 45 && !closing; attempt++)
+                    {
+                        const string check = "Boolean(document.querySelector('#nav') && typeof state !== 'undefined' && state.bootstrap)";
+                        if (await web.ExecuteScriptAsync(check) == "true")
+                        {
+                            StartupChanged?.Invoke("Studio dashboard ready.", true);
+                            return;
+                        }
+                        await Task.Delay(180);
+                    }
+                    if (!closing) StartupChanged?.Invoke("Studio opened, but its dashboard could not load. Close and retry.", false);
+                }
+                catch (InvalidOperationException) when (closing) { }
+                catch (Exception error) { StartupChanged?.Invoke("Studio page check failed. " + error.Message, false); }
             };
             view.Source = server.Address;
         }

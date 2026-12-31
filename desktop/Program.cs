@@ -72,7 +72,7 @@ internal static class Program
                 return 0;
             }
             ApplicationConfiguration.Initialize();
-            using var form = new LauncherForm(store);
+            using var form = new LauncherForm(store, Argument("--review-capture"));
             var registration = ThreadPool.RegisterWaitForSingleObject(launch, (_, _) =>
             {
                 if (form.IsHandleCreated && !form.IsDisposed) form.BeginInvoke(form.LaunchFromShortcut);

@@ -14,6 +14,7 @@ internal sealed class LauncherForm : Form
     private static readonly Color Ivory = Color.FromArgb(0xff, 0xf4, 0xdc);
     private static readonly Color Error = Color.FromArgb(0xe5, 0x78, 0x72);
     private readonly PackageStore store;
+    private readonly string? reviewCapture;
     private UserSettings settings;
     private Build[] available = [];
     private readonly ComboBox channels = new() { DropDownStyle = ComboBoxStyle.DropDownList };
@@ -35,9 +36,10 @@ internal sealed class LauncherForm : Form
     private bool initialization = true;
     private bool closing;
 
-    internal LauncherForm(PackageStore store)
+    internal LauncherForm(PackageStore store, string? reviewCapture)
     {
         this.store = store;
+        this.reviewCapture = reviewCapture;
         settings = store.Settings();
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         Text = "Dark Sc0r Launcher";
@@ -276,8 +278,25 @@ internal sealed class LauncherForm : Form
             SetStatus("Studio closed. Its local backend stopped.");
             if (closing) Close();
         };
+        var window = studio;
+        window.StartupChanged += async (message, ready) =>
+        {
+            SetStatus(message, !ready);
+            if (reviewCapture is null) return;
+            try
+            {
+                Directory.CreateDirectory(reviewCapture);
+                if (ready)
+                {
+                    await using var image = new FileStream(Path.Combine(reviewCapture, "studio-webview.png"), FileMode.Create);
+                    await window.Browser.CapturePreviewAsync(Microsoft.Web.WebView2.Core.CoreWebView2CapturePreviewImageFormat.Png, image);
+                }
+                PackageStore.Atomic(Path.Combine(reviewCapture, "webview-validation.json"), new { dashboardReady = ready, status = message });
+            }
+            catch (Exception error) { SetStatus("Could not capture the Studio review image. " + error.Message, true); }
+        };
         studio.Show(this);
-        SetStatus("Studio started in its desktop window.");
+        SetStatus("Waiting for the Studio dashboard…");
     }
 
     private async Task Probe(string content, CancellationToken stop)
