@@ -1,29 +1,18 @@
 """Draft user-facing release notes from reviewed history for a human editor."""
 import argparse
 from pathlib import Path
-import re
 from subprocess import check_output
+import sys
 
-CATEGORIES = {"feat":"New features","fix":"Bug fixes","perf":"Performance"}
-ORDER = ("New features","Improvements","Bug fixes","Performance","Known issues")
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+from studio.desktop_release import compose_draft_notes
 
 
 def draft(baseline, revision, roadmap):
     refs = [check_output(["git","rev-parse","--verify",ref+"^{commit}"],text=True).strip()
             for ref in (baseline,revision)]
     subjects = check_output(["git","log","--no-merges","--format=%s","..".join(refs)],text=True,encoding="utf8")
-    sections = {name:[] for name in ORDER}
-    for subject in [*subjects.splitlines(),*roadmap]:
-        prefix, separator, action = subject.partition(":")
-        label = prefix.split("(")[0]
-        if not separator:
-            action = subject
-        action = re.sub(r"[\x00-\x1f\x7f]","",action).strip()
-        category = CATEGORIES.get(label,"Improvements")
-        if action and len(action)<=180 and action not in sections[category]:
-            sections[category].append(action)
-    paragraphs = [name+"\n"+"\n".join("- "+line for line in sections[name]) for name in ORDER]
-    return "\n\n".join(["DRAFT FOR REVIEW",*paragraphs,"Testing instructions"])+"\n"
+    return compose_draft_notes(subjects.splitlines(),roadmap)
 
 
 def main():

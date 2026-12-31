@@ -1,17 +1,13 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
-from unittest.mock import patch
 
-from tools import draft_desktop_notes
+from studio.desktop_release import compose_draft_notes
 
 
 class DesktopToolingTests(TestCase):
     def test_generated_notes_are_marked_as_drafts(self):
-        old = "1" * 40
-        new = "2" * 40
-        with patch.object(draft_desktop_notes, "check_output", side_effect=[old, new, "feat: Add editor\n"]):
-            notes = draft_desktop_notes.draft(old, new, ["fix: Preserve media"])
+        notes = compose_draft_notes(["feat: Add editor"],["fix: Preserve media"])
         self.assertTrue(notes.startswith("DRAFT FOR REVIEW"))
         self.assertIn("New features\n- Add editor", notes)
         self.assertIn("Bug fixes\n- Preserve media", notes)

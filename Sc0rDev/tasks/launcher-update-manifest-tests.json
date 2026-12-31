@@ -4,7 +4,7 @@
   "risk": "low",
   "objective": "Test that unsigned build candidates describe the resolved commit and approved internal channel.",
   "requirements": [
-    "Mock the Git resolver and feed metadata. Verify literal development channel, exact commit, declared archive length, and digest of the archive.",
+    "Exercise development_candidate from studio.desktop_release with fixed byte strings. Verify the development channel, resolved commit, archive length and inventory hash.",
     "Use temporary fixtures and preserve the existing tests. Do not change runtime code, signatures or installer policy."
   ],
   "allowed": [
@@ -18,7 +18,7 @@
     "Sc0rDev/"
   ],
   "context": [
-    "tools/build_desktop.py",
+    "studio/desktop_release.py",
     "tests/test_desktop_tooling.py"
   ],
   "acceptance": [

@@ -8,7 +8,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
+from zipfile import ZipFile
 
 from packaging.requirements import Requirement
 
@@ -16,13 +16,10 @@ ROOT = Path(__file__).resolve().parents[1]
 RUNTIME = ("python.exe", "python312.dll", "python3.dll", "vcruntime140.dll", "vcruntime140_1.dll", "LICENSE.txt")
 SOURCE = re.compile(r"^(studio/[a-zA-Z0-9_]+\.py|web/[a-zA-Z0-9_.-]+\.(html|css|js)|LICENSE-PENDING\.md)$")
 VERSION = re.compile(r"[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}-dev\.[0-9]{1,6}")
-EPOCH = (2020, 1, 1, 0, 0, 0)
 
 
-def entry(name, data, archive):
-    member = ZipInfo(name, EPOCH)
-    member.compress_type = ZIP_DEFLATED
-    archive.writestr(member, data, compresslevel=3)
+sys.path.insert(0,str(ROOT))
+from studio.desktop_release import archive_entry, development_candidate, inventory_bytes
 
 
 def tracked(ref):
@@ -127,15 +124,13 @@ def main():
     with ZipFile(archive,"w",allowZip64=True) as out:
         for name, value in sorted(files.items()):
             content = value.read_bytes() if isinstance(value,Path) else value
-            entry(name,content,out)
+            archive_entry(out,name,content)
             index[name] = hashlib.sha256(content).hexdigest()
-        inventory = json.dumps(index,sort_keys=True,separators=(",",":")).encode()
-        entry("inventory.json",inventory,out)
+        inventory = inventory_bytes(index)
+        archive_entry(out,"inventory.json",inventory)
     with archive.open("rb") as source_file:
         digest = hashlib.file_digest(source_file,"sha256").hexdigest()
-    metadata = {"version":args.version,"channel":"development","commit":commit,"date":args.date,
-                "package":archive.name,"bytes":archive.stat().st_size,"sha256":digest,
-                "inventorySha256":hashlib.sha256(inventory).hexdigest(),"notes":notes}
+    metadata = development_candidate(args.version,commit,args.date,archive.name,archive.stat().st_size,digest,inventory,notes)
     (args.out/(args.version+".candidate.json")).write_text(json.dumps(metadata,indent=2),encoding="utf8")
     print(archive.name, digest)
 
