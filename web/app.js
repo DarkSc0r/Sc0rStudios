@@ -150,7 +150,7 @@ function dashboard(c,p) {
   if(job){title="Production is running";detail=job.message;button='<button class="secondary" onclick="nav(\'queue\')">View queue</button>'}
   if(p.status==="needs_evidence"){title="Studio needs stronger footage evidence";
     detail="Review the analysis for rejected windows. Check recording clocks, add the matching InfoWriter log, or select a commentary track if one exists.";
-    button='<div class="button-row"><button class="primary" onclick="startProduce()">Retry analysis</button><button class="secondary" onclick="nav(\'episodes\')">Review evidence</button></div>'}
+    button='<div class="button-row"><button class="primary" onclick="startProduce()">Retry analysis</button><button class="secondary" onclick="nav(\'episodes\')">Review evidence</button><button class="secondary" onclick="nav(\'editor\')">Finish manually in Editing Workspace</button></div>'}
   if(p.status==="awaiting_voiceover"){title="Record your voiceovers";detail="All narration blocks are gathered in one session.";button='<button class="primary" onclick="nav(\'voice\')">Open Voiceover Studio</button>'}
   if(["ready_for_review","approved_locally","diagnostic_review"].includes(p.status)){title=p.status==="diagnostic_review"?"Review diagnostic export":"Review finished content";detail="Watch the export, inspect QA, thumbnails, and publishing text together.";button='<button class="primary" onclick="nav(\'episodes\')">Review episode</button>'}
   const videos=p.assets.filter(a=>a.kind==="video").length;

@@ -1,0 +1,17 @@
+{
+  "id":"production-validate-draft-media-duration",
+  "role":"Sc0rDev",
+  "risk":"low",
+  "objective":"Exclude imported footage with invalid legacy duration metadata from the analysis-lead picker and Short seeding.",
+  "requirements":["Edit only valid_range in studio/draft_production.py. Read the duration once into a local named duration. Require a finite positive real duration, excluding booleans, before comparing the chosen range with it. Malformed or absent metadata should return false, without changing valid ranges, candidate ranking, or any other function."],
+  "allowed":["studio/draft_production.py"],
+  "forbidden":["studio/server.py","studio/cut_playback.py","desktop/","Data/","tests/","Sc0rDev/","tools/"],
+  "context":["studio/draft_production.py"],
+  "acceptance":[{"op":"contains","path":"studio/draft_production.py","text":"math.isfinite(duration)"}],
+  "required_tests":["studio-unittest"],
+  "permitted_commands":["studio-unittest"],
+  "dependency_policy":"no changes",
+  "max_repairs":2,
+  "completion":["Return a bounded patch with the Docker regression suite passing."],
+  "escalation":["Stop after two repairs or on a blocked Docker baseline."]
+}

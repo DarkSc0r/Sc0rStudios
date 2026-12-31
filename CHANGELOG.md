@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Continue manually in Editing Workspace when Episode analysis reports insufficient evidence. Preview analysis leads, confirm visible events, and append reviewed or custom footage ranges.
+- Save and edit an episode and three independent Shorts drafts. Reorder neighboring clips, attach shot captions, rebuild previews after edits when enabled, and export compatible video and SRT files.
+- Preview and export aligned native vertical footage or fill a vertical frame from landscape. Follow picture cuts with matching OBS stems, or mix explicit audio tracks and YouTube-approved music.
+
 - Launch installed Development builds in a dedicated Windows Studio window without launching a script or opening a browser tab.
 - See signed package versions, release notes and previous installations in Dark Sc0r Launcher. Safely update, repair or roll back your Studio installation.
 - Save local feedback with an optional screenshot and export sanitized launcher diagnostics.

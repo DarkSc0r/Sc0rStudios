@@ -172,3 +172,11 @@ The Windows update harness installed two Development builds and verified recover
 The installed launcher activated 0.3.0-dev.2 and retained 0.3.0-dev.1 on this PC. A repeat build of dev.2 produced identical bytes. Windows shortcut testing opened the installed WebView2 dashboard with existing project data and confirmed that closing Studio stopped its dedicated backend. The source checkpoint includes user-visible dashboard readiness and an optional local capture switch for native validation.
 
 Five Sc0rDev follow-up task descriptions are prepared. An independent Ollama run passed its Docker baseline after moving pure formatting code into the allowed snapshot, then the protected test-file policy rejected the generated edits. The failed attempts were retained. The worker was left independent and the test protection remains in effect.
+
+## Usable production development checkpoint
+
+The footage-review and Editing Workspace routes form separate paths from analysis to draft and from manual source selection to draft. A project can stay at needs_evidence while its independent draft is finished. Preview and final export use the same revision, with picture gaps, A/V timing, silence, clipping and freeze checks reported. Scoped playback remains a rendered preview, which can rebuild automatically when enabled.
+
+Start from planned footage or a blank Episode. Select a source or analysis lead, enter seconds and length, and append to the selected picture track. Only use Confirm a visible event after watching the range. Inspector edits autosave. To keep sound synchronized, use Follow picture with OBS stems with approved source-audio permission and imported timestamped stems, or use explicit audio tracks. Select Mix approved YouTube music before preview and export to use the approved local library. Export SRT after saving shot captions.
+
+The private NeoTech review package uses actual footage and matched InfoWriter logs. It includes one complete edit and three Short drafts. Clean gameplay contains no verified microphone track, so the review package uses approved music and creator captions. Original footage remains referenced in place.

@@ -399,6 +399,8 @@ def get_project(project_id: str):
         data = core.project(project_id)
         folder = core.project_path(project_id)
         data["candidates"] = core.read_json(folder / "Analysis" / "candidates.json", [])
+        from . import draft_production
+        data["draft_candidates"] = draft_production.draft_candidates(data,data["candidates"])
         data["plan"] = core.read_json(folder / "Analysis" / "plan.json")
         data["marker_matches"] = core.read_json(folder / "Analysis" / "marker-matches.json", [])
         from . import timeline
@@ -407,6 +409,38 @@ def get_project(project_id: str):
         data["versions"] = revisions.versions(project_id)
         data["qa"] = core.read_json(folder / "QA" / "report.json")
         return data
+    except Exception as exc:
+        handle(exc)
+
+
+@app.post("/api/projects/{project_id}/footage-confirmation")
+def confirm_footage(project_id: str, payload: dict):
+    from . import annotations,draft_production
+    try:
+        kind = payload.get("kind")
+        note = payload.get("note")
+        if kind not in {"quest","construction","automation","discovery","progression"}:
+            raise ValueError("Choose an observable footage label")
+        if not isinstance(note,str) or not note.strip() or len(note)>140:
+            raise ValueError("Describe the action you verified in 1 to 140 characters")
+        with core._lock:
+            project = core.project(project_id)
+            path = core.project_path(project_id)/"Analysis"/"footage-annotations.json"
+            row = {"asset_id":payload.get("asset"),"start":annotations.seconds(payload.get("start")),
+                   "end":annotations.seconds(payload.get("end"))}
+            if not draft_production.valid_range(row,{a["id"]:a for a in project["assets"]}):
+                raise ValueError("Choose a range within an imported recording")
+            if not 3<=row["end"]-row["start"]<=70:
+                raise ValueError("Confirm one event interval from 3 to 70 seconds")
+            dataset = core.read_json(path,{"version":1,"annotations":[]})
+            if not isinstance(dataset,dict) or not isinstance(dataset.get("annotations"),list):
+                raise ValueError("Preserve the existing annotation dataset before editing")
+            for item in dataset["annotations"]:
+                if item.get("status")=="human-confirmed" and all(item.get(key)==value for key,value in row.items()):
+                    return item
+            item=annotations.add_annotation(dataset,**row,kind=kind,note=note,status="human-confirmed",reviewer="Creator")
+            core.atomic_json(path,dataset)
+            return item
     except Exception as exc:
         handle(exc)
 
@@ -459,6 +493,16 @@ def workspace_media(project_id: str, job_id: str):
     from . import workspace_render
     try:
         return FileResponse(workspace_render.file(project_id,job_id),media_type="video/mp4")
+    except Exception as exc:
+        handle(exc)
+
+
+@app.get("/api/projects/{project_id}/workspace-captions/{job_id}/{extension}")
+def workspace_captions(project_id: str, job_id: str, extension: str):
+    from . import workspace_render
+    try:
+        return FileResponse(workspace_render.caption_file(project_id,job_id,extension),
+                            media_type="text/vtt" if extension=="vtt" else "text/plain")
     except Exception as exc:
         handle(exc)
 

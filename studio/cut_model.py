@@ -69,6 +69,9 @@ def validate(cut, assets):
                 raise ValueError("An audio track requires media with audio")
             if not all(_frame(clip.get(field)) for field in ("in","out","at")) or clip["in"]>=clip["out"]:
                 raise ValueError("Clip source range must contain at least one frame")
+            caption = clip.get("caption","")
+            if not isinstance(caption,str) or len(caption)>140 or any(ord(char)<32 for char in caption):
+                raise ValueError("Use a caption of up to 140 characters on one line")
             fades = [clip.get(field,0) for field in ("fade_in","fade_out")]
             if not all(_frame(value) for value in fades) or sum(fades)>clip["out"]-clip["in"]:
                 raise ValueError("Audio fades must fit inside the clip")
@@ -112,8 +115,22 @@ def execute(cut, command, assets):
             raise ValueError("Unknown timeline clip")
         if action=="move":
             clip["at"] = command.get("at")
+        elif action=="reorder":
+            ordered = sorted(track["clips"],key=lambda row:row["at"])
+            direction = command.get("direction")
+            position = ordered.index(clip)
+            if type(direction) is not int or direction not in (-1,1) or not 0<=position+direction<len(ordered):
+                raise ValueError("There is no neighboring clip in that direction")
+            left,right = sorted((position,position+direction))
+            earlier,later = ordered[left],ordered[right]
+            begin,finish = _bounds(earlier)
+            gap = later["at"]-finish
+            later["at"] = begin
+            earlier["at"] = _bounds(later)[1]+gap
         elif action=="trim":
             clip.update({key:command.get(key,clip[key]) for key in ("in","out","at")})
+        elif action=="caption":
+            clip["caption"] = command.get("text")
         elif action=="fades":
             clip.update(fade_in=command.get("fade_in",0),fade_out=command.get("fade_out",0))
         elif action=="split":

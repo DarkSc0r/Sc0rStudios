@@ -212,6 +212,9 @@ def plan_episode(data: dict, candidates: list[dict], should_cancel) -> dict:
         if adopted:
             plan, review = alternate, revised
         review["automatic_replan"] = "adopted" if adopted else "kept original"
+    if mode not in {"shorts","repurpose"}:
+        from . import draft_production
+        draft_production.place_hook(plan,candidates)
     review["creator_marked_clips"] = sum(clip.get("marker") is not None and
                                          any(segment["candidate_id"]==clip["id"] for segment in plan["segments"])
                                          for clip in candidates)

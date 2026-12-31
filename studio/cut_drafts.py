@@ -2,10 +2,10 @@
 import json
 import uuid
 
-from . import core, cut_model, jobs
+from . import core, cut_model, draft_production, jobs
 
 HISTORY_LIMIT = 20
-DRAFT_KINDS = {"episode","short"}
+DRAFT_KINDS = frozenset(draft_production.KINDS)
 
 
 class DraftConflict(ValueError):
@@ -92,14 +92,14 @@ def update(project_id, kind, request):
             if action!="initialize":
                 raise ValueError("Initialize the draft before editing")
             fps = request.get("fps",30)
-            plan = core.read_json(root/"Analysis"/"plan.json") if kind=="episode" else None
+            plan = None
+            if kind=="episode" and request.get("blank") is not True:
+                plan = core.read_json(root/"Analysis"/"plan.json")
             seed = request.get("candidate_id")
-            if kind=="short" and seed is not None:
+            if kind!="episode" and seed is not None:
+                project = core.project(project_id)
                 candidates = core.read_json(root/"Analysis"/"candidates.json",[])
-                selected = next((clip for clip in candidates if clip.get("id")==seed and clip.get("format")=="short"),None)
-                if selected is None:
-                    raise ValueError("Choose an available Shorts candidate")
-                plan = {"segments":[{**selected,"timeline_start":0}]}
+                plan = draft_production.seed_short(project,candidates,seed,native=request.get("native") is True)
             cut = cut_model.from_episode(plan,assets,fps)
             history,cursor = [cut],0
         else:

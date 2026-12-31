@@ -45,7 +45,10 @@ def request_job(project_id, action, payload):
         draft = cut_drafts.load(project_id,kind)
         if not draft or draft["revision"]!=payload.get("revision"):
             raise cut_drafts.DraftConflict("Reload the current draft before rendering")
-        request = {"revision":draft["revision"],"cut":{**draft["cut"],"portrait":kind=="short"}}
+        request = {"revision":draft["revision"],"cut":{**draft["cut"],"portrait":kind!="episode",
+                                                        "portrait_crop":payload.get("portrait_crop") is True},
+                   "mix_approved_music":payload.get("mix_approved_music") is True,
+                   "follow_picture_audio":payload.get("follow_picture_audio") is True}
     return jobs.create(project_id,action,request)
 
 
@@ -77,6 +80,16 @@ def file(project_id, job_id):
     return path
 
 
+def caption_file(project_id, job_id, extension):
+    if extension not in {"vtt","srt"} or not result(project_id,job_id).get("qa",{}).get("captions"):
+        raise FileNotFoundError("There are no captions for this render")
+    root = storage(project_id,job_id)
+    path = root/("captions."+extension)
+    if not path.is_file() or path.is_symlink() or not path.resolve().is_relative_to(root.resolve()):
+        raise FileNotFoundError("There are no captions for this render")
+    return path
+
+
 def execute(job, payload, progress, stopped):
     project_id, action, job_id = job["project_id"],job["kind"],job["id"]
     while True:
@@ -88,7 +101,8 @@ def execute(job, payload, progress, stopped):
         progress(0,reason)
         time.sleep(2)
     directory = storage(project_id,job_id)
-    assets = {asset["id"]:asset for asset in core.project(project_id)["assets"]}
+    project = core.project(project_id)
+    assets = {asset["id"]:asset for asset in project["assets"]}
     audio_allowed = approved_audio()
     if action=="source_proxy":
         source = assets.get(payload["asset"])
@@ -98,8 +112,25 @@ def execute(job, payload, progress, stopped):
         peaks = cut_playback.waveform(Path(source["path"]),proxy["start"],proxy["duration"]) if audio_allowed else []
         data = {"proxy":proxy["id"],"start":proxy["start"],"duration":proxy["duration"],"peaks":peaks}
     else:
-        report = cut_playback.render(payload["cut"],assets,directory,preview=action=="draft_preview",
-                                     audio_allowed=audio_allowed,progress=progress,stopped=stopped)
+        from . import draft_audio, music
+        cut = payload["cut"]
+        linked = []
+        if audio_allowed and payload.get("follow_picture_audio") and not any(
+                track["kind"]=="audio" and track["clips"] for track in cut["tracks"]):
+            linked = draft_audio.aligned_stems(project,cut)
+            cut = {**cut,"tracks":[*cut["tracks"],*linked]}
+        music_project = None
+        if payload.get("mix_approved_music"):
+            music_project = {**project,"music_enabled":True}
+            music_project.pop("music_credit",None)
+            if not music.choose(music_project):
+                raise ValueError("Approve an eligible local track for YouTube in Music Library first")
+        report = cut_playback.render(cut,assets,directory,preview=action=="draft_preview",
+                                     audio_allowed=audio_allowed,progress=progress,stopped=stopped,
+                                     music_project=music_project)
+        report["linked_stem_tracks"] = [track["id"] for track in linked]
+        if payload.get("follow_picture_audio") and not linked and not report["audio_clips"]:
+            report["technical_warnings"].append("No permitted OBS stem covered this draft")
         data = {"revision":payload["revision"],"qa":report}
     core.atomic_json(directory/"result.json",data)
     return "Source proxy ready" if action=="source_proxy" else "Edited timeline passed export validation"

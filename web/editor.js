@@ -7,22 +7,36 @@ function editWorkspace(container, project) {
   const asset = id => assets.find(item => item.id === id);
   const name = item => item?.name || item?.path?.split(/[\\/]/).pop() || "Missing media";
   let draft, kind = "episode", selection, trackId, clipId, cursor = 0, windowInfo, sourceOffset = 0;
-  let current = true, working = false, context, analyser, peakSamples;
+  let current = true, working = false, context, analyser, peakSamples, rebuild;
+  const candidates=project.draft_candidates || [];
   container.innerHTML = `
     <section class="editor" aria-label="Editing workspace">
       <div class="ed-bar">
-        <label>Draft <select data-ed="kind"><option value="episode">Episode</option><option value="short">Short</option></select></label>
+        <label>Draft <select data-ed="kind"><option value="episode">Episode</option><option value="short">Short 1</option><option value="short-2">Short 2</option><option value="short-3">Short 3</option></select></label>
         <div data-ed="setup"></div>
         <button data-action="undo" title="Ctrl+Z">Undo</button><button data-action="redo" title="Ctrl+Shift+Z">Redo</button>
         <button data-action="preview">Build program preview</button><button class="ed-primary" data-action="export">Render edited draft</button>
+        <label><input data-ed="auto" type="checkbox"> Rebuild preview after edits</label>
+        <label><input data-ed="stems" type="checkbox"> Follow picture with OBS stems</label>
+        <label><input data-ed="music" type="checkbox"> Mix approved YouTube music</label>
+        <label><input data-ed="crop" type="checkbox"> Fill vertical frame</label>
       </div>
       <div class="ed-status"><span role="status" data-ed="status">Loading draft…</span> <span data-ed="download"></span></div>
       <div class="ed-layout">
-        <section class="ed-panel ed-media"><h2>Project media</h2><div data-ed="assets"></div></section>
+        <section class="ed-panel ed-media"><h2>Project media</h2><div data-ed="assets"></div>
+        <div class="ed-controls"><label>Analysis leads <select data-ed="lead"><option value="">Select footage</option></select></label>
+          <button data-action="load-lead">Review range</button><span data-ed="lead-note"></span></div></section>
         <div class="ed-monitors">
           <section class="ed-panel"><h2>Source <span data-ed="source-label"></span></h2>
             <video data-ed="source" controls preload="metadata" aria-label="Source proxy"></video>
-            <div class="ed-controls"><label>Source second <input data-ed="source-time" type="number" step="any" value="0" min="0"></label><button data-action="source">Load proxy</button><button data-action="insert">Insert at playhead</button></div>
+            <div class="ed-controls"><label>Source second <input data-ed="source-time" type="number" step="any" value="0" min="0"></label><button data-action="source">Load proxy</button><label>Length (sec) <input data-ed="insert-length" type="number" step="any" value="8" min="1" max="180"></label>
+              <button data-action="insert">Insert at playhead</button><button data-action="append">Append to track</button></div>
+            <details class="ed-controls"><summary>Confirm a visible event</summary>
+              <select aria-label="Event type" data-ed="event-kind"><option value="progression">Progression</option>
+              <option value="construction">Construction</option><option value="quest">Quest</option>
+              <option value="automation">Automation</option><option value="discovery">Discovery</option></select>
+              <input aria-label="Verified footage observation" placeholder="What did you see?" data-ed="observed" maxlength="140">
+              <button data-action="confirm-footage">Save confirmation</button></details>
             <svg data-ed="waveform" viewBox="0 0 240 24" preserveAspectRatio="none" role="img" aria-label="Source waveform" hidden></svg>
           </section>
           <section class="ed-panel"><h2>Program <span data-ed="program-label"></span></h2>
@@ -46,6 +60,8 @@ function editWorkspace(container, project) {
   const get = key => root.querySelector('[data-ed="' + key + '"]');
   const button = key => root.querySelector('[data-action="' + key + '"]');
   const source = get("source"), program = get("program");
+  get("lead").innerHTML += candidates.map(item => '<option value="'+esc(item.id)+'">'+
+    esc((item.review?"Review · ":"")+item.label+" · "+sec(item.start))+'</option>').join("");
   const fps = () => draft?.cut.fps || 30;
   const tracks = () => draft?.cut.tracks || [];
   const selectedTrack = () => tracks().find(track => track.id === trackId);
@@ -73,13 +89,14 @@ function editWorkspace(container, project) {
   function draw() {
     button("undo").disabled = !draft?.can_undo;
     button("redo").disabled = !draft?.can_redo;
-    for (const item of ["preview","export","picture","audio","insert"]) button(item).disabled = !draft || (["preview","export"].includes(item) && !(draft.review?.render_ready ?? total()));
+    for (const item of ["preview","export","picture","audio","insert","append"]) button(item).disabled = !draft || (["preview","export"].includes(item) && !(draft.review?.render_ready ?? total()));
     button("source").disabled = !selection;
     get("setup").innerHTML = draft ? '<span class="ed-revision">Saved revision '+esc(draft.revision.slice(0,8))+'</span>' :
-      (kind==="short" ? '<select data-ed="candidate" aria-label="Shorts candidate"><option value="">Blank Short</option>'+
-        (project.candidates || []).filter(item => item.format==="short" && item.id).map((item,index) =>
-          '<option value="'+esc(item.id)+'">'+esc(item.title || item.label || "Short candidate "+(index+1))+'</option>').join("")+'</select> ' : "")+
-      '<button data-action="initialize">Create draft</button>';
+      (kind!=="episode" ? '<select data-ed="candidate" aria-label="Shorts candidate"><option value="">Blank Short</option>'+
+        candidates.map(item=>'<option value="'+esc(item.id)+'">'+esc((item.short_rank?"#"+item.short_rank+" ":"")+item.label)+'</option>').join("")+
+        '</select> <label><input data-ed="native" type="checkbox" checked> Prefer aligned vertical source</label> ' : "")+
+      '<button data-action="initialize">Create draft</button>'+(kind==="episode" && project.plan?.segments?.length?
+        ' <button data-action="blank">Start blank</button>':"");
     get("assets").innerHTML = assets.map(item => '<button class="ed-asset" data-asset="'+esc(item.id)+'" aria-pressed="'+(selection===item.id)+'"><span>'+esc(name(item))+'</span><small>'+esc(item.role || item.kind)+' · '+sec(item.media?.duration)+'</small></button>').join("") || '<p>No imported media</p>';
     drawTracks();
     drawInspector();
@@ -106,9 +123,10 @@ function editWorkspace(container, project) {
     get("inspector").innerHTML = !track ? '<p>Select a track or clip.</p>' :
       (track.kind==="audio" ? '<div class="ed-inspector-actions"><button data-action="mute" aria-pressed="'+!!track.muted+'">Mute</button><button data-action="solo" aria-pressed="'+!!track.solo+'">Solo</button></div>'+
         field("gain","Track gain (dB)",track.gain_db ?? 0,-60,12)+'<button data-action="gain">Set gain</button><button data-action="align">Align and insert OBS stem</button>' : "")+
-      (clip ? '<p class="ed-clip-name">'+esc(name(asset(clip.asset)))+'</p>'+field("at","Timeline start (frame)",clip.at)+field("in","Source in (frame)",clip.in)+field("out","Source out (exclusive frame)",clip.out)+
+      (clip ? '<p class="ed-clip-name">'+esc(name(asset(clip.asset)))+'</p>'+
+        (track.kind==="picture"?'<label>On-screen caption <input data-ed="caption" maxlength="140" value="'+esc(clip.caption || "")+'"></label><button data-action="caption">Save caption</button>':"")+field("at","Timeline start (frame)",clip.at)+field("in","Source in (frame)",clip.in)+field("out","Source out (exclusive frame)",clip.out)+
         (track.kind==="audio" ? field("fade-in","Fade in (frames)",clip.fade_in || 0)+field("fade-out","Fade out (frames)",clip.fade_out || 0)+'<button data-action="fades">Set fades</button>' : "")+
-        '<button class="ed-primary" data-action="trim">Apply trim / position</button><div class="ed-inspector-actions"><button data-action="split">Split</button><button data-action="remove">Remove clip</button><button data-action="ripple-delete">Ripple delete on track</button></div>' : '<p>Select a clip to edit its bounds.</p>');
+        '<button class="ed-primary" data-action="trim">Apply trim / position</button><div class="ed-inspector-actions"><button data-action="split">Split</button><button data-action="earlier">Move earlier</button><button data-action="later">Move later</button><button data-action="remove">Remove clip</button><button data-action="ripple-delete">Ripple delete on track</button></div>' : '<p>Select a clip to edit its bounds.</p>');
   }
   function showPosition() {
     get("time").textContent = position(cursor);
@@ -135,14 +153,16 @@ function editWorkspace(container, project) {
     catch (error) { status(error.message,true); }
     finally { working=false;root.removeAttribute("aria-busy"); }
   }
-  async function save(action, command) {
-    draft = await post(draftPath(),{action,revision:draft?.revision ?? null,command,
-      candidate_id:get("candidate")?.value || null});
+  async function save(action, command, blank=false) {
+    draft = await post(draftPath(),{action,revision:draft?.revision ?? null,command,blank,
+      native:get("native")?.checked || false,candidate_id:get("candidate")?.value || null});
     if (!selectedTrack()) trackId = tracks()[0]?.id;
     seek(cursor);changedPreview();draw();
     status(action==="initialize" ? "Draft created and saved" : "Draft saved · "+position(total()));
+    queuePreview();
   }
   async function load() {
+    clearTimeout(rebuild);
     draft = await api(draftPath());
     trackId=tracks()[0]?.id;clipId=null;cursor=0;
     changedPreview();draw();
@@ -209,11 +229,12 @@ function editWorkspace(container, project) {
   function edit(action, data={}) {
     return save("edit",{action,track:trackId,id:clipId,...data});
   }
-  async function insert(aligned) {
+  async function insert(aligned, append=false) {
     const chosen=asset(selection), track=selectedTrack();
     if(!chosen || !track)throw new Error("Select a media source and a track");
-    let at=cursor,start=Number(get("source-time").value);
-    let duration=8;
+    let at=append ? Math.max(0,...track.clips.map(end)) : cursor,start=Number(get("source-time").value);
+    let duration=Number(get("insert-length").value);
+    if (!Number.isFinite(duration) || duration<1 || duration>180) throw new Error("Choose a range from 1 to 180 seconds.");
     if(aligned) {
       const picture=tracks().filter(row=>row.kind==="picture").flatMap(row=>row.clips);
       const reference=picture.find(clip=>clip.at<=cursor && end(clip)>cursor) || picture[0];
@@ -225,6 +246,17 @@ function editWorkspace(container, project) {
     const sourceIn=Math.round(start*fps()), sourceOut=Math.min(ceiling,sourceIn+Math.floor(duration*fps()));
     await edit("insert",{id:slug("clip"),asset:selection,at,in:sourceIn,out:sourceOut});
   }
+  function queuePreview() {
+    clearTimeout(rebuild);
+    if (!get("auto").checked || button("preview").disabled) return;
+    rebuild=setTimeout(()=>{
+      if (!root.isConnected || !get("auto").checked) return;
+      if (working) queuePreview();
+      else button("preview").click();
+    },1500);
+  }
+  get("auto").addEventListener("change",queuePreview);
+  for(const key of ["music","stems","crop"])get(key).addEventListener("change",()=>{changedPreview();queuePreview();});
   root.addEventListener("click",event=>{
     const target=event.target.closest("button");
     if(!target || working)return;
@@ -243,26 +275,63 @@ function editWorkspace(container, project) {
     locked(async()=>{
       const value=key=>Number(get(key).value);
       if(action==="initialize" || action==="undo" || action==="redo") return save(action);
+      if(action==="blank")return save("initialize",undefined,true);
+      if(action==="load-lead"){
+        const item=candidates.find(row=>row.id===get("lead").value);
+        if(!item)throw new Error("Choose an analysis lead first");
+        selection=item.asset_id;get("source-time").value=item.start;
+        get("insert-length").value=Math.min(180,item.end-item.start);
+        get("lead-note").textContent=(item.review?"Unverified lead · ":"")+item.evidence.join(" · ");
+        draw();return getProxy();
+      }
+      if(action==="confirm-footage"){
+        if(!selection)throw new Error("Select a source and play the range before confirming");
+        const start=value("source-time");
+        await post(url+"/footage-confirmation",{asset:selection,start,end:start+value("insert-length"),
+          kind:get("event-kind").value,note:get("observed").value.trim()});
+        get("observed").value="";
+        status("Creator confirmation saved. Append the range now or include it in the next analysis.");
+        return;
+      }
       if(action==="source") return getProxy();
       if(action==="play") return play();
       if(action==="previous" || action==="next")return seek(cursor+(action==="next"?1:-1));
-      if(action==="insert" || action==="align")return insert(action==="align");
+      if(["insert","align","append"].includes(action))return insert(action==="align",action==="append");
+      if(action==="earlier" || action==="later")return edit("reorder",{direction:action==="earlier"?-1:1});
       if(action==="picture" || action==="audio"){const id=slug(action);await edit("add-track",{track:id,kind:action});trackId=id;clipId=null;draw();return;}
       if(action==="mute" || action==="solo") return edit(action,{value:!selectedTrack()[action==="mute"?"muted":"solo"]});
       if(action==="gain")return edit(action,{value:value("gain")});
+      if(action==="caption")return edit(action,{text:get("caption").value.trim()});
       if(action==="fades")return edit(action,{fade_in:value("fade-in"),fade_out:value("fade-out")});
       if(action==="trim")return edit(action,{in:value("in"),out:value("out"),at:value("at")});
       if(action==="split")return edit(action,{at:cursor,new_id:slug("clip")});
       if(action==="remove" || action==="ripple-delete")return edit(action);
       if(action==="preview" || action==="export"){
-        const info=await renderJob(action==="preview"?"draft_preview":"draft_export",{kind,revision:draft.revision});
+        clearTimeout(rebuild);
+        const info=await renderJob(action==="preview"?"draft_preview":"draft_export",{kind,revision:draft.revision,
+          follow_picture_audio:get("stems").checked,mix_approved_music:get("music").checked,portrait_crop:get("crop").checked});
         if(!info)return;
-        if(action==="preview"){program.src=info.url;get("program-label").textContent="Revision "+info.revision.slice(0,8);}
+        const captionsUrl=info.url.replace("/workspace-media/","/workspace-captions/");
+        if(action==="preview"){
+          program.querySelector("track")?.remove();
+          if(info.qa?.captions){
+            const captions=document.createElement("track");
+            captions.kind="captions";captions.label="Draft captions";captions.srclang="en";
+            captions.src=captionsUrl+"/vtt";captions.default=true;program.append(captions);
+          }
+          program.src=info.url;get("program-label").textContent="Revision "+info.revision.slice(0,8);
+        }
         else{
           const link=document.createElement("a");link.href=info.url;link.download=kind+"-edited.mp4";link.textContent="Download edited MP4";
           get("download").replaceChildren(link);
+          if(info.qa?.captions){
+            const sidecar=document.createElement("a");sidecar.href=captionsUrl+"/srt";
+            sidecar.download=kind+".srt";sidecar.textContent="Download captions";
+            get("download").append(" · ",sidecar);
+          }
         }
-        const warnings=info.qa?.technical_warnings || [];
+        const warnings=[...(info.qa?.technical_warnings || [])];
+        if(info.qa?.music_credit) warnings.push("Music credit · "+info.qa.music_credit);
         status((action==="preview"?"Program preview ready":"Edited render ready")+" · "+position(total())+
           (warnings.length?" · "+warnings.join(" · "):""));
       }

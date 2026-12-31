@@ -200,7 +200,7 @@ def choose(data: dict, duration: float = 0) -> dict | None:
                                              track.get("id", "")), default=None)
 
 
-def mix(data: dict, source: Path, progress, should_cancel) -> Path:
+def mix(data: dict, source: Path, progress, should_cancel, *, record_usage=True) -> Path:
     if not data.get("music_enabled"):
         return source
     duration = core.probe(source)["duration"]
@@ -218,7 +218,7 @@ def mix(data: dict, source: Path, progress, should_cancel) -> Path:
         f"[1:a]atrim=duration={duration},volume={gain},"
         f"afade=t=in:d={fade},afade=t=out:st={duration-fade}:d={fade}[bed];"
         "[bed][key]sidechaincompress=threshold=0.03:ratio=7:attack=15:release=320[ducked];"
-        "[voice][ducked]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.92[a]")
+        "[voice][ducked]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.89:level=0:latency=1[a]")
     media.ffmpeg(["-i", source, "-stream_loop", "-1", "-i", track["path"], "-filter_complex", audio,
                   "-map", "0:v:0", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
                   "-t", duration, temp], temp, duration, progress, should_cancel)
@@ -226,5 +226,6 @@ def mix(data: dict, source: Path, progress, should_cancel) -> Path:
     data["music_free_video"] = str(source)
     data["music_credit"] = track["attribution"] or (" / ".join(filter(None, [track["title"], track.get("artist")]))
                                                     + " (" + track["license"] + ")")
-    mark_used(track, data)
+    if record_usage:
+        mark_used(track, data)
     return target

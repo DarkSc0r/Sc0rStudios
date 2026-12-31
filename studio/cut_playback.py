@@ -36,11 +36,13 @@ def picture_spans(cut):
         clip = visible[max(visible)] if visible else None
         source = clip["in"]+left-clip["at"] if clip else 0
         asset = clip["asset"] if clip else None
-        if spans and asset==spans[-1]["asset"] and (asset is None or
+        if spans and asset==spans[-1]["asset"] and (clip is None or not clip.get("caption")) and (
+                asset is None or not spans[-1].get("caption")) and (asset is None or
                 source==spans[-1]["source"]+spans[-1]["end"]-spans[-1]["start"]):
             spans[-1]["end"] = right
         else:
-            spans.append({"start":left,"end":right,"asset":asset,"source":source})
+            spans.append({"start":left,"end":right,"asset":asset,"source":source,
+                          **({"caption":clip["caption"]} if clip and clip.get("caption") else {})})
     return spans,duration
 
 
@@ -89,11 +91,11 @@ def _audio_args(clips, paths, fps, duration):
     if not streams:
         return ["-f","lavfi","-i","anullsrc=r=48000:cl=stereo"],["-map","1:a:0"]
     filters.append("".join(streams)+f"amix=inputs={len(streams)}:normalize=0,"
-                   f"apad,atrim=0:{duration:.8f},alimiter=limit=0.95:latency=1[mix]")
+                   f"apad,atrim=0:{duration:.8f},alimiter=limit=0.89:level=0:latency=1[mix]")
     return args,["-filter_complex",";".join(filters),"-map","[mix]"]
 
 
-def render(cut, assets, folder, *, preview, audio_allowed, progress, stopped):
+def render(cut, assets, folder, *, preview, audio_allowed, progress, stopped, music_project=None):
     """Render a revision in a dedicated folder and publish only after technical QA."""
     cut_model.validate(cut,assets)
     spans,frames = picture_spans(cut)
@@ -107,7 +109,7 @@ def render(cut, assets, folder, *, preview, audio_allowed, progress, stopped):
     paths = {key:source_path(assets[key]) for key in ids}
     stamps = {key:_stamp(path) for key,path in paths.items()}
     duration = frames/fps
-    size = PREVIEW_SIZE if preview else (1080,1920) if cut.get("portrait") else EXPORT_SIZE
+    size = ((540,960) if preview else (1080,1920)) if cut.get("portrait") else (PREVIEW_SIZE if preview else EXPORT_SIZE)
     folder.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="draft-work-",dir=folder) as work:
         temp = Path(work)
@@ -117,7 +119,13 @@ def render(cut, assets, folder, *, preview, audio_allowed, progress, stopped):
             path = paths.get(span["asset"])
             piece = temp/f"picture-{i:04d}.mp4"
             args = _video_args(path,span["source"],n,size,fps)
-            media.ffmpeg([*args,"-an","-vf",media._video_filter(*size,fps,extra=1/fps),"-frames:v",n,
+            video_filter = media._video_filter(*size,fps,extra=1/fps)
+            if path is not None and cut.get("portrait") and cut.get("portrait_crop"):
+                width,height = size
+                video_filter = (f"scale={width}:{height}:force_original_aspect_ratio=increase,"
+                                f"crop={width}:{height},fps={fps},setsar=1,format=yuv420p,"
+                                f"tpad=stop_mode=clone:stop_duration={1/fps:.5f}")
+            media.ffmpeg([*args,"-an","-vf",video_filter,"-frames:v",n,
                           "-c:v","libx264","-threads","2","-preset","ultrafast","-crf","23",piece],
                          piece,n/fps,lambda value,_:progress(.70*(i+value)/len(spans),"Rendering draft picture"),stopped)
             pieces.append(piece)
@@ -128,12 +136,18 @@ def render(cut, assets, folder, *, preview, audio_allowed, progress, stopped):
         media.ffmpeg(["-i",picture,*audio,"-map","0:v:0",*mapping,"-c:v","copy","-c:a","aac","-b:a","160k",
                       "-t",duration,"-movflags","+faststart",output],output,duration,
                      lambda value,_:progress(.75+.15*value,"Mixing approved draft audio"),stopped)
+        if music_project is not None:
+            from . import music
+            output = music.mix(music_project,output,lambda *_:progress(.91,"Ducking and mixing approved music"),
+                               stopped,record_usage=not preview)
+            if not music_project.get("music_credit"):
+                raise ValueError("No unchanged YouTube-approved music is available for this project")
         progress(.92,"Checking draft export")
         video_frames = core.run_capture([core.FFPROBE,"-v","error","-select_streams","v:0","-show_entries",
                                          "stream=nb_frames","-of","csv=p=0",output],timeout=30)
         if video_frames.returncode or video_frames.stdout.strip()!=str(frames):
             raise ValueError("Rendered picture frame count differs from the saved draft")
-        report = media.verify_video(output,expected=size,expected_duration=duration,audio_expected=bool(clips))
+        report = media.verify_video(output,expected=size,expected_duration=duration,audio_expected=bool(clips or music_project))
         if (not report["full_decode_passed"] or abs(report["media"]["duration"]-duration)>max(1/fps,.06)
                 or report["media"]["width"]!=size[0] or report["media"]["height"]!=size[1]
                 or report["av_alignment"]["timing_warning"]):
@@ -146,6 +160,13 @@ def render(cut, assets, folder, *, preview, audio_allowed, progress, stopped):
         os.replace(output,final)
         report.pop("path",None)
         report["audio_clips"] = len(clips)
+        report["music_credit"] = music_project.get("music_credit") if music_project else None
+        from . import draft_captions
+        captions = draft_captions.tracks(cut,spans)
+        if captions:
+            for extension,text in zip(("vtt","srt"),captions):
+                (folder/("captions."+extension)).write_text(text,encoding="utf8")
+        report["captions"] = bool(captions)
         report["timeline_frames"] = frames
         core.atomic_json(folder/"qa.json",report)
     return report
