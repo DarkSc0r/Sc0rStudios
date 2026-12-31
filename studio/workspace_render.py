@@ -48,7 +48,8 @@ def request_job(project_id, action, payload):
         request = {"revision":draft["revision"],"cut":{**draft["cut"],"portrait":kind!="episode",
                                                         "portrait_crop":payload.get("portrait_crop") is True},
                    "mix_approved_music":payload.get("mix_approved_music") is True,
-                   "follow_picture_audio":payload.get("follow_picture_audio") is True}
+                   "follow_picture_audio":payload.get("follow_picture_audio") is True,
+                   "include_narration":payload.get("include_narration") is True}
     return jobs.create(project_id,action,request)
 
 
@@ -119,6 +120,11 @@ def execute(job, payload, progress, stopped):
                 track["kind"]=="audio" and track["clips"] for track in cut["tracks"]):
             linked = draft_audio.aligned_stems(project,cut)
             cut = {**cut,"tracks":[*cut["tracks"],*linked]}
+        creator_takes,narration,voice_notes = {},[],[]
+        if payload.get("include_narration"):
+            creator_takes,narration,voice_notes = draft_audio.creator_narration(project,cut)
+            assets.update(creator_takes)
+            cut = {**cut,"tracks":[*cut["tracks"],*narration]}
         music_project = None
         if payload.get("mix_approved_music"):
             music_project = {**project,"music_enabled":True}
@@ -127,7 +133,9 @@ def execute(job, payload, progress, stopped):
                 raise ValueError("Approve an eligible local track for YouTube in Music Library first")
         report = cut_playback.render(cut,assets,directory,preview=action=="draft_preview",
                                      audio_allowed=audio_allowed,progress=progress,stopped=stopped,
-                                     music_project=music_project)
+                                     music_project=music_project,creator_takes=creator_takes)
+        report["technical_warnings"].extend(voice_notes)
+        report["creator_takes"] = len(creator_takes)
         report["linked_stem_tracks"] = [track["id"] for track in linked]
         if payload.get("follow_picture_audio") and not linked and not report["audio_clips"]:
             report["technical_warnings"].append("No permitted OBS stem covered this draft")

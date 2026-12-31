@@ -1,0 +1,45 @@
+{
+  "id": "production-creativity-missing-phases",
+  "role": "Sc0rDev",
+  "risk": "low",
+  "objective": "Keep single-clip review warnings clear for manual drafts.",
+  "requirements": [
+    "Edit only assess. For exactly one selected segment include the explicit warning 'A single excerpt has no independent setup or ending.' Preserve existing findings, provenance and counters."
+  ],
+  "allowed": [
+    "studio/creative_review.py"
+  ],
+  "forbidden": [
+    "desktop/",
+    "Data/",
+    "tests/",
+    "tools/",
+    "Sc0rDev/",
+    "studio/server.py",
+    "studio/jobs.py"
+  ],
+  "context": [
+    "studio/creative_review.py"
+  ],
+  "acceptance": [
+    {
+      "op": "contains",
+      "path": "studio/creative_review.py",
+      "text": "A single excerpt has no independent setup or ending."
+    }
+  ],
+  "required_tests": [
+    "studio-unittest"
+  ],
+  "permitted_commands": [
+    "studio-unittest"
+  ],
+  "dependency_policy": "no changes",
+  "max_repairs": 2,
+  "completion": [
+    "Passing isolated validation with a bounded patch."
+  ],
+  "escalation": [
+    "Stop after two repairs or for a blocked baseline."
+  ]
+}

@@ -8,7 +8,7 @@ from pathlib import Path
 import re
 import tempfile
 
-from . import core, footage_index
+from . import core, footage_index, sequence_intelligence
 
 RESCAN_LIMIT = 12
 WINDOW_RADIUS = 9
@@ -113,7 +113,7 @@ def interface_excursions(times, frames, dimensions=DENSE_DIMENSIONS):
 def scan_window(asset, window, cache_dir, stopped):
     source=Path(asset["path"])
     stamp=source.stat()
-    token=hashlib.sha256(f"{source.resolve()}|{stamp.st_size}|{stamp.st_mtime_ns}|{window['start']}|{window['end']}|2fps-hud-v2"
+    token=hashlib.sha256(f"{source.resolve()}|{stamp.st_size}|{stamp.st_mtime_ns}|{window['start']}|{window['end']}|2fps-hud-sequence-v3"
                          .encode("utf8")).hexdigest()[:28]
     cache=cache_dir/"DenseScans"/(token+".json")
     previous=core.read_json(cache)
@@ -131,7 +131,8 @@ def scan_window(asset, window, cache_dir, stopped):
     after=source.stat()
     if (after.st_size,after.st_mtime_ns)!=(stamp.st_size,stamp.st_mtime_ns):
         raise ValueError("Recording changed during local rescan")
-    result={"sample_count":len(times),"signals":interface_excursions(times,frames)}
+    result={"sample_count":len(times),"signals":interface_excursions(times,frames),
+            "visual_sequence":sequence_intelligence.visual_phases(times,frames,DENSE_DIMENSIONS)}
     core.atomic_json(cache,result)
     return {**result,"cached":False}
 

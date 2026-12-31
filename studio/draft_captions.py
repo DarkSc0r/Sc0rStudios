@@ -20,6 +20,8 @@ def tracks(cut, spans):
         if not value:
             continue
         left,right = span["start"],min(span["end"],span["start"]+fps*6)
+        if right-left < fps:
+            continue
         label = escape(value,quote=False)
         vtt.append(f"{timestamp(left,fps,'.')} --> {timestamp(right,fps,'.')}\n{label}")
         srt.append(f"{len(srt)+1}\n{timestamp(left,fps,',')} --> {timestamp(right,fps,',')}\n{label}")

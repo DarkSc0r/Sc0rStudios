@@ -537,6 +537,7 @@ def _stage(stage: str, project_id: str, progress, should_cancel) -> None:
             plan["warnings"].append("A long episode needs at least two distinct footage events. Add a matching marker log or a commentary track and retry.")
         core.atomic_json(folder / "Analysis" / "plan.json", plan)
         data["production_quality"] = plan["production_quality"]
+        saved_takes = {block.get("candidate_id"):block for block in data.get("voice_blocks",[]) if block.get("recording")}
         data["voice_blocks"] = core.voice_blocks(plan, core.profile_for(data["series_id"]))
         recording_slots = {slot["candidate_id"]: slot for slot in plan.get("recording_slots", [])}
         for block in data["voice_blocks"]:
@@ -554,11 +555,23 @@ def _stage(stage: str, project_id: str, progress, should_cancel) -> None:
                         "screen": "Short: " + clip["label"], "suggested": "", "recording": None,
                         "target_seconds": round(clip["end"] - clip["start"], 1),
                         "note": "Narrate this moment in your own words. " + " ".join(clip["evidence"])})
+        for block in data["voice_blocks"]:
+            prior = saved_takes.get(block["candidate_id"])
+            if prior and media.voice_file(data,prior):
+                block.update({key:prior[key] for key in ("recording","duration") if key in prior})
         editorial.index_clips(data, found)
         data["selected_candidates"] = [s["candidate_id"] for s in plan["segments"]]
         data["warnings"] = list(dict.fromkeys(data.get("warnings", []) + plan["warnings"]))
         core.save_project(data)
-        progress(1.0, "Evidence-linked story plan ready")
+        from . import cut_drafts
+        try:
+            cut_drafts.seed_automatic(project_id,found,episode=bool(plan["segments"])
+                                      and plan["production_quality"]!="diagnostic" and data.get("mode") not in {"shorts","repurpose"},
+                                      shorts=data.get("mode")!="episode")
+        except (ValueError,OSError) as error:
+            data["warnings"].append("A saved editing draft could not be created: "+str(error)[:160])
+            core.save_project(data)
+        progress(1.0, "Evidence-linked story plan and editable drafts ready")
     elif stage == "rough":
         plan = core.read_json(folder / "Analysis" / "plan.json")
         output = media.rough_cut(data, plan, progress, should_cancel)

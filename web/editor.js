@@ -18,6 +18,7 @@ function editWorkspace(container, project) {
         <button data-action="preview">Build program preview</button><button class="ed-primary" data-action="export">Render edited draft</button>
         <label><input data-ed="auto" type="checkbox"> Rebuild preview after edits</label>
         <label><input data-ed="stems" type="checkbox"> Follow picture with OBS stems</label>
+        <label><input data-ed="narration" type="checkbox" checked> Include matching recorded voiceover</label>
         <label><input data-ed="music" type="checkbox"> Mix approved YouTube music</label>
         <label><input data-ed="crop" type="checkbox"> Fill vertical frame</label>
       </div>
@@ -256,7 +257,7 @@ function editWorkspace(container, project) {
     },1500);
   }
   get("auto").addEventListener("change",queuePreview);
-  for(const key of ["music","stems","crop"])get(key).addEventListener("change",()=>{changedPreview();queuePreview();});
+  for(const key of ["music","stems","crop","narration"])get(key).addEventListener("change",()=>{changedPreview();queuePreview();});
   root.addEventListener("click",event=>{
     const target=event.target.closest("button");
     if(!target || working)return;
@@ -309,7 +310,8 @@ function editWorkspace(container, project) {
       if(action==="preview" || action==="export"){
         clearTimeout(rebuild);
         const info=await renderJob(action==="preview"?"draft_preview":"draft_export",{kind,revision:draft.revision,
-          follow_picture_audio:get("stems").checked,mix_approved_music:get("music").checked,portrait_crop:get("crop").checked});
+          follow_picture_audio:get("stems").checked,mix_approved_music:get("music").checked,portrait_crop:get("crop").checked,
+          include_narration:get("narration").checked});
         if(!info)return;
         const captionsUrl=info.url.replace("/workspace-media/","/workspace-captions/");
         if(action==="preview"){

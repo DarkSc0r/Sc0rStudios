@@ -2,7 +2,7 @@
 import json
 import uuid
 
-from . import core, cut_model, draft_production, jobs
+from . import core, cut_model, draft_production, jobs, media
 
 HISTORY_LIMIT = 20
 DRAFT_KINDS = frozenset(draft_production.KINDS)
@@ -75,6 +75,20 @@ def load(project_id, kind):
         primary,backup = _paths(core.project_path(project_id),kind)
         state,recovered = _state(primary,backup)
         return _projection(state,recovered) if state else None
+
+
+def seed_automatic(project_id, found, *, episode, shorts):
+    """Create missing drafts. User edits always retain their own history."""
+    project = core.project(project_id)
+    chosen = media.short_candidates(found,project)[:3] if shorts else []
+    seeds = ([("episode",None)] if episode else [])+list(zip(("short","short-2","short-3"),chosen))
+    for kind,item in seeds:
+        if load(project_id,kind) is None:
+            try:
+                update(project_id,kind,{"action":"initialize","revision":None,"native":True,
+                                        "candidate_id":item["id"] if item else None})
+            except DraftConflict:
+                continue
 
 
 def update(project_id, kind, request):

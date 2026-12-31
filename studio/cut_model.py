@@ -197,5 +197,6 @@ def from_episode(plan, assets, fps):
         at = frame_count(segment["timeline_start"],fps)
         end = frame_count(segment["timeline_start"]+(segment["end"]-segment["start"]),fps)
         clips.append({"id":f"picture-{index}","asset":segment["asset_id"],
-                      "in":start,"out":start+end-at,"at":at})
+                      "in":start,"out":start+end-at,"at":at,
+                      **({"candidate_id":segment["candidate_id"]} if segment.get("candidate_id") else {})})
     return validate({"fps":fps,"tracks":[{"id":"picture","kind":"picture","clips":clips}]},assets)

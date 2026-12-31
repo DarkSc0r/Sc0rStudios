@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 import time
 
-from . import core, event_sequences, footage_index, local_ai, media, temporal_events
+from . import core, event_sequences, footage_index, local_ai, media, sequence_intelligence, temporal_events
 
 REVIEW_LIMIT = 12
 MIN_REVIEW_SEPARATION = 32
@@ -259,4 +259,10 @@ def inspect(data,indexes,candidates,cache_dir,stopped,progress, *, vision):
     report["sequence_gate_rejections"] = sum(row["selection"] in {"review", "no_change"} for row in ledger)
     report["selection_counts"] = dict(Counter(row["selection"] for row in ledger))
     report["structural_review_attempts"] = 3 - structural_reviews_left
-    return candidates + accepted, report
+    context,measurements = sequence_intelligence.context_candidates(indexes,assets,windows,candidates+accepted)
+    report["context_sequences"] = measurements
+    report["context_selected"] = len(context)
+    report["context_rejected"] = sum(not row["selected"] for row in measurements)
+    report["rejected"].extend({"source": assets[row["asset_id"]]["name"],"at":row["start"],
+                                "signal":"visual sequence","reason":row["reason"]} for row in measurements if not row["selected"])
+    return candidates + accepted + context, report

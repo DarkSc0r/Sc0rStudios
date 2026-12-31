@@ -17,7 +17,11 @@ def editorial_options(value):
     name = value.get("style_editor")
     if name is not None and (not isinstance(name,str) or not name.strip() or len(name)>100):
         raise ValueError("Use a confirmed editor profile name up to 100 characters")
-    return {"target_minutes":target,"replan_attempts":retries, **({"style_editor":name.strip()} if name else {})}
+    objective = value.get("objective")
+    if objective is not None and (not isinstance(objective,str) or len(objective)>180):
+        raise ValueError("Enter an episode objective of up to 180 characters")
+    return {"target_minutes":target,"replan_attempts":retries, **({"style_editor":name.strip()} if name else {}),
+            **({"objective":objective.strip()} if objective and objective.strip() else {})}
 
 
 def duration_review(plan):
@@ -186,6 +190,15 @@ def plan_episode(data: dict, candidates: list[dict], should_cancel) -> dict:
         candidates = sorted(candidates, key=lambda clip: (
             not (clip.get("marker") and any(word in clip["label"].casefold() for word in progression)),
             -clip["score"]))
+    objective = options.get("objective","")
+    keyword = set(re.findall(r"[a-z0-9]{4,}",objective.casefold()))
+    if keyword and mode not in {"shorts","repurpose"}:
+        def objective_support(clip):
+            if clip.get("requires_visual_review"):
+                return 0
+            text = " ".join([clip["label"],*clip.get("evidence",[])])
+            return len(keyword & set(re.findall(r"[a-z0-9]{4,}",text.casefold())))
+        candidates = sorted(candidates,key=lambda item:-objective_support(item))
     sequences=event_sequences.group_sequences(candidates)
     members={member["candidate_id"]:(sequence,member) for sequence in sequences for member in sequence["members"]}
     if mode not in {"shorts","repurpose"}:
@@ -215,6 +228,13 @@ def plan_episode(data: dict, candidates: list[dict], should_cancel) -> dict:
     if mode not in {"shorts","repurpose"}:
         from . import draft_production
         draft_production.place_hook(plan,candidates)
+    from . import creative_review
+    removed = creative_review.remove_redundant_context(plan,{asset["id"]:asset for asset in data["assets"]}) if options["replan_attempts"] else []
+    if removed:
+        review.update(duration_review(plan))
+    plan["creative_review"] = creative_review.assess(plan,candidates,removed)
+    if objective:
+        plan["creative_review"]["creator_objective"] = objective
     review["creator_marked_clips"] = sum(clip.get("marker") is not None and
                                          any(segment["candidate_id"]==clip["id"] for segment in plan["segments"])
                                          for clip in candidates)

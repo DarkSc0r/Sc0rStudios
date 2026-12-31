@@ -667,12 +667,13 @@ async def save_voice_recording(project_id: str, block_id: str,
     if not block:
         raise HTTPException(404, "Voice block not found")
     folder = core.project_path(project_id) / "Voiceovers"
-    raw = folder / (block_id + "-incoming" + (Path(file.filename or "").suffix or ".webm"))
+    take = block_id + "-" + uuid.uuid4().hex[:12]
+    raw = folder / (take + "-incoming" + (Path(file.filename or "").suffix or ".webm"))
     with raw.open("wb") as output:
         while chunk := await file.read(1024 * 1024):
             output.write(chunk)
-    target = folder / (block_id + ".wav")
-    temp = folder / (block_id + ".partial.wav")
+    target = folder / (take + ".wav")
+    temp = folder / (take + ".partial.wav")
     result = await run_in_threadpool(core.run_capture, [core.FFMPEG, "-hide_banner", "-loglevel", "error",
                                "-i", raw, "-vn", "-ac", "1", "-ar", "48000",
                                "-af", "silenceremove=start_periods=1:start_duration=0.08:start_threshold=-45dB,"

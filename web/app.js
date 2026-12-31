@@ -141,6 +141,24 @@ function render() {
 function emptyProject() {
   return '<div class="panel highlight"><h2>Start with a recording</h2><p class="muted">Create an episode, then reference your finished recording and marker files. Originals stay where they are.</p><button class="primary" onclick="nav(\'import\')">Import Stream</button></div>';
 }
+function editorialControls(project){
+  const options=project.editorial_options || {};
+  return '<details class="panel" style="margin-top:12px"><summary>Episode objective and duration</summary>'+
+    '<div class="field"><label for="episode-objective">Episode objective</label><input id="episode-objective" maxlength="180" value="'+
+    esc(options.objective || "")+'"></div><div class="field"><label for="episode-target">Target minutes</label>'+
+    '<input type="number" id="episode-target" min="1" max="60" value="'+esc(options.target_minutes ?? "")+'"></div>'+
+    '<button class="secondary" onclick="saveEditorialControls()">Save planning settings</button></details>';
+}
+async function saveEditorialControls(){
+  const project=state.project;
+  await act(async()=>{
+    const settings={...project.editorial_options,objective:$("episode-objective").value,
+      target_minutes:$("episode-target").value ? Number($("episode-target").value) : null};
+    await api("/api/projects/"+state.projectId+"/editorial",{method:"PATCH",
+      headers:{"Content-Type":"application/json"},body:JSON.stringify(settings)});
+    notice("Planning settings saved");
+  });
+}
 function dashboard(c,p) {
   if(!p){c.innerHTML=emptyProject();return}
   const job=activeJob();
@@ -154,7 +172,7 @@ function dashboard(c,p) {
   if(p.status==="awaiting_voiceover"){title="Record your voiceovers";detail="All narration blocks are gathered in one session.";button='<button class="primary" onclick="nav(\'voice\')">Open Voiceover Studio</button>'}
   if(["ready_for_review","approved_locally","diagnostic_review"].includes(p.status)){title=p.status==="diagnostic_review"?"Review diagnostic export":"Review finished content";detail="Watch the export, inspect QA, thumbnails, and publishing text together.";button='<button class="primary" onclick="nav(\'episodes\')">Review episode</button>'}
   const videos=p.assets.filter(a=>a.kind==="video").length;
-  c.innerHTML=flow(p.status)+'<div class="panel highlight"><p class="eyebrow">NEXT ACTION</p><h2>'+esc(title)+'</h2><p class="muted">'+esc(detail)+'</p>'+button+'</div>'+
+  c.innerHTML=flow(p.status)+'<div class="panel highlight"><p class="eyebrow">NEXT ACTION</p><h2>'+esc(title)+'</h2><p class="muted">'+esc(detail)+'</p>'+button+'</div>'+editorialControls(p)+
     '<div class="grid" style="margin-top:16px"><div class="panel"><p class="muted small">SOURCE VIDEOS</p><div class="metric">'+videos+'</div></div>'+
     '<div class="panel"><p class="muted small">CANDIDATES</p><div class="metric">'+(p.candidate_count||0)+'</div></div>'+
     '<div class="panel"><p class="muted small">STATUS</p><div class="metric" style="font-size:20px">'+esc(p.status.replaceAll("_"," "))+'</div></div></div>'+
@@ -307,6 +325,10 @@ function episodeEvidence(project){
     (indexed.length?' Â· '+esc(samples)+' indexed frames':"")+
     (deep.ran?' Â· '+esc(deep.reviewed_windows??deep.windows??0)+' windows reviewed':"")+'</p>'+
     (logs?'<p>Matched InfoWriter logs: '+logs+'</p>':"")+
+    (deep.context_sequences?.length?'<details><summary>'+esc(deep.context_selected||0)+' retained visual sequences · '+esc(deep.context_rejected||0)+' rejected</summary><ul>'+
+      rows(deep.context_sequences,item=>sec(item.start)+'–'+sec(item.end)+' · '+esc(item.reason))+'</ul></details>':"")+
+    (project.plan?.creative_review?.findings?.length?'<details><summary>Creative review</summary><ul>'+
+      rows(project.plan.creative_review.findings,esc)+'</ul></details>':"")+
     (markers.length?'<details><summary>'+markers.length+' InfoWriter events</summary><ul>'+
       rows(markers,item=>esc(item.label)+' Â· '+(item.asset_id?sec(item.offset):'Unmatched')+' Â· '+esc(item.reason))+
       '</ul></details>':"")+

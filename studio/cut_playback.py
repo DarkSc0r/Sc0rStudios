@@ -37,22 +37,22 @@ def picture_spans(cut):
         source = clip["in"]+left-clip["at"] if clip else 0
         asset = clip["asset"] if clip else None
         if spans and asset==spans[-1]["asset"] and (clip is None or not clip.get("caption")) and (
-                asset is None or not spans[-1].get("caption")) and (asset is None or
+                asset is None or not spans[-1].get("caption")) and (
+                clip is None or spans[-1].get("candidate_id")==clip.get("candidate_id")) and (asset is None or
                 source==spans[-1]["source"]+spans[-1]["end"]-spans[-1]["start"]):
             spans[-1]["end"] = right
         else:
             spans.append({"start":left,"end":right,"asset":asset,"source":source,
-                          **({"caption":clip["caption"]} if clip and clip.get("caption") else {})})
+                          **({"caption":clip["caption"]} if clip and clip.get("caption") else {}),
+                          **({"candidate_id":clip["candidate_id"]} if clip and clip.get("candidate_id") else {})})
     return spans,duration
 
 
-def audible_clips(cut, audio_allowed):
-    if not audio_allowed:
-        return []
+def audible_clips(cut, audio_allowed, creator_takes=()):
     tracks = [track for track in cut["tracks"] if track["kind"]=="audio" and not track.get("muted")]
     solo = any(track.get("solo") for track in tracks)
     return [(track.get("gain_db",0), clip) for track in tracks if not solo or track.get("solo")
-            for clip in track["clips"]]
+            for clip in track["clips"] if audio_allowed or clip["asset"] in creator_takes]
 
 
 def source_path(asset):
@@ -80,6 +80,8 @@ def _audio_args(clips, paths, fps, duration):
         args += ["-ss",clip["in"]/fps,"-t",length,"-i",paths[clip["asset"]]]
         chain = [f"[{i}:a:0]aresample=48000","aformat=channel_layouts=stereo",
                  f"volume={gain}dB",f"atrim=duration={length:.8f}","asetpts=PTS-STARTPTS"]
+        if clip.get("creator_voice"):
+            chain.append("acompressor=threshold=0.12:ratio=2:attack=15:release=180:makeup=1.5")
         if clip.get("fade_in"):
             chain.append(f"afade=t=in:d={clip['fade_in']/fps:.8f}")
         if clip.get("fade_out"):
@@ -95,14 +97,14 @@ def _audio_args(clips, paths, fps, duration):
     return args,["-filter_complex",";".join(filters),"-map","[mix]"]
 
 
-def render(cut, assets, folder, *, preview, audio_allowed, progress, stopped, music_project=None):
+def render(cut, assets, folder, *, preview, audio_allowed, progress, stopped, music_project=None, creator_takes=()):
     """Render a revision in a dedicated folder and publish only after technical QA."""
     cut_model.validate(cut,assets)
     spans,frames = picture_spans(cut)
     fps = cut["fps"]
     if not frames or not any(span["asset"] for span in spans):
         raise ValueError("Add a visible picture clip before rendering")
-    clips = audible_clips(cut,audio_allowed)
+    clips = audible_clips(cut,audio_allowed,creator_takes)
     if len(clips)>AUDIO_LIMIT:
         raise ValueError(f"This render adapter supports up to {AUDIO_LIMIT} audible clips")
     ids = {span["asset"] for span in spans if span["asset"]} | {clip["asset"] for _,clip in clips}

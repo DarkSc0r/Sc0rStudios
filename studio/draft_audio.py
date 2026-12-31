@@ -1,7 +1,7 @@
 """Map source clocks onto the actual visible picture, after timeline edits."""
 import math
 
-from . import core, cut_playback
+from . import core, cut_playback, media
 
 
 def aligned_stems(project, cut):
@@ -35,3 +35,37 @@ def aligned_stems(project, cut):
         if clips:
             tracks.append({"id":"linked-"+role,"kind":"audio","gain_db":gain,"clips":clips})
     return tracks
+
+
+def creator_narration(project,cut):
+    """Map recorded takes by candidate ID. A take too long for its edited shot stays pending."""
+    if not any(block.get("recording") for block in project.get("voice_blocks",[])):
+        return {},[],[]
+    folder = core.project_path(project["id"])/"Voiceovers"
+    if folder.resolve()!=folder.parent.resolve()/"Voiceovers":
+        raise ValueError("Linked voiceover storage cannot be mixed")
+    fps = cut["fps"]
+    spans,_ = cut_playback.picture_spans(cut)
+    inputs,clips,warnings = {},[],[]
+    for index,block in enumerate(project.get("voice_blocks",[])):
+        candidate = block.get("candidate_id")
+        if not candidate:
+            continue
+        matching = [span for span in spans if span.get("candidate_id")==candidate]
+        if not matching:
+            continue
+        recording = media.voice_file(project,block)
+        if not recording:
+            continue
+        info = core.file_metadata(recording,"probe",core.probe)
+        frames = math.floor(info["duration"]*fps)
+        span = max(matching,key=lambda item:item["end"]-item["start"])
+        lead = fps//5
+        if not info.get("audio_streams") or frames<1 or frames>span["end"]-span["start"]-lead:
+            warnings.append("A recorded take no longer fits its visible shot. Extend the shot or record a shorter take.")
+            continue
+        key = f"creator-voice-{index}"
+        inputs[key] = {"id":key,"path":str(recording),"kind":"audio","media":info}
+        clips.append({"id":key,"asset":key,"at":span["start"]+lead,"in":0,"out":frames,"creator_voice":True})
+    track = [{"id":"creator-narration","kind":"audio","clips":clips}] if clips else []
+    return inputs,track,list(dict.fromkeys(warnings))
