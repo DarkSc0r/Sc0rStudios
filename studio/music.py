@@ -196,6 +196,9 @@ def choose(data: dict, duration: float = 0) -> dict | None:
         coverage = min(1, track["duration"]/max(duration, 1))
         return (3*(tone.casefold() == mood) + 2*bool(mood and mood in preference) + pace_score
                 + coverage + .5*track.get("favorite", False) - .12*len(track.get("usage", [])))
+    selected = data.get("_workspace_track_id")
+    if selected:
+        return next((track for track in eligible if track.get("id")==selected),None)
     return max(eligible, key=lambda track: (rank(track), -len(track.get("usage") or []),
                                              track.get("id", "")), default=None)
 

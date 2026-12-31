@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Assemble editable Episodes and distinct Shorts after analysis, preserving existing draft edits.
+- Expand active source context around useful events and flag weak, repeated or obscured sequences.
+- Set an episode objective and duration, then review setup, payoff, repetition and narration gaps before export.
+- Include creator-recorded Voiceover Studio takes on matching edited shots. Long takes stay pending when their clip no longer fits.
+- Remove short frozen holds from eligible automatic drafts in one verified, undoable pass. Avoid subsecond caption flashes.
+
 - Continue manually in Editing Workspace when Episode analysis reports insufficient evidence. Preview analysis leads, confirm visible events, and append reviewed or custom footage ranges.
 - Save and edit an episode and three independent Shorts drafts. Reorder neighboring clips, attach shot captions, rebuild previews after edits when enabled, and export compatible video and SRT files.
 - Preview and export aligned native vertical footage or fill a vertical frame from landscape. Follow picture cuts with matching OBS stems, or mix explicit audio tracks and YouTube-approved music.

@@ -180,3 +180,11 @@ The footage-review and Editing Workspace routes form separate paths from analysi
 Start from planned footage or a blank Episode. Select a source or analysis lead, enter seconds and length, and append to the selected picture track. Only use Confirm a visible event after watching the range. Inspector edits autosave. To keep sound synchronized, use Follow picture with OBS stems with approved source-audio permission and imported timestamped stems, or use explicit audio tracks. Select Mix approved YouTube music before preview and export to use the approved local library. Export SRT after saving shot captions.
 
 The private NeoTech review package uses actual footage and matched InfoWriter logs. It includes one complete edit and three Short drafts. Clean gameplay contains no verified microphone track, so the review package uses approved music and creator captions. Original footage remains referenced in place.
+
+## Automated Production Intelligence development checkpoint
+
+The deterministic visual screen compares before, during and after phases for activity, camera sweeps, recurrence and a persistent visual change. Accepted visual-only clips are still review candidates. The optional installed local vision model can propose semantic labels. A quest, machine operation, craft result or new location still requires a visible notice or readout before being presented as an outcome to review.
+
+The planner keeps early ending markers in source order and creates missing editable Episode and Short drafts from analysis. Existing user drafts retain their revisions. Dashboard planning settings accept an optional episode objective and duration. Creative QA surfaces missing setup, payoff and commentary. A short frozen hold in an untouched single-picture-track draft with no manual captions or audio may be removed in one render repair. The updated editable revision is saved with undo and the improved export is selected only after the second technical check.
+
+Record narration in Voiceover Studio, then enable matching recorded voiceover in Editing Workspace. The render maps a take to its candidate's visible position and flags takes that no longer fit. Imported source audio still requires approval. Local stems were not available as a matched mic/gameplay pair in the NeoTech review.

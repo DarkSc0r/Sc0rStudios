@@ -86,12 +86,12 @@ def seed_automatic(project_id, found, *, episode, shorts):
         if load(project_id,kind) is None:
             try:
                 update(project_id,kind,{"action":"initialize","revision":None,"native":True,
-                                        "candidate_id":item["id"] if item else None})
+                                        "candidate_id":item["id"] if item else None},automatic=True)
             except DraftConflict:
                 continue
 
 
-def update(project_id, kind, request):
+def update(project_id, kind, request, *, automatic=False, repaired=None):
     """Commit a draft edit only if it addresses the last observed revision."""
     with jobs._guard, core._lock:
         root = core.project_path(project_id)
@@ -115,6 +115,8 @@ def update(project_id, kind, request):
                 candidates = core.read_json(root/"Analysis"/"candidates.json",[])
                 plan = draft_production.seed_short(project,candidates,seed,native=request.get("native") is True)
             cut = cut_model.from_episode(plan,assets,fps)
+            if automatic:
+                cut["automatic"] = True
             history,cursor = [cut],0
         else:
             history = list(prior["history"])
@@ -126,6 +128,12 @@ def update(project_id, kind, request):
                 cut_model.validate(history[cursor],assets)
             elif action=="edit" and isinstance(request.get("command"),dict):
                 new = cut_model.execute(history[cursor],request["command"],assets)
+                new.pop("automatic",None)
+                history = (history[:cursor+1]+[new])[-HISTORY_LIMIT:]
+                cursor = len(history)-1
+            elif repaired is not None and history[cursor].get("automatic"):
+                new = cut_model.validate(repaired,assets)
+                new.pop("automatic",None)
                 history = (history[:cursor+1]+[new])[-HISTORY_LIMIT:]
                 cursor = len(history)-1
             else:

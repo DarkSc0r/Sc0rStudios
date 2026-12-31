@@ -9,6 +9,9 @@ def editorial_roles(plan,candidates):
     for index,item in enumerate(segments):
         candidate = by_id.get(item["candidate_id"],{})
         phase = event_sequences.narrative_phase(candidate or item)
+        label = (candidate.get("marker") or {}).get("label","").casefold()
+        if phase=="payoff" and label in {"episode ending","end of episode","outro","closing"}:
+            phase = "unclassified"
         role = ("hook" if index==0 else "conclusion" if index==len(segments)-1 else
                 "context" if index==1 or phase=="setup" else "payoff" if phase=="payoff" else "progression")
         beats.append({"id":item["candidate_id"],"role":role,"phase":phase,
@@ -47,6 +50,14 @@ def assess(plan,candidates,removals):
         findings.append("No explicit setup was verified. Check whether a viewer can understand the starting state.")
     if "payoff" not in {beat["phase"] for beat in beats}:
         findings.append("The visible payoff is unconfirmed. Review the ending before claiming a completed objective.")
+    seen = {}
+    for item in segments[1:]:
+        source = item.get("asset_id")
+        previous = seen.get(source)
+        if source and previous is not None and item["start"] < previous:
+            findings.append("The body returns to earlier footage. Check that the time jump is easy to follow.")
+            break
+        seen[source] = item["start"]
     if any(item["end"]-item["start"]<3 for item in segments):
         findings.append("Check short cuts for interrupted actions or reactions.")
     if any(beat["requires_review"] for beat in beats):

@@ -53,10 +53,15 @@ def place_hook(plan, eligible):
     if len(plan["segments"]) < 3:
         return
     indexed = {item["id"]:item for item in eligible}
-    # A creator's ending marker stays an ending even if it earned a high score.
     segments = plan["segments"]
+    last_by_recording = {}
+    for item in segments:
+        key = item.get("asset_id")
+        last_by_recording[key] = max(item["end"],last_by_recording.get(key,0))
     def ending(segment):
-        return bool(re.search(r"\b(episode ending|end of episode|outro|closing)\b",segment["label"],re.I))
+        label = segment["label"].casefold()
+        return (any(text in label for text in ("episode ending","end of episode","outro","closing"))
+                and last_by_recording[segment.get("asset_id")]-segment["end"]<=45)
     hook = next((item for item in segments[1:] if not ending(item) and
                  not item.get("requires_visual_review",True) and
                  indexed.get(item["candidate_id"],{}).get("marker") and

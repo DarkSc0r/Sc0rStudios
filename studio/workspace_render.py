@@ -1,6 +1,8 @@
 """Workspace job orchestration and safe serving of its own generated artifacts."""
 from pathlib import Path
+import os
 import re
+import tempfile
 import time
 
 from . import core, cut_drafts, cut_playback, jobs, media, resources
@@ -45,7 +47,7 @@ def request_job(project_id, action, payload):
         draft = cut_drafts.load(project_id,kind)
         if not draft or draft["revision"]!=payload.get("revision"):
             raise cut_drafts.DraftConflict("Reload the current draft before rendering")
-        request = {"revision":draft["revision"],"cut":{**draft["cut"],"portrait":kind!="episode",
+        request = {"revision":draft["revision"],"kind":kind,"cut":{**draft["cut"],"portrait":kind!="episode",
                                                         "portrait_crop":payload.get("portrait_crop") is True},
                    "mix_approved_music":payload.get("mix_approved_music") is True,
                    "follow_picture_audio":payload.get("follow_picture_audio") is True,
@@ -75,7 +77,8 @@ def file(project_id, job_id):
     if name and not re.fullmatch(r"[a-f0-9]{24}",name):
         raise FileNotFoundError("Workspace result not found")
     root = storage(project_id,"source" if name else job_id)
-    path = root/(name+".mp4" if name else "review.mp4")
+    filename = "review-repaired.mp4" if info.get("qa",{}).get("automatic_repair_frames") else "review.mp4"
+    path = root/(name+".mp4" if name else filename)
     if path.is_symlink() or not path.is_file() or not path.resolve().is_relative_to(root.resolve()):
         raise FileNotFoundError("Workspace result not found")
     return path
@@ -113,7 +116,7 @@ def execute(job, payload, progress, stopped):
         peaks = cut_playback.waveform(Path(source["path"]),proxy["start"],proxy["duration"]) if audio_allowed else []
         data = {"proxy":proxy["id"],"start":proxy["start"],"duration":proxy["duration"],"peaks":peaks}
     else:
-        from . import draft_audio, music
+        from . import cut_model, draft_audio, draft_repair, music
         cut = payload["cut"]
         linked = []
         if audio_allowed and payload.get("follow_picture_audio") and not any(
@@ -129,17 +132,40 @@ def execute(job, payload, progress, stopped):
         if payload.get("mix_approved_music"):
             music_project = {**project,"music_enabled":True}
             music_project.pop("music_credit",None)
-            if not music.choose(music_project):
+            selected = music.choose(music_project,cut_model.draft_review(cut)["duration_frames"]/cut["fps"])
+            if not selected:
                 raise ValueError("Approve an eligible local track for YouTube in Music Library first")
+            music_project["_workspace_track_id"] = selected["id"]
         report = cut_playback.render(cut,assets,directory,preview=action=="draft_preview",
                                      audio_allowed=audio_allowed,progress=progress,stopped=stopped,
                                      music_project=music_project,creator_takes=creator_takes)
+        revision = payload["revision"]
+        repaired = draft_repair.trim_holds(cut,report["freeze_ranges"]) if not (linked or narration) else None
+        if repaired:
+            progress(.94,"Checking a bounded frozen-footage repair")
+            try:
+                with tempfile.TemporaryDirectory(prefix="hold-review-",dir=directory) as working:
+                    location = Path(working)
+                    trial = cut_playback.render(repaired,assets,location,preview=action=="draft_preview",
+                                                audio_allowed=audio_allowed,progress=lambda *_:None,stopped=stopped,
+                                                music_project=dict(music_project) if music_project else None,
+                                                record_music_usage=False)
+                    if trial["frozen_seconds"]<report["frozen_seconds"] and not trial["black_intervals"]:
+                        os.replace(location/"review.mp4",directory/"review-repaired.mp4")
+                        revised = cut_drafts.update(project_id,payload["kind"],{"revision":revision},repaired=repaired)
+                        trial["automatic_repair_frames"] = repaired["automatic_repair_frames"]
+                        report,revision = trial,revised["revision"]
+                        core.atomic_json(directory/"qa.json",report)
+            except cut_drafts.DraftConflict:
+                report["technical_warnings"].append("The draft changed during automatic repair. This export uses the original revision.")
+            except (OSError,RuntimeError,ValueError):
+                report["technical_warnings"].append("The bounded repair could not be applied. Review the original export.")
         report["technical_warnings"].extend(voice_notes)
         report["creator_takes"] = len(creator_takes)
         report["linked_stem_tracks"] = [track["id"] for track in linked]
         if payload.get("follow_picture_audio") and not linked and not report["audio_clips"]:
             report["technical_warnings"].append("No permitted OBS stem covered this draft")
-        data = {"revision":payload["revision"],"qa":report}
+        data = {"revision":revision,"qa":report}
     core.atomic_json(directory/"result.json",data)
     return "Source proxy ready" if action=="source_proxy" else "Edited timeline passed export validation"
 

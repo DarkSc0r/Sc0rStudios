@@ -13,7 +13,7 @@ def visual_phases(times, frames, dimensions):
     """Measure three intervals, retaining timestamps and separating evidence from inference."""
     if len(times) != len(frames) or len(times) < 15 or times[-1]-times[0] < 10:
         return {}
-    if any(right-left > 1 for left,right in zip(times,times[1:])):
+    if any(not (0 < right-left <= 1) for left,right in zip(times,times[1:])):
         return {}
     width,height = dimensions
     left,top,right,bottom = width//5,height//5,4*width//5,4*height//5

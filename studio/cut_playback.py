@@ -97,7 +97,7 @@ def _audio_args(clips, paths, fps, duration):
     return args,["-filter_complex",";".join(filters),"-map","[mix]"]
 
 
-def render(cut, assets, folder, *, preview, audio_allowed, progress, stopped, music_project=None, creator_takes=()):
+def render(cut, assets, folder, *, preview, audio_allowed, progress, stopped, music_project=None, creator_takes=(), record_music_usage=True):
     """Render a revision in a dedicated folder and publish only after technical QA."""
     cut_model.validate(cut,assets)
     spans,frames = picture_spans(cut)
@@ -141,7 +141,7 @@ def render(cut, assets, folder, *, preview, audio_allowed, progress, stopped, mu
         if music_project is not None:
             from . import music
             output = music.mix(music_project,output,lambda *_:progress(.91,"Ducking and mixing approved music"),
-                               stopped,record_usage=not preview)
+                               stopped,record_usage=record_music_usage and not preview)
             if not music_project.get("music_credit"):
                 raise ValueError("No unchanged YouTube-approved music is available for this project")
         progress(.92,"Checking draft export")

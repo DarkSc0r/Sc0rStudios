@@ -69,3 +69,33 @@ class NarrationBridgeTests(TestCase):
         self.assertEqual((narration["at"],narration["in"],narration["out"]),(36,0,60))
         self.assertEqual(len(cut_playback.audible_clips({"tracks":tracks},False,assets)),1)
         self.assertEqual(cut_playback.audible_clips({"tracks":tracks},False),[])
+
+    def test_early_ending_marker_does_not_become_a_late_payoff(self):
+        from studio import draft_production
+        opening={"candidate_id":"a","asset_id":"v","start":5,"end":15,"label":"Episode Ending"}
+        setup={"candidate_id":"b","asset_id":"v","start":70,"end":80,"label":"Context"}
+        later={"candidate_id":"c","asset_id":"v","start":175,"end":189,"label":"Gameplay"}
+        plan={"segments":[opening,setup,later]}
+        draft_production.place_hook(plan,[])
+        self.assertEqual([row["candidate_id"] for row in plan["segments"]],["a","b","c"])
+        report=creative_review.assess(plan,[{"id":"a","marker":{"label":"Episode Ending"}}],[])
+        self.assertIn("No explicit setup was verified. Check whether a viewer can understand the starting state.",report["findings"])
+        self.assertIn("The visible payoff is unconfirmed. Review the ending before claiming a completed objective.",report["findings"])
+
+class AutomaticRepairTests(TestCase):
+    def test_cutting_freeze_splits_visible_source_and_keeps_original(self):
+        from studio import draft_repair
+        original={"fps":30,"automatic":True,"tracks":[{"kind":"picture","clips":[
+            {"asset":"vid","id":"picture-1","candidate_id":"event","at":0,"in":300,"out":900},
+        ]}]}
+        updated=draft_repair.trim_holds(original,[(2,5.2)])
+        clips=updated["tracks"][0]["clips"]
+        self.assertEqual([(row["at"],row["in"],row["out"]) for row in clips],[(0,300,360),(60,456,900)])
+        self.assertEqual(updated["automatic_repair_frames"],96)
+        self.assertEqual(original["tracks"][0]["clips"][0]["out"],900)
+        self.assertIsNone(draft_repair.trim_holds({**original,"automatic":False},[(2,6)]))
+
+    def test_sequence_rejects_out_of_order_timestamps(self):
+        times=[x*.5 for x in range(24)]
+        times[4]=times[3]
+        self.assertEqual(sequence_intelligence.visual_phases(times,[bytes(36)]*24,(6,6)),{})

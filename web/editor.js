@@ -313,6 +313,11 @@ function editWorkspace(container, project) {
           follow_picture_audio:get("stems").checked,mix_approved_music:get("music").checked,portrait_crop:get("crop").checked,
           include_narration:get("narration").checked});
         if(!info)return;
+        if (info.revision!==draft.revision) {
+          draft=await api(draftPath());
+          seek(cursor);
+          draw();
+        }
         const captionsUrl=info.url.replace("/workspace-media/","/workspace-captions/");
         if(action==="preview"){
           program.querySelector("track")?.remove();
@@ -333,6 +338,8 @@ function editWorkspace(container, project) {
           }
         }
         const warnings=[...(info.qa?.technical_warnings || [])];
+        if(info.qa?.automatic_repair_frames)warnings.push("Removed "+
+          (info.qa.automatic_repair_frames/fps()).toFixed(1)+" s of frozen footage · Undo available");
         if(info.qa?.music_credit) warnings.push("Music credit · "+info.qa.music_credit);
         status((action==="preview"?"Program preview ready":"Edited render ready")+" · "+position(total())+
           (warnings.length?" · "+warnings.join(" · "):""));
