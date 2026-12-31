@@ -9,6 +9,12 @@ def asset(key,kind="video",role="clean",start="2026-12-22 18:54:31"):
 
 
 class DraftProductionTests(TestCase):
+    def test_legacy_duration_is_optional_but_must_be_finite_when_used(self):
+        row={"asset_id":"clip","start":0,"end":1}
+        for metadata in (None,{},{"duration":"15"},{"duration":True},{"duration":float("inf")}):
+            self.assertFalse(draft_production.valid_range(row,{"clip":{"kind":"video","media":metadata}}))
+        self.assertTrue(draft_production.valid_range(row,{"clip":asset("clip")}))
+
     def test_aligned_vertical_short_uses_only_matching_clock(self):
         sources=[asset("clean"),asset("phone",role="vertical",start="2026-12-22 18:54:41")]
         project={"assets":sources}

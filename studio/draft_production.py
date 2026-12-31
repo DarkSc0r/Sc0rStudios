@@ -11,10 +11,13 @@ def valid_range(row, assets):
     if not isinstance(row,dict) or not isinstance(row.get("asset_id"),str):
         return False
     asset = assets.get(row["asset_id"])
+    if not asset or asset.get("kind")!="video":
+        return False
+    metadata = asset.get("media")
+    duration = metadata.get("duration") if isinstance(metadata,dict) else None
     start,end = row.get("start"),row.get("end")
-    return bool(asset and asset.get("kind")=="video" and
-                all(type(value) in (int,float) and math.isfinite(value) for value in (start,end)) and
-                0 <= start < end <= asset.get("media",{}).get("duration",0))
+    return (all(type(value) in (int,float) and math.isfinite(value) for value in (start,end,duration)) and
+            0 <= start < end <= duration)
 
 
 def draft_candidates(data, found):
