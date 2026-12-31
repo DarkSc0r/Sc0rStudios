@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hmac
 import json
 import os
 import shutil
@@ -39,6 +40,9 @@ app.mount("/static", StaticFiles(directory=core.APP_ROOT / "web"), name="static"
 
 @app.middleware("http")
 async def local_only(request: Request, call_next):
+    token = os.environ.get("STUDIO_DESKTOP_TOKEN")
+    if token and not hmac.compare_digest(request.headers.get("x-studio-window", "").encode(), token.encode()):
+        return JSONResponse({"error": "This service belongs to the Studio desktop window"}, status_code=401)
     host = request.headers.get("host", "").split(":")[0].lower()
     if host not in {"127.0.0.1", "localhost", "testserver"}:
         return JSONResponse({"error": "Local access only"}, status_code=403)
@@ -114,6 +118,21 @@ class RecordingStart(BaseModel):
     role: str | None = None
     analysis_audio_track: int | None = Field(default=None, strict=True, ge=0)
     sync_audio_track: int | None = Field(default=None, strict=True, ge=0)
+
+
+@app.get("/api/desktop-health")
+def desktop_health():
+    return {"ready": True, "active_jobs":sum(job["state"] in jobs.ACTIVE for job in jobs.list_jobs())}
+
+
+@app.post("/api/desktop-pause")
+def desktop_pause():
+    if not os.environ.get("STUDIO_DESKTOP_TOKEN"):
+        raise HTTPException(404, "Desktop service is not active")
+    for job in jobs.list_jobs():
+        if job["state"] in jobs.ACTIVE:
+            jobs.pause(job["id"])
+    return {"paused": True}
 
 
 @app.get("/")

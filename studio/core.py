@@ -17,7 +17,7 @@ from typing import Any
 
 APP_ROOT = Path(__file__).resolve().parents[1]
 REBRAND_ROOT = APP_ROOT.parents[1] if len(APP_ROOT.parents) > 1 else APP_ROOT
-DATA = APP_ROOT / "Data"
+DATA = Path(os.environ["STUDIO_DATA_DIR"]).expanduser().resolve() if os.environ.get("STUDIO_DATA_DIR") else APP_ROOT / "Data"
 PROJECTS = DATA / "Series"
 DB = DATA / "studio.sqlite3"
 def media_tool(name: str) -> Path:

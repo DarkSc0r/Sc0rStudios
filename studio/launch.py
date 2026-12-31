@@ -45,7 +45,13 @@ def main() -> int:
     import uvicorn
     print(f"Dark Sc0r Studio: http://{host}:{port}")
     print("Keep this window open while Studio is processing.")
-    uvicorn.run("studio.server:app", host=host, port=port, log_level="warning")
+    from . import data_lock
+    try:
+        with data_lock.exclusive(core.DATA):
+            uvicorn.run("studio.server:app", host=host, port=port, log_level="warning")
+    except RuntimeError as exc:
+        print(exc)
+        return 2
     return 0
 
 
