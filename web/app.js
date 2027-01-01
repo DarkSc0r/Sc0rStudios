@@ -53,6 +53,106 @@ async function act(task,{preserve=false}={}) {
     if(--busyCount===0)$("busy").hidden=true;
   }
 }
+
+function connectedEvents(project) {
+  const review=project.connected_events;
+  const moments=project.connected_event_moments||[];
+  if(!review || new Set(moments.map(item=>item.asset_id)).size<2)return "";
+  const names=new Map(project.assets.map(asset=>[asset.id,asset.name||"Recording"]));
+  const byId=new Map(moments.map(item=>[item.id,item]));
+  const momentLabel=item=>names.get(item.asset_id)+" · "+Number(item.start).toFixed(3)+" s · "+item.label;
+  const describe=id=>{
+    const item=byId.get(id);
+    if(!item)return "";
+    const evidence=[item.marker && "Marker · "+item.marker,item.commentary && "Commentary · "+item.commentary,
+      ...item.visual_leads.map(lead=>"Visual suggestion · "+lead.subject+" at "+Number(lead.at).toFixed(3)+" s")].filter(Boolean);
+    return '<p><strong>'+esc(momentLabel(item))+'</strong> to '+esc(Number(item.end).toFixed(3))+' s '+
+      '<button type="button" class="secondary" data-moment="'+esc(id)+'" onclick="inspectConnected(this)">Inspect source</button>'+
+      (evidence.length?'<br><small>'+esc(evidence.join(" · "))+'</small>':"")+'</p>';
+  };
+  const section=(key,title)=>{
+    const links=review[key];
+    return '<h3>'+title+' ('+links.length+')</h3>'+
+      (links.length?links.map((link,index)=>{
+        const target=project.id+"-"+key+"-"+index;
+        return '<details class="field"><summary>'+esc(link.subject||link.shared_subjects.join(", ")||link.kind)+
+          ' · '+esc(link.kind)+'</summary>'+describe(link.from)+describe(link.to)+
+          '<p>'+esc(link.clock+' · '+link.basis)+'</p>'+
+          (key==="rejected"?"":'<label>Shared subject <input id="subject-'+target+'" maxlength="100" value="'+
+            esc(link.subject||link.shared_subjects.join(" ").slice(0,100))+'"></label>'+
+            '<div class="button-row">'+["confirm","reject","correct"].map(action=>
+              '<button type="button" class="secondary" data-link-list="'+key+'" data-link-index="'+index+
+              '" data-link-action="'+action+'" onclick="reviewConnected(this)">'+
+              ({confirm:"Confirm link",reject:"Reject link",correct:"Correct endpoints"})[action]+'</button>'
+            ).join("")+'</div>')+'</details>';
+      }).join(""):'<p class="muted">No links in this list.</p>');
+  };
+  const correction=state.connectedCorrection;
+  let form="";
+  if(correction?.project===project.id){
+    const options=selected=>moments.map(item=>'<option value="'+esc(item.id)+'" '+(item.id===selected?'selected':'')+
+      '>'+esc(momentLabel(item))+'</option>').join("");
+    form='<section class="panel" aria-label="Correct a Connected Events link"><h3>Correct link</h3>'+
+      '<label>Earlier moment <select id="connected-from">'+options(correction.from)+'</select></label>'+
+      '<label>Later moment <select id="connected-to">'+options(correction.to)+'</select></label>'+
+      '<label>Shared subject <input id="connected-subject" maxlength="100" value="'+esc(correction.subject)+'"></label>'+
+      '<div class="button-row"><button onclick="finishConnectedCorrection()">Save corrected link</button>'+
+      '<button class="secondary" onclick="state.connectedCorrection=null;render()">Cancel correction</button></div></section>';
+  }
+  return '<details '+(state.connectedOpen===project.id?'open ':'')+'ontoggle="trackConnectedOpen(this)">'+
+    '<summary>Connected Events across recordings</summary><p>Review each proposed connection before building a draft. Confirming a link does not verify a visual claim.</p>'+
+    (review.unavailable?'<p>'+review.unavailable+' saved decisions refer to changed or unavailable moments.</p>':'')+
+    form+section("suggested","Suggestions requiring review")+section("verified","Creator-verified links")+
+    section("rejected","Rejected links")+'<div class="button-row">'+
+    (review.can_undo?'<button class="secondary" onclick="saveConnected({action:&quot;undo&quot;})">Undo last link edit</button>':'')+
+    (review.verified.length?'<button class="primary" onclick="buildConnectedDraft()">Build connected episode draft</button>':'')+
+    '</div></details>';
+}
+function trackConnectedOpen(details){if(details.isConnected)state.connectedOpen=details.open?state.projectId:null;}
+function inspectConnected(button){
+  const moment=state.project.connected_event_moments.find(item=>item.id===button.dataset.moment);
+  if(!moment)return;
+  state.connectedSource=moment;
+  if(nav("editor")===false)state.connectedSource=null;
+}
+function reviewConnected(button) {
+  const key=button.dataset.linkList;
+  const index=Number(button.dataset.linkIndex);
+  const link=state.project.connected_events[key][index];
+  const action=button.dataset.linkAction;
+  const subject=$("subject-"+state.projectId+"-"+key+"-"+index).value;
+  if(action==="correct"){
+    state.connectedCorrection={project:state.projectId,revision:state.project.connected_events.revision,
+      from:link.from,to:link.to,subject};render();$("connected-from")?.focus();return;
+  }
+  saveConnected({from:link.from,to:link.to,action,subject});
+}
+async function finishConnectedCorrection(){
+  const edit=state.connectedCorrection;
+  if(!edit || edit.project!==state.projectId)return;
+  await saveConnected({action:"correct",from:edit.from,to:edit.to,revision:edit.revision,
+    new_from:$("connected-from").value,new_to:$("connected-to").value,subject:$("connected-subject").value});
+}
+async function saveConnected(change){
+  await act(async()=>{
+    await post("/api/projects/"+state.projectId+"/connected-events",{revision:state.project.connected_events.revision,...change});
+    state.connectedCorrection=null;
+    state.connectedOpen=state.projectId;
+    notice(change.action==="undo"?"Last link edit undone":"Link review saved");
+  });
+}
+async function buildConnectedDraft(){
+  await act(async()=>{
+    const path="/api/projects/"+state.projectId+"/timeline-drafts/episode";
+    const prior=await api(path);
+    if(prior && !confirm("Replace the current episode edit with a connected draft? Timeline Undo restores your current edit."))return;
+    await post(path,{action:"apply-connected-events",revision:prior?.revision??null,
+      link_revision:state.project.connected_events.revision});
+    notice("Connected episode draft saved");
+    nav("editor");
+  });
+}
+
 function activeJob() {
   return (state.project && state.project.jobs || []).find(j =>
     ["queued","running","waiting_for_resources","pausing","cancelling"].includes(j.state));
@@ -127,7 +227,11 @@ function render() {
   if(state.view==="import") return importView(c,p);
   if(state.view==="queue") return queueView(c,p);
   if(state.view==="episodes") return episodesView(c,p);
-  if(state.view==="editor") return editWorkspace(c,p);
+  if(state.view==="editor") {
+    const moment=state.connectedSource;
+    state.connectedSource=null;
+    return editWorkspace(c,p,moment);
+  }
   if(state.view==="shorts") return shortsView(c,p);
   if(state.view==="voice") return voiceView(c,p);
   if(state.view==="thumbnails") return thumbnailView(c,p);
@@ -380,11 +484,12 @@ function episodeEvidence(project){
     (logs?'<p>Matched InfoWriter logs: '+logs+'</p>':"")+
     (deep.context_sequences?.length?'<details><summary>'+esc(deep.context_selected||0)+' retained visual sequences · '+esc(deep.context_rejected||0)+' rejected</summary><ul>'+
       rows(deep.context_sequences,item=>sec(item.start)+'–'+sec(item.end)+' · '+esc(item.reason))+'</ul></details>':"")+
-    (project.plan?.event_context?'<details><summary>Connected events</summary><p>'+
+    connectedEvents(project)+
+    (project.plan?.event_context?'<details><summary>Links in the saved plan</summary><p>'+
       esc(project.plan.event_context.selected_links)+' links among selected moments · '+
       esc(project.plan.event_context.unlinked_withheld.length)+' unlinked ranges held for review</p>'+
       (project.plan.event_context.reserved_arc?.length?'<p>The draft preserves a connected three-part sequence.</p>':'')+'<ul>'+
-      rows(project.plan.event_context.edges,link=>esc(link.kind+' · '+link.basis+' · '+link.shared_subjects.join(", ")))+
+      rows(project.plan.event_context.edges.filter(link=>!link.cross_recording),link=>esc(link.kind+' · '+link.basis+' · '+link.shared_subjects.join(", ")))+
       rows(project.plan.event_context.nodes.flatMap(node=>(node.visual_leads||[]).map(lead=>({...lead,source:node.asset_id}))).slice(0,24),
         lead=>esc('Visual suggestion · '+lead.subject+' · '+Number(lead.at).toFixed(1)+'s'+' · source '+lead.source))+'</ul></details>':"")+
     (project.plan?.editorial_decisions?.length?'<details><summary>Editorial decisions</summary><ul>'+

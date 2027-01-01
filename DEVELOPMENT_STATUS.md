@@ -1,5 +1,11 @@
 # Dark Sc0r Studio development status
 
+## Cross-recording Connected Events
+
+Alpha 3 stores cross-recording decisions in project-local revisioned history. Existing projects start with empty history. Candidates preserve source-local ranges. Timestamp disagreements prevent verification, and missing weights or commentary do not imply a factual result. The planner counts selected links in playback order and an undoable draft action uses cached analysis. Connected Events confirmation does not approve uncertain visual claims.
+
+Validation uses controlled metadata and three generated colour sources. No benchmark recordings were reprocessed. The reviewed alpha.2 Sc0rDev batch produced six validation-passing proposals and two parked tasks. The tested fractional-duration fix was integrated with the corresponding selection-boundary check. Other generated diffs were held after review for missing provenance, an unused clock helper, unreachable or incomplete deduplication, warning regressions, or a visual timestamp accepted without range validation. The first parked scope exhausted one attempt and two repairs at patch validation. The historical report combines several rejection causes and does not retain the rejected response body, so the exact failed guard is unknown. New diagnostics identify the guard without changing policy or retrying old attempts.
+
 ## Feature-first development policy
 
 Implement the approved roadmap using unit tests, controlled fixtures, and targeted integration checks. Use real recordings only when a specific capability requires them. Full episode and Shorts renders are reserved for features that require end-to-end media proof. Creative acceptance and improvement assignments come from creator use. Never hand-edit an episode to demonstrate an automatic feature.

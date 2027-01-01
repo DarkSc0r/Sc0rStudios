@@ -102,13 +102,23 @@ def update(project_id, kind, request, *, automatic=False, repaired=None):
         if revision != (prior["revision"] if prior else None):
             raise DraftConflict("Draft changed. Reload the latest revision and retry.")
         assets = {asset["id"]:asset for asset in core.project(project_id).get("assets",[])}
+        connected = None
+        if action=="apply-connected-events" and kind=="episode":
+            from . import contextual_events, editorial, project_admin
+            project_admin.idle(project_id)
+            project = core.project(project_id)
+            if request.get("link_revision") != contextual_events.link_history(project)["revision"]:
+                raise DraftConflict("Connected Events changed. Reload and retry.")
+            found = core.read_json(root/"Analysis"/"candidates.json",[])
+            connected = editorial.plan_episode({**project,"mode":"episode","detected_mode":"episode"},found,
+                                               lambda:False,connected_draft=True)
         if prior is None:
-            if action!="initialize":
+            if action!="initialize" and connected is None:
                 raise ValueError("Initialize the draft before editing")
             fps = request.get("fps",30)
             plan = None
             if kind=="episode" and request.get("blank") is not True:
-                plan = core.read_json(root/"Analysis"/"plan.json")
+                plan = connected or core.read_json(root/"Analysis"/"plan.json")
             seed = request.get("candidate_id")
             if kind!="episode" and seed is not None:
                 project = core.project(project_id)
@@ -126,8 +136,8 @@ def update(project_id, kind, request, *, automatic=False, repaired=None):
                 if not 0<=cursor<len(history):
                     raise ValueError("No revision in that direction")
                 cut_model.validate(history[cursor],assets)
-            elif action=="apply-plan" and kind=="episode":
-                plan=core.read_json(root/"Analysis"/"plan.json")
+            elif action in {"apply-plan","apply-connected-events"} and kind=="episode":
+                plan=connected or core.read_json(root/"Analysis"/"plan.json")
                 if not isinstance(plan,dict) or not plan.get("segments"):
                     raise ValueError("Analyze footage before applying a plan to this draft")
                 new=cut_model.from_episode(plan,assets,history[cursor]["fps"])

@@ -86,8 +86,16 @@ def prepare_patch(tree, response, task):
                 any(not isinstance(value,str) for value in edit.values())):
             raise ValueError("Invalid edit structure")
         name, old, new = (edit[key].replace("\r\n","\n") for key in ("path","before","after"))
-        if not repo.allowed(name,task) or name in edits or not old or old == new or len(new) > 9000:
-            raise ValueError("Invalid, duplicate or out-of-scope edit: " + name)
+        if not repo.allowed(name,task):
+            raise ValueError("Edit path is outside the allowed scope: " + name)
+        if name in edits:
+            raise ValueError("Supply one replacement per file: " + name)
+        if not old:
+            raise ValueError("A replacement requires a nonempty anchor: " + name)
+        if old == new:
+            raise ValueError("The replacement is identical to its anchor: " + name)
+        if len(new) > 9000:
+            raise ValueError("The replacement exceeds 9,000 characters: " + name)
         target = repo.safe(tree,name,editing=True)
         source = repo.read(target)
         if source.count(old) != 1:

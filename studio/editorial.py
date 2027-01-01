@@ -146,11 +146,11 @@ def recording_slots(plan, candidates):
     return slots
 
 
-def plan_episode(data: dict, candidates: list[dict], should_cancel) -> dict:
+def plan_episode(data: dict, candidates: list[dict], should_cancel, *, connected_draft=False) -> dict:
     series = core.profile_for(data["series_id"])
     preferences = core.accepted_preferences(data["series_id"])
     options = editorial_options(data.get("editorial_options") or {})
-    from . import adaptive_editor, creative_brief
+    from . import adaptive_editor, contextual_events, creative_brief
     shot_seconds=None
     style={}
     override=creative_brief.validate_overrides(data.get("creative_brief_overrides",{}))
@@ -182,14 +182,17 @@ def plan_episode(data: dict, candidates: list[dict], should_cancel) -> dict:
         if not marked:
             raise ValueError("Studio found no short-form candidate from markers, speech or sparse visual screening. Add a Potential Short marker or import a source covering the event.")
         candidates = marked
+    link_state=contextual_events.link_history(data)
+    original_context=contextual_events.relationships(candidates,data["assets"],link_state)
+    confirmed_ids={edge[key] for edge in original_context["cross_recording"]["verified"] for key in ("from","to")}
     brief=creative_brief.generate(data,candidates,core.episode_target_seconds(target),preferences,style=style)
     pace = brief["pacing"].casefold()
     if shot_seconds and mode not in {"shorts","repurpose"}:
-        candidates=[editorial_trim(clip,shot_seconds) for clip in candidates]
+        candidates=[clip if clip["id"] in confirmed_ids else editorial_trim(clip,shot_seconds) for clip in candidates]
     elif brief["intensity"]=="energetic" or any(word in pace for word in ("fast", "quick", "tight")):
         tightened = []
         for clip in candidates:
-            if (clip.get("marker") and clip.get("format")!="short" and
+            if (clip.get("marker") and clip["id"] not in confirmed_ids and clip.get("format")!="short" and
                     "commentary" not in event_sequences.evidence_sources(clip) and
                     not clip.get("human_annotation")):
                 pivot = clip["marker"].get("offset")
@@ -202,13 +205,14 @@ def plan_episode(data: dict, candidates: list[dict], should_cancel) -> dict:
     sequences=event_sequences.group_sequences(candidates)
     members={member["candidate_id"]:(sequence,member) for sequence in sequences for member in sequence["members"]}
     candidates,decisions=adaptive_editor.rank(candidates,brief,members,data.get("editorial_feedback",[]))
-    from . import contextual_events
-    context=contextual_events.relationships(candidates)
+    context=contextual_events.relationships(candidates,data["assets"],link_state)
     candidates,unrelated=contextual_events.constrain(candidates,context)
     reserved_arc=()
     if mode not in {"shorts","repurpose"}:
         candidates,reserved_arc=contextual_events.reserve_arc(
-            candidates,context,core.episode_target_seconds(target))
+            candidates,context,core.episode_target_seconds(target),require_cross=connected_draft)
+    if connected_draft and not reserved_arc:
+        raise ValueError("Confirm two compatible links sharing a subject that fit the episode target")
     plan = core.create_plan(data, candidates, target)
     review = duration_review(plan)
     original_arc=arc_review(plan,sequences)
@@ -232,6 +236,7 @@ def plan_episode(data: dict, candidates: list[dict], should_cancel) -> dict:
     if mode not in {"shorts","repurpose"}:
         from . import draft_production
         draft_production.place_hook(plan,candidates,protected=reserved_arc)
+        contextual_events.preserve_order(plan,reserved_arc)
     from . import creative_review
     removed = creative_review.remove_redundant_context(plan,{asset["id"]:asset for asset in data["assets"]}) if options["replan_attempts"] else []
     if removed:
@@ -311,7 +316,7 @@ def plan_episode(data: dict, candidates: list[dict], should_cancel) -> dict:
                                                if kind in marker_labels.get(item["candidate_id"], "")), item.get("event_kind")),
                                 "seconds": round(item["end"] - item["start"], 3)}
                                for i, item in enumerate(plan["segments"])]
-    if not evidence or not data.get("ollama_preflight", {}).get("available", True):
+    if connected_draft or not evidence or not data.get("ollama_preflight", {}).get("available", True):
         plan["recording_slots"] = recording_slots(plan, candidates)
         return plan
     if should_cancel():

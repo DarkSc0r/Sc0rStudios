@@ -770,7 +770,7 @@ def create_plan(data: dict, found: list[dict], duration_target: str = "short") -
     qualified = [clip for clip in found if clip["confidence"] >= .55]
     for candidate in qualified or found:
         length = candidate["end"] - candidate["start"]
-        if total + length > limit and chosen:
+        if total + length > limit + 1e-6 and chosen:
             continue
         if any(overlapping_candidates(candidate, old, assets) for old in chosen):
             continue

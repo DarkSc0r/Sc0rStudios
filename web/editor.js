@@ -1,5 +1,5 @@
 /* The editor autosaves its own revisions and leaves the production plan intact. */
-function editWorkspace(container, project) {
+function editWorkspace(container, project, connectedMoment=null) {
   if (!project) { container.innerHTML = emptyProject(); return; }
   if (container.querySelector(".editor")?.dataset.project === project.id) return;
   const url = "/api/projects/" + encodeURIComponent(project.id);
@@ -388,5 +388,14 @@ function editWorkspace(container, project) {
     if(root.isConnected)return;
     observer.disconnect();if(current && context)context.close();
   }).observe(container,{childList:true});
-  locked(load);
+  locked(async()=>{
+    await load();
+    if(connectedMoment && asset(connectedMoment.asset_id)){
+      selection=connectedMoment.asset_id;
+      get("source-time").value=connectedMoment.start;
+      get("insert-length").value=Math.min(180,connectedMoment.end-connectedMoment.start);
+      draw();
+      await getProxy();
+    }
+  });
 }

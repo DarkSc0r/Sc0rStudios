@@ -22,6 +22,7 @@ with sync_playwright() as pw:
     pending_picker = []
     preference_failure = [False]
     draft_payloads = []
+    link_payloads = []
     script = (web/"app.js").read_text(encoding="utf8")
     explicit_picker = "No files selected" in script
     page.on("pageerror",lambda err: errors.append(str(err)))
@@ -47,6 +48,22 @@ with sync_playwright() as pw:
     def review_routes(request):
         url = urlsplit(request.request.url)
         if url.hostname == "studio.test":
+            if url.path == "/api/projects/fixture/connected-events":
+                payload = request.request.post_data_json
+                link_payloads.append(payload)
+                review = project["connected_events"]
+                assert payload["revision"] == review["revision"]
+                review["revision"] += 1
+                if payload["action"] == "correct":
+                    review["verified"] = [{**review["suggested"].pop(),
+                                           "to":payload["new_to"],"subject":payload["subject"]}]
+                    review["can_undo"] = True
+                elif payload["action"] == "undo":
+                    review["suggested"] = [original_link]
+                    review["verified"] = []
+                    review["can_undo"] = False
+                request.fulfill(json={"revision":review["revision"]})
+                return
             if url.path == "/api/projects/fixture/timeline-drafts/episode":
                 if request.request.method == "GET":
                     request.fulfill(body="null",content_type="application/json")
@@ -222,6 +239,35 @@ with sync_playwright() as pw:
         expect(page.get_by_role("heading",name="First cut")).to_be_visible()
         expect(page.locator("video").first).to_have_attribute("src","/files/fixture/Rough/rough-preview.mp4")
         print("Evidence failure, rejection list, retry action and first-cut player passed.")
+
+    if "function connectedEvents(" in script:
+        original_link = {"from":"plan","to":"build","kind":"objective to action","shared_subjects":["refinery"],
+                         "clock":"recording timestamps","basis":"creator marker"}
+        project["connected_event_moments"] = [
+            {"id":"plan","asset_id":"source1","label":"Plan refinery","start":12.25,"end":20,
+             "marker":"Plan refinery","visual_leads":[]},
+            {"id":"build","asset_id":"source2","label":"Build refinery","start":21,"end":29,
+             "commentary":"Connect the refinery","visual_leads":[]},
+            {"id":"other","asset_id":"source2","label":"Connect refinery","start":32,"end":37,"visual_leads":[]},
+        ]
+        project["connected_events"] = {"revision":0,"suggested":[original_link],"verified":[],
+                                       "rejected":[],"can_undo":False}
+        page.evaluate("refresh()")
+        connected = page.locator("details").filter(has=page.get_by_text("Connected Events across recordings",exact=True))
+        connected.locator("summary").first.click()
+        expect(connected.get_by_role("heading",name="Suggestions requiring review (1)")).to_be_visible()
+        expect(connected.get_by_role("heading",name="Creator-verified links (0)")).to_be_visible()
+        connected.get_by_text("refinery · objective to action",exact=True).click()
+        expect(connected.get_by_text("12.250 s",exact=False)).to_be_visible()
+        connected.get_by_role("button",name="Correct endpoints").click()
+        connected.get_by_role("combobox",name="Later moment").select_option("other")
+        connected.get_by_role("button",name="Save corrected link").click()
+        expect(connected.get_by_role("heading",name="Creator-verified links (1)")).to_be_visible()
+        assert link_payloads[-1]["new_to"] == "other"
+        connected.get_by_role("button",name="Undo last link edit").click()
+        expect(connected.get_by_role("heading",name="Suggestions requiring review (1)")).to_be_visible()
+        assert link_payloads[-1]["action"] == "undo"
+        print("Cross-recording review, correction, stale-state revision and undo controls passed.")
 
     if "function pictureIndexView(" in script:
         project["picture_index"] = {"sources":[{"name":"Fixture.mkv","unique_seconds":20}],"shots":[

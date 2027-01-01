@@ -402,7 +402,14 @@ def get_project(project_id: str):
         data = core.project(project_id)
         folder = core.project_path(project_id)
         data["candidates"] = core.read_json(folder / "Analysis" / "candidates.json", [])
-        from . import creative_techniques,draft_production
+        from . import contextual_events,creative_techniques,draft_production
+        assets = {asset["id"]:asset for asset in data["assets"]}
+        review_nodes = [contextual_events.describe(row) for row in data["candidates"][:240]
+                        if draft_production.valid_range(row,assets)]
+        data["connected_events"] = contextual_events.review_cross_recording(
+            review_nodes,assets.values(),contextual_events.link_history(data))
+        data["connected_event_moments"] = review_nodes
+        data.pop("event_link_history",None)
         data["creative_techniques"]=creative_techniques.catalog()
         data["draft_candidates"] = draft_production.draft_candidates(data,data["candidates"])
         data["plan"] = core.read_json(folder / "Analysis" / "plan.json")
@@ -712,6 +719,24 @@ def save_creative_brief(project_id: str, payload: dict):
             data["creative_brief_overrides"]=proposed
             core.save_project(data)
         return proposed
+    except Exception as exc:
+        handle(exc)
+
+
+@app.post("/api/projects/{project_id}/connected-events")
+def edit_connected_events(project_id: str, payload: dict):
+    from . import contextual_events
+    try:
+        with jobs._guard, core._lock:
+            project_admin.idle(project_id)
+            data = core.project(project_id)
+            root = core.project_path(project_id)
+            found = core.read_json(root/"Analysis"/"candidates.json",[])
+            data["event_link_history"] = contextual_events.edit_links(data,found,payload)
+            core.save_project(data)
+            return {"revision":data["event_link_history"]["revision"]}
+    except contextual_events.LinkConflict as exc:
+        raise HTTPException(409,str(exc)) from exc
     except Exception as exc:
         handle(exc)
 

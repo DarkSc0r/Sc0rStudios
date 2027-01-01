@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.4.0-alpha.3
+
+### New functionality
+
+- Connected Events suggests links across recordings using shared subjects, recording times, markers, commentary and recorded visual suggestions.
+- Inspect each source range, confirm or reject a link, correct its endpoints or shared subject, and undo the most recent link edit.
+- Build an editable episode draft from a confirmed connected sequence using the existing analysis. This keeps the source ranges and order. Timeline Undo restores a previous edit.
+
+### Bug fixes
+
+- A verified sequence can exactly fill the duration budget even when fractional source times introduce rounding error.
+- Sc0rDev's patch rejection messages now distinguish an unapproved path, duplicate edit, missing anchor, unchanged replacement and oversize edit.
+
+### Testing and known limits
+
+1. Import three recordings into one project. Set accurate recording starts where available. Use planning, building and completion markers about the same subject, or matching commentary.
+2. Analyze the project and open Episodes → Footage evidence → Connected Events across recordings. Inspect each range, then confirm the planning-to-building and building-to-completion links using the same subject. You can correct the endpoints or undo a decision.
+3. Choose Build connected episode draft. Review source timecodes in the Editing Workspace and render the edited draft. Use Timeline Undo to restore an earlier saved edit.
+
+A visual suggestion remains unverified even after its link is confirmed. Missing clocks need your confirmation of order. A link with contradictory known timestamps is rejected. The connected draft needs a compatible three-part sequence within the target. Link-review Undo and timeline Undo are separate.
+
 ## 0.4.0-alpha.2
 
 ### New functionality
