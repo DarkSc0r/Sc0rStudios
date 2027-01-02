@@ -240,6 +240,7 @@ function render() {
   if(state.view==="settings") return settingsView(c);
   if(state.view==="music") return musicView(c);
   if(state.view==="scripts") return scriptView(c);
+  if(state.view==="style") return styleDNAView(c,p);
   if(state.view==="diagnostics") return diagnosticsView(c);
 }
 function emptyProject() {
