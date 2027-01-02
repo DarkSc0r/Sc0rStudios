@@ -328,9 +328,15 @@ function dashboard(c,p) {
     detail="Review the analysis for rejected windows. Check recording clocks, add the matching InfoWriter log, or select a commentary track if one exists.";
     button='<div class="button-row"><button class="primary" onclick="startProduce()">Retry analysis</button><button class="secondary" onclick="nav(\'episodes\')">Review evidence</button><button class="secondary" onclick="nav(\'editor\')">Finish manually in Editing Workspace</button></div>'}
   if(p.status==="awaiting_voiceover"){title="Record your voiceovers";detail="All narration blocks are gathered in one session.";button='<button class="primary" onclick="nav(\'voice\')">Open Voiceover Studio</button>'}
+  if(p.status==="ready_for_manual_edit"){title="Ready for manual editing";detail="Analysis and an editable timeline are ready. Your edits remain in the timeline draft.";button='<button class="primary" onclick="nav(\'editor\')">Open Editing Workspace</button>'}
   if(["ready_for_review","approved_locally","diagnostic_review"].includes(p.status)){title=p.status==="diagnostic_review"?"Review diagnostic export":"Review finished content";detail="Watch the export, inspect QA, thumbnails, and publishing text together.";button='<button class="primary" onclick="nav(\'episodes\')">Review episode</button>'}
+  const productionControls=!job&&p.assets.some(a=>a.kind==="video")?'<div class="panel" style="margin-top:12px"><h2>Choose how Studio works</h2><div class="field"><label for="workflow-mode">Production mode</label><select id="workflow-mode">'+
+    '<option value="automatic">Automatic draft, then review</option><option value="collaborative" selected>Collaborative, with voiceover review</option><option value="manual_assist">Manual editing with AI assistance</option></select></div>'+
+    '<p class="muted small">The main action above uses this mode. Individual stages can be rerun below after their prerequisites are ready.</p><hr><div class="field"><label for="production-stage">Run one stage</label><select id="production-stage">'+
+    [["transcribe","Transcribe selected commentary"],["analyze","Analyze footage and markers"],["plan","Build a story plan"],["rough","Create a rough preview"],["thumbnails","Create thumbnail options"],["final","Render the episode"],["shorts","Create Shorts"],["subtitles","Create captions"],["music","Mix approved music"],["qa","Run export checks"],["publishing","Prepare publishing details"]].map(([id,label])=>'<option value="'+id+'">'+label+'</option>').join("")+
+    '</select></div><button class="secondary" onclick="runProductionStage()">Run selected stage</button></div>':'';
   const videos=p.assets.filter(a=>a.kind==="video").length;
-  c.innerHTML=flow(p.status)+'<div class="panel highlight"><p class="eyebrow">NEXT ACTION</p><h2>'+esc(title)+'</h2><p class="muted">'+esc(detail)+'</p>'+button+'</div>'+editorialControls(p)+creativeControls(p)+
+  c.innerHTML=flow(p.status)+'<div class="panel highlight"><p class="eyebrow">NEXT ACTION</p><h2>'+esc(title)+'</h2><p class="muted">'+esc(detail)+'</p>'+button+'</div>'+productionControls+editorialControls(p)+creativeControls(p)+
     '<div class="grid" style="margin-top:16px"><div class="panel"><p class="muted small">SOURCE VIDEOS</p><div class="metric">'+videos+'</div></div>'+
     '<div class="panel"><p class="muted small">CANDIDATES</p><div class="metric">'+(p.candidate_count||0)+'</div></div>'+
     '<div class="panel"><p class="muted small">STATUS</p><div class="metric" style="font-size:20px">'+esc(p.status.replaceAll("_"," "))+'</div></div></div>'+
@@ -446,7 +452,8 @@ async function uploadFiles(files){
   if(!files?.length){notice("Drop at least one recording file",true);return}
   await act(async()=>queued(await uploadWithProgress("/api/projects/"+state.projectId+"/upload",files)));
 }
-async function startProduce(){await act(async()=>{await post("/api/projects/"+state.projectId+"/produce");nav("queue")})}
+async function startProduce(){await act(async()=>{await post("/api/projects/"+state.projectId+"/produce",{workflow_mode:$("workflow-mode")?.value||"collaborative"});nav("queue")})}
+async function runProductionStage(){await act(async()=>{const stage=$("production-stage")?.value;if(!stage)throw new Error("Choose a production stage first.");queued({job:await post("/api/projects/"+state.projectId+"/stages/"+encodeURIComponent(stage),{})})})}
 function queueView(c,p){
   const jobs=state.bootstrap.jobs||[];
   const items=p&&sessionStorage.getItem("studio-active-project-jobs")==="1"?jobs.filter(job=>job.project_id===p.id):jobs;
@@ -455,6 +462,8 @@ function queueView(c,p){
       esc(j.state==="needs_evidence"?"Needs footage evidence":j.state)+'</span></div>'+
       '<div class="progress"><span style="width:'+pct(j.progress)+'%"></span></div>'+
       '<div class="row"><span class="small muted">'+esc(j.message)+'</span><span class="small">'+pct(j.progress)+'%</span></div>'+
+      (j.estimated_remaining_seconds!==null&&j.estimated_remaining_seconds!==undefined?'<p class="small muted">Estimated remaining: '+esc(sec(j.estimated_remaining_seconds))+' · '+esc(j.estimate_note||"")+'</p>':'')+
+      (j.stage_history?.length?'<details><summary>Stage history · '+j.stage_history.length+' attempt(s)</summary><ul class="small">'+j.stage_history.slice(-12).map(s=>'<li>'+esc(s.stage)+' · '+esc(s.state)+' · attempt '+esc(s.attempt)+(s.duration_seconds!==null&&s.duration_seconds!==undefined?' · '+esc(sec(s.duration_seconds)):"")+(s.error?' · '+esc(s.error):"")+'</li>').join("")+'</ul></details>':'')+
       (j.error?'<p class="qa-warn small">'+esc(j.error)+'</p>':"")+
       '<div class="button-row" style="margin-top:12px">'+
       (["running","queued","waiting_for_resources"].includes(j.state)?'<button class="secondary" onclick="controlJob(\''+j.id+'\',\'pause\')">Pause</button><button class="danger" onclick="controlJob(\''+j.id+'\',\'cancel\')">Cancel</button>':"")+

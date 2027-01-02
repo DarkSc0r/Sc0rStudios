@@ -25,11 +25,26 @@ if not exist sc0rdev.local.json (
 )
 "%sc0rPython%" -m sc0rdev --config sc0rdev.local.json sandbox-check
 if errorlevel 1 (
-  popd
-  exit /b 1
+  echo Docker isolation is not ready. Attempting the supported Docker Desktop startup...
+  docker desktop start
+  if errorlevel 1 goto docker_failed
+  for /l %%i in (1,1,20) do (
+    docker info --format "{{.OSType}}" 2>nul | findstr /x /i "linux" >nul
+    if not errorlevel 1 goto docker_ready
+    timeout /t 3 /nobreak >nul 2>&1
+  )
+  goto docker_failed
 )
+goto dispatch
+:docker_ready
+"%sc0rPython%" -m sc0rdev --config sc0rdev.local.json sandbox-check
+if errorlevel 1 goto docker_failed
+:dispatch
 "%sc0rPython%" -m sc0rdev --config sc0rdev.local.json queue run --repo "%sc0rRepo%" --limit 1 --watch --standing
 popd & exit /b %ERRORLEVEL%
+:docker_failed
+echo Docker did not pass the Sc0rDev isolation probe. No task was dispatched.
+popd & exit /b 1
 :autonomous
 if not exist sc0rdev.local.json (
   echo The private Sc0rDev configuration is required.

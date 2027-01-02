@@ -1,5 +1,13 @@
 # Dark Sc0r Studio development status
 
+## Autonomous Production alpha
+
+Studio 0.7.0-alpha.1 adds three selectable production modes, prerequisite-checked single-stage reruns, persistent per-attempt stage records, restart interruption records, stage progress and timing-based remaining-work estimates. Estimates explicitly say when there is not enough timing data. The existing final-production renderer still uses the production plan; automatic export of every manually edited workspace timeline remains a known limitation. No creative-quality claim is made.
+
+Docker Desktop's Linux engine had stopped. Starting it with the installed Docker Desktop CLI restored `docker info`; the existing Sc0rDev isolation probe passed all eight checks against the approved image. Ollama was restarted from its installed executable, and `/api/tags` returned the installed model catalog without downloading models. Sc0rDev was restarted with its normal command after the isolation check. Its heartbeat advanced, but it reported no eligible ready work: 7 verified, 1 awaiting review, and 95 unverified proposals. The watcher is healthy but waiting, not doing implementation work.
+
+Targeted fixture checks cover workflow mode boundaries, stage prerequisite errors, bounded transient retries, persisted attempt history, restart recovery, timing estimates and protection of manually locked timeline drafts. Production recordings were not reprocessed. The stable-release Pillow hold is unchanged.
+
 ## Editorial Learning and Style DNA
 
 Studio 0.6.0-alpha.1 adds revisioned local editorial knowledge, explicit approval, per-editor references, context-specific selection, and source provenance in the Creative Brief. Trial edits and the original cut occupy separate draft state, and accepting a trial uses the existing undoable revision path. Reference fixtures distinguish hard measurements from scene-change estimates. Production recordings were not used for validation.

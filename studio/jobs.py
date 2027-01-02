@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import statistics
 import threading
 import time
 import uuid
 from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 
 from . import core, media, publishing, resources, transcribe, local_ai, music, sync, visual
@@ -34,7 +36,19 @@ def get(job_id: str) -> dict:
         row = db.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
     if not row:
         raise FileNotFoundError("Job not found")
-    return dict(row)
+    job = dict(row)
+    with _connect() as db:
+        payload_row = db.execute("SELECT data FROM job_payloads WHERE id=?", (job_id,)).fetchone()
+        stage_rows = db.execute("SELECT * FROM job_stage_runs WHERE job_id=? ORDER BY started_at,id",
+                                (job_id,)).fetchall()
+        timing_rows = db.execute("SELECT stage,started_at,finished_at FROM job_stage_runs "
+                                 "WHERE state='complete' ORDER BY finished_at DESC LIMIT 1200").fetchall()
+    job["stage_history"] = [_stage_public(dict(item)) for item in stage_rows]
+    payload = json.loads(payload_row["data"]) if payload_row else {}
+    sequence = _stage_sequence(job["kind"], payload)
+    job["estimated_remaining_seconds"], job["estimate_note"] = _estimate_remaining(
+        job, sequence, job["stage_history"], [dict(item) for item in timing_rows])
+    return job
 
 
 def list_jobs(project_id: str | None = None) -> list[dict]:
@@ -58,13 +72,146 @@ def _update(job_id: str, **fields) -> None:
 
 TASKS = {"import", "music_import", "script", "draft_preview", "draft_export", "source_proxy", "style_reference"}
 ACTIVE = {"running", "queued", "waiting_for_resources", "pausing", "cancelling"}
+PRODUCTION_MODES = {"automatic", "collaborative", "manual_assist"}
+SELECTABLE_STAGES = {"transcribe", "analyze", "plan", "rough", "thumbnails", "publishing",
+                     "final", "music", "shorts", "subtitles", "burn_captions", "qa"}
+
+
+def _stage_sequence(kind: str, payload: dict) -> list[str]:
+    if kind == "produce":
+        workflow = payload.get("workflow_mode", "collaborative")
+        if workflow == "automatic":
+            return ["transcribe", "analyze", "plan", "rough", "thumbnails",
+                    "final", "shorts", "subtitles", "qa", "publishing"]
+        if workflow == "manual_assist":
+            return ["transcribe", "analyze", "plan"]
+        return ["transcribe", "analyze", "plan", "rough", "thumbnails", "publishing"]
+    if kind == "continue":
+        return ["final", "shorts", "subtitles", "qa", "publishing"]
+    if kind == "music":
+        return ["music", "qa", "publishing"]
+    if kind == "captions":
+        return ["burn_captions", "qa", "publishing"]
+    if kind == "stage":
+        return [payload["stage"]]
+    return []
+
+
+def stage_prerequisite(project_id: str, stage: str) -> None:
+    if stage not in SELECTABLE_STAGES:
+        raise ValueError("Choose a supported production stage")
+    data = core.project(project_id)
+    root = core.project_path(project_id)
+    videos = [item for item in data.get("assets", []) if item.get("kind") == "video"]
+    plan_path = root / "Analysis" / "plan.json"
+    candidates_path = root / "Analysis" / "candidates.json"
+    if stage in {"analyze"} and not videos:
+        raise ValueError("Import a video before analyzing footage")
+    if stage == "plan" and not candidates_path.is_file():
+        raise ValueError("Run footage analysis before generating the story plan")
+    if stage in {"rough", "thumbnails", "final", "shorts", "publishing"} and not plan_path.is_file():
+        raise ValueError("Generate an episode plan before running this stage")
+    if stage == "music" and not (data.get("final_video") or data.get("rough_preview")):
+        raise ValueError("Create an episode preview before mixing music")
+    if stage == "subtitles" and not (data.get("final_video") or data.get("shorts")):
+        raise ValueError("Render an episode or Shorts before creating captions")
+    if stage == "burn_captions" and not any(item.get("subtitle_file") for item in data.get("shorts", [])):
+        raise ValueError("Generate Shorts captions before burning them into video")
+    if stage == "qa" and not (data.get("final_video") or data.get("shorts")):
+        raise ValueError("Render an episode or Shorts before running export checks")
+
+
+def _stage_public(row: dict) -> dict:
+    started, finished = row.get("started_at"), row.get("finished_at")
+    duration = None
+    if started:
+        try:
+            end = datetime.fromisoformat(finished) if finished else datetime.now().astimezone()
+            duration = max(0.0, (end - datetime.fromisoformat(started)).total_seconds())
+        except (ValueError, TypeError):
+            pass
+    return {key: row.get(key) for key in ("id", "stage", "attempt", "state", "started_at",
+            "updated_at", "finished_at", "progress", "message", "error")} | {"duration_seconds": duration}
+
+
+def _estimate_remaining(job: dict, sequence: list[str], history: list[dict], timings: list[dict]):
+    if job["state"] == "complete":
+        return 0, "All stages completed"
+    if job["state"] == "needs_evidence":
+        return None, "Production is waiting for footage evidence review"
+    checkpoint = max(0, min(int(job.get("checkpoint", 0)), len(sequence)))
+    current = job.get("stage")
+    active_run = next((row for row in reversed(history) if row["state"] == "running"), None)
+    if (current in sequence and job["state"] in ACTIVE and active_run
+            and active_run["stage"] == current and checkpoint <= sequence.index(current)):
+        checkpoint = sequence.index(current)
+    remaining = sequence[checkpoint:]
+    if not remaining:
+        return None, "No remaining stage estimate"
+    durations: dict[str, list[float]] = {}
+    for row in timings:
+        try:
+            seconds = (datetime.fromisoformat(row["finished_at"]) -
+                       datetime.fromisoformat(row["started_at"])).total_seconds()
+        except (ValueError, TypeError):
+            continue
+        if 0 < seconds < 86_400:
+            durations.setdefault(row["stage"], []).append(seconds)
+    estimates = {name: statistics.median(samples[:40]) for name, samples in durations.items()}
+    estimate = 0.0
+    unknown = []
+    latest = next((row for row in reversed(history) if row["state"] == "running"), None)
+    if latest and latest["stage"] == remaining[0] and latest.get("progress", 0) >= .05:
+        elapsed = latest.get("duration_seconds") or 0
+        estimate += elapsed * (1 - latest["progress"]) / latest["progress"]
+    elif remaining[0] in estimates:
+        estimate += estimates[remaining[0]]
+    else:
+        unknown.append(remaining[0])
+    for name in remaining[1:]:
+        if name in estimates:
+            estimate += estimates[name]
+        else:
+            unknown.append(name)
+    if unknown:
+        return None, "Estimate needs previous timings for: " + ", ".join(unknown[:4])
+    return round(estimate), "Based on measured stage durations"
+
+
+def _stage_run_start(job_id: str, stage: str, attempt: int) -> str:
+    run_id = uuid.uuid4().hex
+    stamp = datetime.now().astimezone().isoformat(timespec="microseconds")
+    with _connect() as db:
+        db.execute("INSERT INTO job_stage_runs VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                   (run_id, job_id, stage, attempt, "running", stamp, stamp, None,
+                    0.0, "Starting stage", None))
+    return run_id
+
+
+def _stage_run_update(run_id: str, **fields) -> None:
+    fields["updated_at"] = core.now()
+    if fields.get("finished_at"):
+        fields["finished_at"] = datetime.now().astimezone().isoformat(timespec="microseconds")
+    keys = list(fields)
+    with _connect() as db:
+        db.execute("UPDATE job_stage_runs SET " + ", ".join(key + "=?" for key in keys) +
+                   " WHERE id=?", [fields[key] for key in keys] + [run_id])
 
 
 def create(project_id: str, kind: str, payload: dict | None = None) -> dict:
-    if kind not in {"produce", "continue", "music", "captions"} | TASKS:
+    if kind not in {"produce", "continue", "music", "captions", "stage"} | TASKS:
         raise ValueError("Invalid job kind")
     if project_id not in {"music_library", "script_studio"}:
         core.project_path(project_id)
+    if kind == "produce":
+        payload = dict(payload or {})
+        workflow = payload.get("workflow_mode", "collaborative")
+        if workflow not in PRODUCTION_MODES:
+            raise ValueError("Choose automatic, collaborative, or manual AI assistance")
+        payload["workflow_mode"] = workflow
+    if kind == "stage":
+        payload = dict(payload or {})
+        stage_prerequisite(project_id, payload.get("stage", ""))
     with _guard:
         active = [j for j in list_jobs(project_id) if j["state"] in ACTIVE]
         if active:
@@ -142,6 +289,7 @@ def remove(job_id: str) -> None:
         if job_id in _running or get(job_id)["state"] not in {"failed", "cancelled"}:
             raise ValueError("Only stopped, failed or cancelled jobs can be removed")
         db.execute("DELETE FROM job_payloads WHERE id=?", (job_id,))
+        db.execute("DELETE FROM job_stage_runs WHERE job_id=?", (job_id,))
         db.execute("DELETE FROM jobs WHERE id=?", (job_id,))
 
 
@@ -203,11 +351,14 @@ def _task_worker(job_id, cancel, pause):
 def _worker(job_id: str, cancel: threading.Event, pause: threading.Event) -> None:
     job = get(job_id)
     project_id = job["project_id"]
-    stages = (["transcribe", "analyze", "plan", "rough", "thumbnails", "publishing"]
-              if job["kind"] == "produce" else
-              ["music", "qa", "publishing"] if job["kind"] == "music" else
-              ["burn_captions", "qa", "publishing"] if job["kind"] == "captions" else
-              ["final", "shorts", "subtitles", "qa", "publishing"])
+    with _connect() as db:
+        row = db.execute("SELECT data FROM job_payloads WHERE id=?", (job_id,)).fetchone()
+    payload = json.loads(row["data"]) if row else {}
+    stages = _stage_sequence(job["kind"], payload)
+    if not stages:
+        _update(job_id, state="failed", error="No production stages were selected",
+                message="No production stages were selected")
+        return
     acquired = False
     try:
         while not acquired:
@@ -258,15 +409,31 @@ def _worker(job_id: str, cancel: threading.Event, pause: threading.Event) -> Non
                 _update(job_id, progress=(index + min(1, max(0, value))) / len(stages),
                         message=message)
             for attempt in range(3):
+                run_id = _stage_run_start(job_id, stage, attempt + 1)
                 try:
-                    _stage(stage, project_id, progress, cancel.is_set)
+                    def stage_progress(value, message):
+                        _stage_run_update(run_id, progress=value, message=message)
+                        progress(value, message)
+                    _stage(stage, project_id, stage_progress, cancel.is_set)
+                    _stage_run_update(run_id, state="complete", progress=1,
+                                      message="Stage completed", finished_at=True)
                     break
+                except media.Cancelled as exc:
+                    _stage_run_update(run_id, state="cancelled", error=str(exc),
+                                      message="Cancelled at a safe checkpoint", finished_at=True)
+                    raise
                 except (TimeoutError, PermissionError) as exc:
+                    _stage_run_update(run_id, state="failed", error=str(exc)[:500],
+                                      message="Retrying this stage", finished_at=True)
                     if attempt == 2:
                         raise
                     progress(0, "Retrying " + stage + " after " + type(exc).__name__)
                     if cancel.wait(2 ** attempt):
                         raise media.Cancelled()
+                except Exception as exc:
+                    _stage_run_update(run_id, state="failed", error=str(exc)[:500],
+                                      message="Stage failed", finished_at=True)
+                    raise
             _update(job_id, checkpoint=index + 1, progress=(index + 1) / len(stages))
             if job["kind"] == "produce" and stage == "plan":
                 data = core.project(project_id)
@@ -278,14 +445,23 @@ def _worker(job_id: str, cancel: threading.Event, pause: threading.Event) -> Non
                     return
         data = core.project(project_id)
         quality = data.get("production_quality")
-        if job["kind"] == "produce":
+        workflow = payload.get("workflow_mode", "collaborative")
+        if job["kind"] == "produce" and workflow == "collaborative":
             data["status"] = "awaiting_voiceover"
+            completion_message = "Plan and review points are ready for your voiceover session"
+        elif job["kind"] == "produce" and workflow == "manual_assist":
+            data["status"] = "ready_for_manual_edit"
+            completion_message = "Analysis and editable timeline are ready for manual editing"
+        elif job["kind"] == "produce" and workflow == "automatic":
+            data["status"] = "diagnostic_review" if quality == "diagnostic" else "ready_for_review"
+            completion_message = "Automatic editable draft is ready for review"
+        elif job["kind"] == "stage":
+            completion_message = "Selected production stage completed"
         else:
             data["status"] = "diagnostic_review" if quality == "diagnostic" else "ready_for_review"
+            completion_message = "Finished outputs ready for review"
         core.save_project(data)
-        _update(job_id, state="complete", stage="complete", progress=1.0,
-                message="First cut and voiceover session ready" if job["kind"] == "produce"
-                else "Finished outputs ready for review")
+        _update(job_id, state="complete", stage="complete", progress=1.0, message=completion_message)
     except media.Cancelled:
         _update(job_id, state="cancelled", message="Stopped without changing source files")
     except Exception as exc:

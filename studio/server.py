@@ -76,6 +76,10 @@ class ImportPaths(BaseModel):
     recording_starts: dict[str, str] = Field(default_factory=dict)
 
 
+class ProductionStart(BaseModel):
+    workflow_mode: str = "collaborative"
+
+
 class SettingsChange(BaseModel):
     changes: dict
 
@@ -601,11 +605,20 @@ async def upload_files(project_id: str, files: list[UploadFile] = File(...)):
 
 
 @app.post("/api/projects/{project_id}/produce")
-def produce(project_id: str):
+def produce(project_id: str, payload: ProductionStart | None = None):
     try:
         if not any(a["kind"] == "video" for a in core.project(project_id)["assets"]):
             raise ValueError("Import at least one video first")
-        return jobs.create(project_id, "produce")
+        return jobs.create(project_id, "produce", {"workflow_mode":
+                           payload.workflow_mode if payload else "collaborative"})
+    except Exception as exc:
+        handle(exc)
+
+
+@app.post("/api/projects/{project_id}/stages/{stage}")
+def run_production_stage(project_id: str, stage: str):
+    try:
+        return jobs.create(project_id, "stage", {"stage": stage})
     except Exception as exc:
         handle(exc)
 

@@ -1,5 +1,11 @@
 ## Sc0rDev 0.4 production expansion
 
+## 0.4.0-beta.4
+
+- The private monitor reports Docker Linux engine and Ollama availability as separate live dependencies. It does not expose raw local error output or enable cloud fallback.
+- Sc0rDev Start attempts a bounded Docker Desktop recovery when the Linux engine is unavailable, then requires the existing sandbox probe to pass before dispatching work. Execution permissions and isolation checks are unchanged.
+- If Docker remains unavailable, the watcher stays blocked with a service-health explanation; it does not execute outside Docker.
+
 ## 0.4.0-beta.3
 
 Use the same persistent isolated workstream runner for bounded Style DNA, reference, timeline and audio follow-up proposals. Existing approval records and attempts stay in their original lanes.

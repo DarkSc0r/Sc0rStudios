@@ -2,13 +2,14 @@ from collections import Counter
 from email.message import Message
 import json
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
 
 from sc0rdev.dashboard import home_icon, remote_settings, request_identity
 from sc0rdev.notifications import message, tick
-from sc0rdev.monitor_status import ollama_status
+from sc0rdev.monitor_status import docker_status, ollama_status
 from sc0rdev.telemetry import session
 
 
@@ -50,6 +51,20 @@ class MonitorTests(unittest.TestCase):
             self.assertEqual(ollama_status("http://127.0.0.1:11434"),
                              {"state":"Online","models":["qwen3:8b"]})
             connection.request.assert_called_once_with("GET","/api/ps")
+
+    def test_monitor_reports_docker_engine_and_actionable_offline_state(self):
+        with (patch("sc0rdev.monitor_status.shutil.which",return_value="docker.exe"),
+              patch("sc0rdev.monitor_status.subprocess.run",
+                    return_value=subprocess.CompletedProcess(["docker.exe"],0,"linux\n","")) as run):
+            self.assertEqual(docker_status(),{"state":"Online","message":
+                "Docker Linux engine responds. Sc0rDev still requires a passing isolation probe before dispatch."})
+            self.assertEqual(run.call_args.args[0],["docker.exe","info","--format","{{.OSType}}"])
+        with (patch("sc0rdev.monitor_status.shutil.which",return_value="docker.exe"),
+              patch("sc0rdev.monitor_status.subprocess.run",
+                    side_effect=subprocess.TimeoutExpired("docker.exe",1.5))):
+            result=docker_status()
+            self.assertEqual(result["state"],"Unavailable")
+            self.assertIn("Start Docker Desktop",result["message"])
 
     def test_standing_heartbeat_has_no_task_payload_or_credentials(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import re
 import shutil
+import subprocess
 import time
 
 from . import autonomous_policy, expansion
@@ -64,6 +65,20 @@ def ollama_status(endpoint):
         return {"state":"Offline","models":[]}
     finally:
         connection.close()
+
+
+def docker_status():
+    executable = shutil.which("docker.exe") or shutil.which("docker")
+    if not executable:
+        return {"state":"Unavailable","message":"Docker CLI is not installed or not on PATH."}
+    try:
+        result = subprocess.run([executable,"info","--format","{{.OSType}}"],
+                                capture_output=True,text=True,timeout=1.5,check=False)
+    except (OSError,subprocess.TimeoutExpired):
+        return {"state":"Unavailable","message":"Docker Desktop's Linux engine is not responding. Start Docker Desktop and retry."}
+    if result.returncode == 0 and result.stdout.strip().lower() == "linux":
+        return {"state":"Online","message":"Docker Linux engine responds. Sc0rDev still requires a passing isolation probe before dispatch."}
+    return {"state":"Unavailable","message":"Docker Desktop's Linux engine is not responding. Start Docker Desktop and retry."}
 
 
 def snapshot(base, endpoint="http://127.0.0.1:11434"):
@@ -162,6 +177,13 @@ def snapshot(base, endpoint="http://127.0.0.1:11434"):
         groups = plan["other_children"]
     metrics = {"disk_free_gb":round(shutil.disk_usage(base).free/1e9,2),**windows_metrics(gpu_engines=True)}
     llm = ollama_status(endpoint)
+    dependencies = {
+        "docker":docker_status(),
+        "ollama":{"state":llm["state"],"message":
+                  "Installed local Ollama service is available; no cloud fallback is configured."
+                  if llm["state"] == "Online" else
+                  "Local Ollama is unavailable. Sc0rDev will not use a cloud model."},
+    }
     assignments = read(base/"autonomous-model-status.json",base)
     assigned = assignments.get("implementation")
     if live and isinstance(assigned,str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,79}",assigned):
@@ -244,6 +266,6 @@ def snapshot(base, endpoint="http://127.0.0.1:11434"):
                                         "attempts":model_work["attempts"],"passed":model_work["passed"]},
             "autonomous":auto,"ready":ready,"review_remaining":len(set(SCOPES)-set(review.get("items",{}))) if review else 0,
             "roadmap":roadmap,"counts":dict(Counter(item["status"] for item in roadmap)),
-            "expansion":groups,"resources":metrics,"ollama":llm,"active":active[:8],
+            "expansion":groups,"resources":metrics,"ollama":llm,"dependencies":dependencies,"active":active[:8],
             "events":events[:12],"tasks":tasks[:30],"checkpoints":checkpoints,
             "escalations":list({item["id"]:item for item in escalations}.values())[:15]}

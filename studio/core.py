@@ -76,9 +76,20 @@ def init(recover_jobs: bool = True) -> None:
             created_at TEXT NOT NULL)""")
         db.execute("CREATE TABLE IF NOT EXISTS file_metadata (cache_key TEXT PRIMARY KEY, data TEXT NOT NULL)")
         db.execute("CREATE TABLE IF NOT EXISTS job_payloads (id TEXT PRIMARY KEY, data TEXT NOT NULL)")
+        db.execute("""CREATE TABLE IF NOT EXISTS job_stage_runs(
+            id TEXT PRIMARY KEY, job_id TEXT NOT NULL, stage TEXT NOT NULL,
+            attempt INTEGER NOT NULL, state TEXT NOT NULL, started_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL, finished_at TEXT, progress REAL NOT NULL,
+            message TEXT NOT NULL, error TEXT)""")
+        db.execute("CREATE INDEX IF NOT EXISTS job_stage_runs_job ON job_stage_runs(job_id, started_at)")
+        db.execute("CREATE INDEX IF NOT EXISTS job_stage_runs_history ON job_stage_runs(stage, state, finished_at)")
         if recover_jobs:
+            recovery_stamp = now()
             db.execute("UPDATE jobs SET state='paused', message='Paused after application restart' "
                    "WHERE state IN ('running','queued','waiting_for_resources','pausing','cancelling')")
+            db.execute("UPDATE job_stage_runs SET state='interrupted', updated_at=?, "
+                       "message='Interrupted by application restart' WHERE state='running'",
+                       (recovery_stamp,))
         db.commit()
     settings_path = DATA / "settings.json"
     if not settings_path.exists():

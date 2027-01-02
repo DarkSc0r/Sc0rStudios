@@ -60,14 +60,18 @@ class CleanProductionTests(unittest.TestCase):
 
     def test_insufficient_evidence_never_reaches_rough_render(self):
         project = {"warnings": [], "production_quality": "diagnostic", "status": "imported"}
-        with (patch.object(jobs,"get",return_value={"kind":"produce","project_id":"fixture","checkpoint":0}),
-              patch.object(core,"project",return_value=project),
-              patch.object(core,"save_project"),
-              patch.object(jobs.local_ai,"connection_status",return_value={"available":False,"reason":"fixture"}),
-              patch.object(jobs.resources,"can_start_heavy",return_value=(True,"")),
-              patch.object(jobs,"_stage") as stages,
-              patch.object(jobs,"_update") as updates):
-            jobs._worker("clean-fixture-insufficient",threading.Event(),threading.Event())
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory)
+            with patch.multiple(core,DATA=root,PROJECTS=root/"Series",DB=root/"studio.sqlite3"):
+                core.init()
+                with (patch.object(jobs,"get",return_value={"kind":"produce","project_id":"fixture","checkpoint":0}),
+                      patch.object(core,"project",return_value=project),
+                      patch.object(core,"save_project"),
+                      patch.object(jobs.local_ai,"connection_status",return_value={"available":False,"reason":"fixture"}),
+                      patch.object(jobs.resources,"can_start_heavy",return_value=(True,"")),
+                      patch.object(jobs,"_stage") as stages,
+                      patch.object(jobs,"_update") as updates):
+                    jobs._worker("clean-fixture-insufficient",threading.Event(),threading.Event())
         self.assertEqual([call.args[0] for call in stages.call_args_list],["transcribe","analyze","plan"])
         self.assertEqual(updates.call_args.kwargs["state"],"needs_evidence")
         self.assertEqual(project["status"],"needs_evidence")

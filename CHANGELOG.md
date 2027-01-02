@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.7.0-alpha.1
+
+### New functionality
+
+- Production can run as an automatic draft, a collaborative pass, or manual editing assistance. The existing default remains collaborative for API compatibility.
+- Rerun a supported production stage on its own. Studio checks prerequisites first, records each attempt, preserves earlier completed stages, and resumes after a restart from the saved checkpoint.
+- Job details now show per-stage progress and measured remaining-time estimates when Studio has enough completed timings. Unknown estimates are labeled instead of guessed.
+- The remote monitor now reports Docker and Ollama availability separately. Starting Sc0rDev attempts the approved Docker Desktop recovery path and repeats the isolation probe before any dispatch.
+
+### Fixes
+
+- Interrupted stage history is retained as an explicit recovery record when Studio restarts.
+- A failed transient stage retry remains visible in job history; prior failed and deferred Sc0rDev records were not reset.
+
+### Test this update
+
+1. Start a test project and select **Automatic draft**, **Collaborative**, or **Manual editing assistance**. Confirm the job displays its current stage.
+2. After analysis completes, select an individual stage such as **Plan** or **Thumbnails** and run it. Try a stage before its prerequisite to see the specific action Studio requires.
+3. Restart Studio during a controlled fixture job. Reopen the job and confirm the interrupted stage is shown while its checkpoint remains available to resume.
+4. Open the private Sc0rDev monitor. Check the separate Docker and Ollama status cards; an unavailable service must be shown as unavailable, not as idle success.
+
+### Known limitations
+
+- This release adds resumable production orchestration around existing stages; it does not make every stage independently reliable or guarantee a complete episode when footage evidence is insufficient.
+- Final episode production still follows the existing production plan renderer. Exporting every manual Editing Workspace timeline edit through the automatic final-production path remains unfinished; use the Editing Workspace timeline export for manually edited cuts.
+- Collaborative mode retains the existing creator voiceover review workflow. Automatic speech generation is not included.
+- Multi-project queue scheduling, remote pause/resume, and detailed remaining-time estimates for stages without completed timing samples remain future work.
+- Creative quality has not been judged or claimed; test the workflow and provide creator feedback.
+
 ## 0.6.0-alpha.1
 
 ### New functionality

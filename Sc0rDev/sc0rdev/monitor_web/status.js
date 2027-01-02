@@ -67,11 +67,14 @@ const pages={
     const activity=panel("Recent activity");
     activity.replaceChildren(append(text("div","","panel-head"),text("h2","Recent activity"),link("View activity","/activity")),
       list(s.events.slice(0,3),e=>[text("strong",[e.activity,e.id].filter(Boolean).join(" · ")),text("small",shortClock(e.at))],"No recent activity"));
+    const services=panel("Local service health",list(Object.entries(s.dependencies||{}),
+      ([name,dependency])=>[text("strong",name.toUpperCase()),badge(dependency.state),note(dependency.message)],
+      "Dependency status is unavailable"));
     return [execution(s),group("stats",
       stat("Checkpointed",a.Checkpointed||0,null,"cyan"),stat("Ready",(a.Ready||0)+(a["Ready reserve"]||0),
         w.samples?elapsed(w.estimated_ready_seconds)+" estimated":null,"accent"),
       stat("Parked",a["Set aside"]||0),stat("Running",(a.Running||0)+(a.Preparing||0)+(a.Reviewing||0))),
-      formal,group("grid",system,activity)];
+      formal,group("grid",system,activity,services)];
   },
   "/queue":s=>{
     const a=s.autonomous, w=a.workload||{}, p=a.planning;
