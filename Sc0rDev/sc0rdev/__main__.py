@@ -7,7 +7,7 @@ import subprocess
 import sys
 import time
 
-from . import __version__, autonomous, autonomous_policy, batch, dashboard, expansion, notifications, review_batch, telemetry
+from . import __version__, autonomous, autonomous_policy, batch, dashboard, expansion, feature_workstream, notifications, review_batch, telemetry
 from .provider import Ollama
 from .roadmap import Queue, load_catalog
 from .sandbox import Docker, engine_for
@@ -23,6 +23,9 @@ def main():
     parser.add_argument("--state",type=Path,default=Path(__file__).resolve().parents[1]/"runs")
     subs = parser.add_subparsers(dest="action",required=True)
     subs.add_parser("models")
+    feature = subs.add_parser("audio-workstream")
+    feature.add_argument("--repo",type=Path,required=True)
+    feature.add_argument("--watch",action="store_true")
     auto = subs.add_parser("autonomous")
     auto.add_argument("operation",choices=("plan","authorize-policy","authorize-standing","record-readiness","start"))
     auto.add_argument("--repo",type=Path)
@@ -83,6 +86,9 @@ def main():
             print(json.dumps({name:round(item["size"]/1e9,2) for name,item in provider.models().items()},indent=2))
             return 0
         base = args.state.resolve()
+        if args.action == "audio-workstream":
+            feature_workstream.watch(args.repo,base,cfg,follow=args.watch)
+            return 0
         if args.action == "autonomous":
             if args.operation == "plan":
                 result = autonomous_policy.plan(base)

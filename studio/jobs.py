@@ -323,7 +323,7 @@ def transcription_windows(data: dict, asset: dict):
 def analysis_audio_sources(data):
     return [asset for asset in data["assets"] if asset["kind"] in {"audio", "video"}
             and asset.get("media", {}).get("audio_streams")
-            and asset.get("role") != "game_audio"
+            and (asset.get("role") not in {"game_audio","desktop"} or "analysis_audio_track" in asset)
             and (asset.get("role") not in {"clean", "vertical", "replay"}
                  or "analysis_audio_track" in asset)]
 
@@ -390,10 +390,11 @@ def _stage(stage: str, project_id: str, progress, should_cancel) -> None:
             if not transcript_path:
                 continue
             transcript = core.read_json(Path(transcript_path), {})
-            segments = [line for line in transcript.get("segments", []) if isinstance(line,dict)
-                        and isinstance(line.get("text"),str) and line["text"].strip()
-                        and all(type(line.get(field)) in (int,float) for field in ("start","end"))
-                        and 0 <= line["start"] < line["end"] < float("inf")]
+            from . import commentary, draft_audio
+            ordinal = transcript.get("audio_track",0)
+            isolated = asset.get("role")=="microphone" or any(
+                row["ordinal"]==ordinal and row["role"]=="microphone" for row in draft_audio.source_streams(asset))
+            segments = commentary.speech_intervals(transcript.get("segments", []))
             speech_segments += len(segments)
             if not segments:
                 continue
@@ -402,9 +403,14 @@ def _stage(stage: str, project_id: str, progress, should_cancel) -> None:
                 if target is None:
                     continue
                 for clip in found:
-                    if (clip["asset_id"] == target["id"] and clip["start"] <= line["start"] + offset
-                            <= clip["end"] and len(clip["evidence"]) < 4):
-                        clip["evidence"].append("Transcript: " + line["text"][:180])
+                    start,end = line["start"]+offset,line["end"]+offset
+                    if clip["asset_id"] == target["id"] and clip["start"]<end and start<clip["end"]:
+                        speech = clip.setdefault("speech",[])
+                        if len(speech)<64:
+                            speech.append({**line,"start":max(0,start),"end":end,
+                                           "mixed":not isolated})
+                        if clip["start"]<=start<clip["end"] and len(clip["evidence"])<4:
+                            clip["evidence"].append("Transcript: " + line["text"])
             moments = []
             try:
                 if ai_ready is None:
@@ -558,7 +564,7 @@ def _stage(stage: str, project_id: str, progress, should_cancel) -> None:
         for block in data["voice_blocks"]:
             prior = saved_takes.get(block["candidate_id"])
             if prior and media.voice_file(data,prior):
-                block.update({key:prior[key] for key in ("recording","duration") if key in prior})
+                block.update({key:prior[key] for key in ("recording","duration","takes","active_take","timeline_at","take_undo") if key in prior})
         editorial.index_clips(data, found)
         data["selected_candidates"] = [s["candidate_id"] for s in plan["segments"]]
         data["warnings"] = list(dict.fromkeys(data.get("warnings", []) + plan["warnings"]))

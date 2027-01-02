@@ -203,7 +203,7 @@ def choose(data: dict, duration: float = 0) -> dict | None:
                                              track.get("id", "")), default=None)
 
 
-def mix(data: dict, source: Path, progress, should_cancel, *, record_usage=True) -> Path:
+def mix(data: dict, source: Path, progress, should_cancel, *, record_usage=True, voice_key=None) -> Path:
     if not data.get("music_enabled"):
         return source
     duration = core.probe(source)["duration"]
@@ -213,16 +213,30 @@ def mix(data: dict, source: Path, progress, should_cancel, *, record_usage=True)
         return source
     learned = core.accepted_preferences(data["series_id"]) if data.get("series_id") else {}
     gain = max(0.01, min(0.25, float(data.get("music_gain", learned.get("learned_music_gain", 0.12)))))
-    fade = min(1.8, duration / 3)
+    start = data.get("_workspace_music_start",0)
+    end = min(duration,data.get("_workspace_music_end") or duration)
+    if start>=end:
+        raise ValueError("Approved music region falls outside the rendered timeline")
+    length = end-start
+    fade = min(1.8,length/3)
     target = source.with_name("episode-with-approved-music.mp4")
     temp = target.with_suffix(".partial.mp4")
-    audio = (
-        "[0:a]asplit=2[voice][key];"
-        f"[1:a]atrim=duration={duration},volume={gain},"
-        f"afade=t=in:d={fade},afade=t=out:st={duration-fade}:d={fade}[bed];"
-        "[bed][key]sidechaincompress=threshold=0.03:ratio=7:attack=15:release=320[ducked];"
-        "[voice][ducked]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.89:level=0:latency=1[a]")
-    media.ffmpeg(["-i", source, "-stream_loop", "-1", "-i", track["path"], "-filter_complex", audio,
+    inputs = ["-i",source,"-stream_loop","-1","-i",track["path"]]
+    bed = (f"[1:a]atrim=duration={length},asetpts=PTS-STARTPTS,volume={gain},"
+           f"afade=t=in:d={fade},afade=t=out:st={length-fade}:d={fade},"
+           f"adelay={round(start*1000)}:all=1,apad,atrim=duration={duration}[bed];")
+    dry, wet = "[0:a]", "[bed]"
+    if data.get("_workspace_duck",True):
+        if voice_key is not None:
+            inputs += ["-i",voice_key]
+            bed += "[2:a]anull[key];"
+        else:
+            bed += "[0:a]asplit=2[voice][key];"
+            dry = "[voice]"
+        bed += "[bed][key]sidechaincompress=threshold=0.03:ratio=7:attack=15:release=320[ducked];"
+        wet = "[ducked]"
+    audio = bed+dry+wet+"amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.89:level=0:latency=1[a]"
+    media.ffmpeg([*inputs, "-filter_complex", audio,
                   "-map", "0:v:0", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
                   "-t", duration, temp], temp, duration, progress, should_cancel)
     os.replace(temp, target)

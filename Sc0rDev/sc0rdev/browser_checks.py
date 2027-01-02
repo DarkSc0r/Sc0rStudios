@@ -304,6 +304,15 @@ with sync_playwright() as pw:
         expect(editor.get_by_role("button",name="A1 · audio")).to_be_visible()
         expect(editor.get_by_role("button",name="Mute",exact=True)).to_be_visible()
         assert draft_payloads[-1]["command"]["kind"]=="audio"
+        if "Master audio" in (web/"editor.js").read_text(encoding="utf8"):
+            editor.get_by_text("Master audio",exact=True).click()
+            editor.get_by_role("spinbutton",name="Master gain (dB)").fill("-3")
+            editor.get_by_role("spinbutton",name="Normalize to LUFS",exact=False).fill("-18")
+            editor.get_by_role("button",name="Save mix settings").click()
+            expect(editor.locator("[data-ed=status]")).to_contain_text("Draft saved")
+            final = draft_payloads[-1]["command"]
+            assert final["action"]=="mix-settings" and final["master_gain_db"]==-3 and final["normalize_lufs"]==-18
+            print("Editable master gain and loudness settings passed.")
         page.set_viewport_size({"width":390,"height":850})
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         expect(editor.get_by_role("region",name="Multitrack timeline")).to_be_visible()

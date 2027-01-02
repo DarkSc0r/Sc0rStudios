@@ -3,6 +3,7 @@ from copy import deepcopy
 import math
 import re
 
+AUDIO_ROLES = ("mixed", "microphone", "game_audio", "desktop", "music", "narration", "effects")
 FRAME_RATES = (24, 25, 30, 50, 60)
 MAX_FRAMES = 24 * 3600 * 60
 MAX_TRACKS = 24
@@ -30,11 +31,26 @@ def _bounds(clip):
     return clip["at"],clip["at"]+(source+rate-1)//rate
 
 
+def valid_gain(value):
+    return type(value) in (int,float) and math.isfinite(value) and -60 <= value <= 12
+
+
 def validate(cut, assets):
     """Validate referential integrity, duration, role and overlap before committing a draft."""
     fps = cut.get("fps")
     if type(fps) is not int or fps not in FRAME_RATES:
         raise ValueError("Use a supported integer timeline rate")
+    master = cut.get("master_gain_db",0)
+    target = cut.get("normalize_lufs")
+    if not valid_gain(master) or target is not None and (
+            type(target) not in (int,float) or not math.isfinite(target) or not -24<=target<=-12):
+        raise ValueError("Set master gain to −60 through +12 dB and normalization to −24 through −12 LUFS")
+    start,end = cut.get("music_start",0),cut.get("music_end")
+    if type(start) not in (int,float) or not 0<=start<24*3600 or (
+            end is not None and (type(end) not in (int,float) or not start<end<24*3600)):
+        raise ValueError("Choose a positive music region inside the timeline")
+    if type(cut.get("duck_music",True)) is not bool:
+        raise ValueError("Music ducking must be on or off")
     tracks = cut.get("tracks")
     if not isinstance(tracks,list) or len(tracks)>MAX_TRACKS:
         raise ValueError("Invalid timeline track count")
@@ -50,8 +66,10 @@ def validate(cut, assets):
             if field in track and type(track[field]) is not bool:
                 raise ValueError("Track flags must be boolean")
         gain = track.get("gain_db",0)
-        if type(gain) not in (int,float) or not math.isfinite(gain) or not -60<=gain<=12:
+        if not valid_gain(gain):
             raise ValueError("Track gain must be between -60 and +12 dB")
+        if kind=="audio" and track.get("role","mixed") not in AUDIO_ROLES:
+            raise ValueError("Select a supported audio track role")
         used_tracks.add(key)
         clips = track.get("clips")
         if not isinstance(clips,list) or len(used_clips)+len(clips)>MAX_CLIPS:
@@ -69,16 +87,32 @@ def validate(cut, assets):
             if kind=="audio" and (source.get("kind") not in {"video","audio"}
                     or source.get("kind")=="video" and not (source.get("media") or {}).get("audio_streams")):
                 raise ValueError("An audio track requires media with audio")
+            if kind=="audio":
+                stream = clip.get("stream",0)
+                count = (source.get("media") or {}).get("audio_streams",1 if source.get("kind")=="audio" else 0)
+                if type(stream) is not int or type(count) is not int or not 0 <= stream < count:
+                    raise ValueError("Select an audio stream present in this source")
+                if not valid_gain(clip.get("gain_db",0)):
+                    raise ValueError("Clip gain must be between −60 and +12 dB")
             if not all(_frame(clip.get(field)) for field in ("in","out","at")) or clip["in"]>=clip["out"]:
                 raise ValueError("Clip source range must contain at least one frame")
             rate,zoom=clip.get("rate",1),clip.get("zoom",100)
+            if type(clip.get("animate_zoom",False)) is not bool or type(clip.get("dip",False)) is not bool:
+                raise ValueError("Picture transition flags must be boolean")
             if type(rate) is not int or rate not in {1,2,4,8} or type(zoom) is not int or zoom not in {100,110,125,150}:
                 raise ValueError("Choose a supported speed and zoom preset")
             callout=clip.get("callout","")
             if not isinstance(callout,str) or len(callout)>100 or any(ord(char)<32 for char in callout):
                 raise ValueError("Use a one-line callout of up to 100 characters")
-            if kind=="audio" and (rate!=1 or zoom!=100 or callout):
+            if kind=="audio" and (rate!=1 or zoom!=100 or callout or clip.get("animate_zoom") or clip.get("dip")):
                 raise ValueError("Picture treatments require a picture clip")
+            if clip.get("caption_style","sidecar") not in ("sidecar","ivory","amber") or clip.get(
+                    "caption_position","bottom") not in ("top","bottom"):
+                raise ValueError("Choose a supported caption style and position")
+            if "speech_frames" in clip and (not isinstance(clip["speech_frames"],list)
+                    or len(clip["speech_frames"])>64 or any(not isinstance(row,list) or len(row)!=2
+                    or not all(_frame(value) for value in row) or row[0]>=row[1] for row in clip["speech_frames"])):
+                raise ValueError("Invalid source speech timecodes")
             caption = clip.get("caption","")
             if not isinstance(caption,str) or len(caption)>140 or any(ord(char)<32 for char in caption):
                 raise ValueError("Use a caption of up to 140 characters on one line")
@@ -104,6 +138,11 @@ def execute(cut, command, assets):
     updated = deepcopy(cut)
     tracks = updated["tracks"]
     action = command.get("action")
+    if action=="mix-settings":
+        for key in ("master_gain_db","normalize_lufs","duck_music","music_start","music_end"):
+            if key in command:
+                updated[key] = command[key]
+        return validate(updated,assets)
     if action=="add-track":
         tracks.append({"id":command.get("track"),"kind":command.get("kind"),
                        "locked":False,"muted":False,"clips":[]})
@@ -117,13 +156,33 @@ def execute(cut, command, assets):
         raise ValueError("Unlock the track before editing")
     elif action in ("mute","solo","gain"):
         track[{"mute":"muted","solo":"solo","gain":"gain_db"}[action]] = command.get("value")
+    elif action=="audio-role" and track["kind"]=="audio":
+        track["role"] = command.get("role")
     elif action=="insert":
-        track["clips"].append({key:command.get(key) for key in ("id","asset","at","in","out")})
+        new_clip = {key:command.get(key) for key in ("id","asset","at","in","out")}
+        if track["kind"]=="audio" and "stream" in command:
+            new_clip["stream"] = command["stream"]
+        track["clips"].append(new_clip)
     else:
         clip = next((row for row in track["clips"] if row["id"]==command.get("id")),None)
         if clip is None:
             raise ValueError("Unknown timeline clip")
-        if action=="move":
+        if action=="clip-mix" and track["kind"]=="audio":
+            for key in ("gain_db","stream"):
+                if key in command:
+                    clip[key] = command[key]
+        elif action=="crossfade" and track["kind"]=="audio":
+            other = next((row for row in tracks if row["id"]==command.get("incoming_track")),None)
+            incoming = next((row for row in other["clips"] if row["id"]==command.get("incoming_id")),None) if (
+                other and other is not track and other["kind"]=="audio" and not other.get("locked")) else None
+            if incoming is None:
+                raise ValueError("Select an incoming audio clip on another unlocked track")
+            start, end = _bounds(clip)
+            left, right = _bounds(incoming)
+            if not start < left < end < right:
+                raise ValueError("Overlap the end of the outgoing clip with the start of the incoming clip")
+            clip["fade_out"] = incoming["fade_in"] = end-left
+        elif action=="move":
             clip["at"] = command.get("at")
         elif action=="reorder":
             ordered = sorted(track["clips"],key=lambda row:row["at"])
@@ -148,7 +207,9 @@ def execute(cut, command, assets):
             if rate!=previous and (len(tracks)!=1 or rate not in {1,2,4,8} or type(rate) is not int):
                 raise ValueError("Change playback speed on a single-picture-track draft before adding other tracks")
             clip.update(rate=rate,zoom=command.get("zoom",clip.get("zoom",100)),
-                        callout=command.get("callout",clip.get("callout","")))
+                        callout=command.get("callout",clip.get("callout","")),
+                        animate_zoom=command.get("animate_zoom",clip.get("animate_zoom",False)),
+                        dip=command.get("dip",clip.get("dip",False)))
             if rate!=previous:
                 change=_bounds(clip)[1]-before
                 for other in track["clips"]:
@@ -161,10 +222,15 @@ def execute(cut, command, assets):
             clip["at"]+=delta
         elif action=="caption":
             clip["caption"] = command.get("text")
+            clip["caption_style"] = command.get("style","sidecar")
+            clip["caption_position"] = command.get("position","bottom")
         elif action=="fades":
             clip.update(fade_in=command.get("fade_in",0),fade_out=command.get("fade_out",0))
-        elif action=="split":
+        elif action in {"split","speech-split"}:
             point = command.get("at")
+            if action=="speech-split" and _frame(point) and clip.get("rate",1)==1:
+                from .commentary import cut_near_speech
+                point = clip["at"]+cut_near_speech(clip,clip["in"]+point-clip["at"])-clip["in"]
             left,right = _bounds(clip)
             if not _frame(point) or not left<point<right:
                 raise ValueError("Split must land inside the clip")
@@ -226,9 +292,14 @@ def from_episode(plan, assets, fps):
         start = frame_count(segment["start"],fps)
         at = frame_count(segment["timeline_start"],fps)
         end = frame_count(segment["timeline_start"]+(segment["end"]-segment["start"]),fps)
+        speech = [[frame_count(row["start"],fps),frame_count(row["end"],fps)]
+                  for row in segment.get("speech",[])[:64] if
+                  0<=row["start"]<row["end"]<24*3600 and
+                  frame_count(row["start"],fps)<frame_count(row["end"],fps)]
         clips.append({"id":f"picture-{index}","asset":segment["asset_id"],
                       "in":start,"out":start+end-at,"at":at,
                       **({"candidate_id":segment["candidate_id"]} if segment.get("candidate_id") else {}),
-                      **({"preserve_hold":True} if any(isinstance(note,str) and note.startswith("Transcript:")
+                      **({"speech_frames":speech} if speech else {}),
+                      **({"preserve_hold":True} if speech or any(isinstance(note,str) and note.startswith("Transcript:")
                                                        for note in segment.get("evidence",[])) else {})})
     return validate({"fps":fps,"tracks":[{"id":"picture","kind":"picture","clips":clips}]},assets)

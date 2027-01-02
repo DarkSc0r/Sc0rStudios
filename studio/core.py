@@ -253,7 +253,13 @@ def run_capture(args: list[str], timeout: int = 60) -> subprocess.CompletedProce
 def audio_track(asset, purpose):
     """Validate a zero-based audio ordinal separately for analysis and synchronization."""
     count = asset.get("media", {}).get("audio_streams", 0)
-    track = asset.get(purpose + "_audio_track", 0)
+    key = purpose + "_audio_track"
+    track = asset.get(key)
+    if key not in asset:
+        from .draft_audio import source_streams
+        found = next((row["ordinal"] for row in source_streams(asset)
+                      if row["role"]=="microphone"),0) if purpose=="analysis" else 0
+        track = found
     if type(track) is not int or track < 0 or track >= count:
         raise ValueError("Select an audio track present in the recording")
     return track
@@ -434,6 +440,7 @@ def add_paths(project_id: str, paths: list[str], recording_starts: dict[str, str
             else:
                 item["role"] = "microphone" if any(
                     name in path.stem.lower() for name in ("mic", "voice", "narration")) else (
+                        "desktop" if re.search(r"(?:^|[ _.-])desktop(?:[ _.-]|$)",path.stem.lower()) else
                         "game_audio" if re.search(r"(?:^|[ _.-])(?:game(?:play)?|desktop)[ _.-]+(?:audio|stem)(?:[ _.-]|$)|^(?:game|desktop)(?:[ _.-]|$)", path.stem.lower())
                         else "audio")
         if existing:
@@ -797,7 +804,7 @@ def create_plan(data: dict, found: list[dict], duration_target: str = "short") -
                          "confidence": candidate["confidence"],
                          "event_kind": candidate.get("event_kind"),
                          "requires_visual_review": bool(candidate.get("requires_visual_review")),
-                         "evidence": candidate["evidence"]})
+                         "evidence": candidate["evidence"],"speech": candidate.get("speech",[])})
         cursor += length
     return {"production_quality": "evidence_based" if any(
                 segment["confidence"] >= 0.55 for segment in timeline) else "diagnostic",

@@ -1,5 +1,11 @@
 # Dark Sc0r Studio development status
 
+## Professional audio and editing alpha
+
+Studio 0.5.0-alpha.1 extends the established draft model and export worker. Launcher remains separately versioned. Sc0rDev 0.4.0-beta.2 adds a reviewed audio workstream that reads a pinned catalog, uses the existing detached worktree runner, rechecks source interface readiness, preserves exhausted budgets and advances through independent work. Passing outputs stay review-only. The canonical roadmap authorization remains intact and its exhausted catalog is a separate bottleneck.
+
+Use generated fixtures for multi-stream selection, commentary-keyed attenuation, licensed-music boundaries, loudness, animated zoom, styled captions, speech-safe cuts and narration history. No production media is required. Transcripts are generated locally by the existing Whisper path. Real commentary classification accuracy, live recording devices, automatic VO retiming and broader roadmap replenishment remain open. The Pillow release hold remains active.
+
 ## Cross-recording Connected Events
 
 Alpha 3 stores cross-recording decisions in project-local revisioned history. Existing projects start with empty history. Candidates preserve source-local ranges. Timestamp disagreements prevent verification, and missing weights or commentary do not imply a factual result. The planner counts selected links in playback order and an undoable draft action uses cached analysis. Connected Events confirmation does not approve uncertain visual claims.

@@ -1,0 +1,86 @@
+[
+  {
+    "id": "audio05-commentary-word-boundary",
+    "file": "studio/commentary.py",
+    "objective": "Allow cut-near-speech to prefer approved word boundaries only when no complete sentence boundary exists, without selecting a point inside any supplied word. Keep existing callers compatible.",
+    "anchor": "def cut_near_speech(",
+    "acceptance": "word_boundaries",
+    "context": [
+      "studio/commentary.py",
+      "studio/cut_model.py"
+    ]
+  },
+  {
+    "id": "audio05-embedded-stream-title-order",
+    "file": "studio/draft_audio.py",
+    "objective": "Resolve capitalization and whitespace in stream labels, then choose the explicitly labelled isolated bus for an ordinal when metadata contains duplicates. Preserve the order and count from FFprobe.",
+    "anchor": "def source_streams(",
+    "acceptance": "casefold",
+    "context": [
+      "studio/draft_audio.py",
+      "studio/core.py"
+    ]
+  },
+  {
+    "id": "audio05-mixed-speech-overlap",
+    "file": "studio/commentary.py",
+    "objective": "Prevent a false pause after overlapping speech segments by tracking the latest covered end timestamp. Preserve sorting and existing cue labels.",
+    "anchor": "pause_before",
+    "acceptance": "covered_end",
+    "context": [
+      "studio/commentary.py"
+    ]
+  },
+  {
+    "id": "audio05-caption-line-safe-limit",
+    "file": "studio/draft_captions.py",
+    "objective": "Keep caption spans with a half-second or more of usable display time. Preserve text sanitization, positioning and the six-second maximum. Skip shorter cues consistently in both VTT and SRT.",
+    "anchor": "def tracks(",
+    "acceptance": "fps/2",
+    "context": [
+      "studio/draft_captions.py"
+    ]
+  },
+  {
+    "id": "audio05-stem-duration-intersection",
+    "file": "studio/draft_audio.py",
+    "objective": "Prevent aligned embedded audio from reading beyond an individual stream duration when stream metadata gives a shorter duration than the container. Treat missing or invalid stream duration as unknown.",
+    "anchor": "def embedded_tracks(",
+    "acceptance": "stream_duration",
+    "context": [
+      "studio/draft_audio.py",
+      "studio/core.py"
+    ]
+  },
+  {
+    "id": "audio05-take-placement-boundary",
+    "file": "studio/draft_audio.py",
+    "objective": "Report a specific warning when a manual narration placement is outside the visible edit. Preserve all previous takes and auto placements; never generate empty audio clips.",
+    "anchor": "timeline_at",
+    "acceptance": "outside the visible",
+    "context": [
+      "studio/draft_audio.py"
+    ]
+  },
+  {
+    "id": "audio05-waveform-cache-validation",
+    "file": "studio/workspace_render.py",
+    "objective": "Expose whether the requested source window has any non-zero decoded peak bins as a Boolean alongside peaks. Preserve the existing rights gate and cache keys.",
+    "anchor": "waveform-v1:",
+    "acceptance": "has_signal",
+    "context": [
+      "studio/workspace_render.py",
+      "studio/cut_playback.py"
+    ]
+  },
+  {
+    "id": "audio05-master-peak-readout",
+    "file": "studio/cut_playback.py",
+    "objective": "Include an explicit audio-mix warning when the measured true peak approaches full scale above \u22120.5 dBTP. Preserve limiter values, reporting of clipped peak and not-measured behavior.",
+    "anchor": "def audio_measure(",
+    "acceptance": "near full scale",
+    "context": [
+      "studio/cut_playback.py"
+    ]
+  }
+]

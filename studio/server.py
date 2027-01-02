@@ -543,7 +543,7 @@ def set_recording_start(project_id: str, asset_id: str, payload: RecordingStart)
         if value:
             datetime.strptime(value, "%Y-%m-%d %H:%M:%S")
         valid = ({"clean", "vod", "vertical", "replay", "gameplay", "clip"} if asset["kind"] == "video"
-                 else {"microphone", "game_audio", "audio"})
+                 else {"microphone", "game_audio", "desktop", "audio"})
         if payload.role is not None and payload.role not in valid:
             raise ValueError("Choose a valid media role")
         tracks = {key: getattr(payload, key) for key in ("analysis_audio_track", "sync_audio_track")
@@ -679,9 +679,13 @@ async def save_voice_recording(project_id: str, block_id: str,
         raise HTTPException(404, "Voice block not found")
     folder = core.project_path(project_id) / "Voiceovers"
     take = block_id + "-" + uuid.uuid4().hex[:12]
-    raw = folder / (take + "-incoming" + (Path(file.filename or "").suffix or ".webm"))
-    with raw.open("wb") as output:
+    raw = folder / (take + "-incoming")
+    written = 0
+    with raw.open("xb") as output:
         while chunk := await file.read(1024 * 1024):
+            written += len(chunk)
+            if written>256*1024*1024:
+                raise HTTPException(413,"Narration takes are limited to 256 MiB")
             output.write(chunk)
     target = folder / (take + ".wav")
     temp = folder / (take + ".partial.wav")
@@ -693,9 +697,20 @@ async def save_voice_recording(project_id: str, block_id: str,
     if result.returncode or not temp.exists():
         raise HTTPException(400, "Could not convert recording: " + result.stderr[-300:])
     os.replace(temp, target)
-    block["recording"] = str(target)
-    block["duration"] = (await run_in_threadpool(core.probe, target))["duration"]
-    core.save_project(data)
+    duration = (await run_in_threadpool(core.probe, target))["duration"]
+    with jobs._guard,core._lock:
+        project_admin.idle(project_id)
+        data = core.project(project_id)
+        block = next((b for b in data["voice_blocks"] if b["id"]==block_id),None)
+        if block is None:
+            raise HTTPException(409,"The narration block changed while importing")
+        remember_voice_edit(block)
+        if block.get("recording") and not block.get("takes"):
+            prior = Path(block["recording"])
+            block["takes"] = [{"id":prior.stem,"recording":str(prior),"duration":block.get("duration",0)}]
+        block.setdefault("takes",[]).append({"id":take,"recording":str(target),"duration":duration})
+        block.update(recording=str(target),duration=duration,active_take=take)
+        core.save_project(data)
     if (data.get("status") == "awaiting_voiceover" and
             core.settings().get("finish_after_voiceover", True) and
             all(media.voice_file(data, item) is not None for item in data["voice_blocks"])):
@@ -704,6 +719,45 @@ async def save_voice_recording(project_id: str, block_id: str,
         except ValueError:
             pass
     return block
+
+
+def remember_voice_edit(block):
+    current = {key:block.get(key) for key in ("recording","duration","active_take","timeline_at")}
+    block["take_undo"] = [*block.get("take_undo",[]),current][-20:]
+
+
+@app.post("/api/projects/{project_id}/voice/{block_id}/take")
+def edit_voice_take(project_id: str, block_id: str, payload: dict):
+    try:
+        with jobs._guard,core._lock:
+            project_admin.idle(project_id)
+            data = core.project(project_id)
+            block = next((b for b in data["voice_blocks"] if b["id"]==block_id),None)
+            if block is None:
+                raise FileNotFoundError("Voice block not found")
+            action = payload.get("action")
+            if action=="undo":
+                if not block.get("take_undo"):
+                    raise ValueError("No narration change to undo")
+                block.update(block["take_undo"].pop())
+            elif action=="select":
+                take = next((item for item in block.get("takes",[]) if item["id"]==payload.get("id")),None)
+                if take is None or media.voice_file(data,take) is None:
+                    raise ValueError("Select an available take for this narration block")
+                remember_voice_edit(block)
+                block.update(recording=take["recording"],duration=take["duration"],active_take=take["id"])
+            elif action=="place":
+                at = payload.get("at")
+                if at is not None and (type(at) not in (int,float) or not 0<=at<24*3600):
+                    raise ValueError("Choose a timeline time in seconds")
+                remember_voice_edit(block)
+                block["timeline_at"] = at
+            else:
+                raise ValueError("Choose a take, set placement, or undo a narration edit")
+            core.save_project(data)
+            return block
+    except Exception as exc:
+        handle(exc)
 
 
 @app.put("/api/projects/{project_id}/creative-brief")

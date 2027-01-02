@@ -1,7 +1,46 @@
 """Map source clocks onto the actual visible picture, after timeline edits."""
 import math
+import re
 
 from . import core, cut_playback, media
+
+
+def source_streams(asset):
+    """Detect embedded audio ordinals and recognize explicitly labelled buses."""
+    info = asset.get("media") or {}
+    roles = {
+        "mic":"microphone","microphone":"microphone","voice":"microphone",
+        "game":"game_audio","game audio":"game_audio","gameplay":"game_audio","gameplay audio":"game_audio",
+        "desktop":"desktop","desktop audio":"desktop","music":"music","narration":"narration",
+        "sound effects":"effects","sfx":"effects",
+    }
+    metadata = {row.get("ordinal"):row for row in info.get("audio_tracks",[])}
+    return [{"ordinal":ordinal,"title":title,"role":roles.get(
+                 re.sub(r"[_-]+"," ",title).strip().casefold(),"mixed")}
+            for ordinal in range(info.get("audio_streams",0))
+            for title in [str(metadata.get(ordinal,{}).get("title") or "")]]
+
+
+def embedded_tracks(project,cut,excluded):
+    sources = {asset["id"]:asset for asset in project["assets"]}
+    spans,_ = cut_playback.picture_spans(cut)
+    tracks = {}
+    for index, span in enumerate(spans):
+        if not span["asset"] or span.get("rate",1)!=1:
+            continue
+        streams = source_streams(sources[span["asset"]])
+        isolated = [stream for stream in streams if stream["role"]!="mixed"]
+        selected = isolated or (streams if len(streams)==1 and not excluded else [])
+        seen = set(excluded)
+        for stream in selected:
+            role = stream["role"]
+            if role in seen:
+                continue
+            seen.add(role)
+            track = tracks.setdefault(role,{"id":"embedded-"+role,"kind":"audio","role":role,"clips":[]})
+            track["clips"].append({"id":f"embedded-{role}-{index}","asset":span["asset"],"stream":stream["ordinal"],
+                                  "at":span["start"],"in":span["source"],"out":span["source"]+span["end"]-span["start"]})
+    return list(tracks.values())
 
 
 def aligned_stems(project, cut):
@@ -9,7 +48,7 @@ def aligned_stems(project, cut):
     fps = cut["fps"]
     spans,_ = cut_playback.picture_spans(cut)
     tracks = []
-    for role,gain in (("microphone",-2),("game_audio",-14)):
+    for role,gain in (("microphone",-2),("game_audio",-14),("desktop",-14)):
         candidates = [asset for asset in sources.values() if asset.get("kind")=="audio" and asset.get("role")==role]
         clips = []
         for index,span in enumerate(spans):
@@ -33,7 +72,7 @@ def aligned_stems(project, cut):
                                   "in":start+begin,"out":start+length})
                     break
         if clips:
-            tracks.append({"id":"linked-"+role,"kind":"audio","gain_db":gain,"clips":clips})
+            tracks.append({"id":"linked-"+role,"kind":"audio","role":role,"gain_db":gain,"clips":clips})
     return tracks
 
 
@@ -45,27 +84,32 @@ def creator_narration(project,cut):
     if folder.resolve()!=folder.parent.resolve()/"Voiceovers":
         raise ValueError("Linked voiceover storage cannot be mixed")
     fps = cut["fps"]
-    spans,_ = cut_playback.picture_spans(cut)
+    spans, timeline_end = cut_playback.picture_spans(cut)
     inputs,clips,warnings = {},[],[]
     for index,block in enumerate(project.get("voice_blocks",[])):
         candidate = block.get("candidate_id")
-        if not candidate:
+        if not candidate and block.get("timeline_at") is None:
             continue
         matching = [span for span in spans if span.get("candidate_id")==candidate and span.get("rate",1)==1]
-        if not matching:
+        explicit = block.get("timeline_at")
+        if not matching and explicit is None:
             continue
         recording = media.voice_file(project,block)
         if not recording:
             continue
         info = core.file_metadata(recording,"probe",core.probe)
         frames = math.floor(info["duration"]*fps)
-        span = max(matching,key=lambda item:item["end"]-item["start"])
-        lead = fps//5
-        if not info.get("audio_streams") or frames<1 or frames>span["end"]-span["start"]-lead:
+        span = max(matching,key=lambda item:item["end"]-item["start"],default=None)
+        at = round(explicit*fps) if explicit is not None else span["start"]+fps//5
+        end = timeline_end if explicit is not None else span["end"]
+        if not info.get("audio_streams") or frames<1 or frames>end-at:
             warnings.append("A recorded take no longer fits its visible shot. Extend the shot or record a shorter take.")
+            continue
+        if any(at < clip["at"]+clip["out"] and clip["at"] < at+frames for clip in clips):
+            warnings.append("Two narration takes overlap. Move one take before rendering.")
             continue
         key = f"creator-voice-{index}"
         inputs[key] = {"id":key,"path":str(recording),"kind":"audio","media":info}
-        clips.append({"id":key,"asset":key,"at":span["start"]+lead,"in":0,"out":frames,"creator_voice":True})
-    track = [{"id":"creator-narration","kind":"audio","clips":clips}] if clips else []
+        clips.append({"id":key,"asset":key,"at":at,"in":0,"out":frames,"creator_voice":True})
+    track = [{"id":"creator-narration","kind":"audio","role":"narration","clips":clips}] if clips else []
     return inputs,track,list(dict.fromkeys(warnings))

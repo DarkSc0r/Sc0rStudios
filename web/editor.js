@@ -22,7 +22,7 @@ function editWorkspace(container, project, connectedMoment=null) {
         <label><input data-ed="music" type="checkbox"> Mix approved YouTube music</label>
         <label><input data-ed="crop" type="checkbox"> Fill vertical frame</label>
       </div>
-      <div class="ed-status"><span role="status" data-ed="status">Loading draft…</span> <span data-ed="download"></span></div>
+      <div class="ed-status"><span role="status" data-ed="status">Loading draft…</span> <span data-ed="audio-qa"></span> <span data-ed="download"></span></div>
       <div class="ed-layout">
         <section class="ed-panel ed-media"><h2>Project media</h2><div data-ed="assets"></div>
         <div class="ed-controls"><label>Analysis leads <select data-ed="lead"><option value="">Select footage</option></select></label>
@@ -30,7 +30,7 @@ function editWorkspace(container, project, connectedMoment=null) {
         <div class="ed-monitors">
           <section class="ed-panel"><h2>Source <span data-ed="source-label"></span></h2>
             <video data-ed="source" controls preload="metadata" aria-label="Source proxy"></video>
-            <div class="ed-controls"><label>Source second <input data-ed="source-time" type="number" step="any" value="0" min="0"></label><button data-action="source">Load proxy</button><label>Length (sec) <input data-ed="insert-length" type="number" step="any" value="8" min="1" max="180"></label>
+            <div class="ed-controls"><label>Source second <input data-ed="source-time" type="number" step="any" value="0" min="0"></label><label>Source audio <select data-ed="source-stream"></select></label><button data-action="source">Load proxy</button><label>Length (sec) <input data-ed="insert-length" type="number" step="any" value="8" min="1" max="180"></label>
               <button data-action="insert">Insert at playhead</button><button data-action="append">Append to track</button></div>
             <details class="ed-controls"><summary>Confirm a visible event</summary>
               <select aria-label="Event type" data-ed="event-kind"><option value="progression">Progression</option>
@@ -77,7 +77,14 @@ function editWorkspace(container, project, connectedMoment=null) {
     get("status").textContent = message;
     get("status").classList.toggle("qa-warn",error);
   };
-  const field = (key,label,value,min=0,max=undefined) => `<label>${label}<input data-ed="${key}" type="number" min="${min}" ${max===undefined?"":'max="'+max+'"'} value="${value}"></label>`;
+  const audioRoles={mixed:"Mixed audio",microphone:"Microphone",game_audio:"Gameplay",
+    desktop:"Desktop",music:"Music",narration:"Narration",effects:"Sound effects"};
+  const streamOptions=(item,selected)=>Array.from({length:item?.media?.audio_streams||0},(_,ordinal)=>{
+    const title=item.media.audio_tracks?.find(row=>row.ordinal===ordinal)?.title || "";
+    return '<option value="'+ordinal+'" '+(ordinal===selected?'selected':'')+'>Stream '+(ordinal+1)+
+      (title?' · '+esc(title):'')+'</option>';
+  }).join("")||'<option value="0">No audio</option>';
+  const field = (key,label,value,min=0,max=undefined) => `<label>${label}<input data-ed="${key}" type="number" step="any" min="${min}" ${max===undefined?"":'max="'+max+'"'} value="${value}"></label>`;
   const slug = prefix => prefix + Array.from(crypto.getRandomValues(new Uint8Array(8)), byte => byte.toString(16).padStart(2,"0")).join("");
   const draftPath = () => url + "/timeline-drafts/" + kind;
   function changedPreview() {
@@ -86,12 +93,14 @@ function editWorkspace(container, project, connectedMoment=null) {
     program.load();
     get("program-label").textContent = "Preview required";
     get("download").textContent = "";
+    get("audio-qa").textContent = "";
   }
   function draw() {
     button("undo").disabled = !draft?.can_undo;
     button("redo").disabled = !draft?.can_redo;
     for (const item of ["preview","export","picture","audio","insert","append"]) button(item).disabled = !draft || (["preview","export"].includes(item) && !(draft.review?.render_ready ?? total()));
     button("source").disabled = !selection;
+    get("source-stream").innerHTML=streamOptions(asset(selection),Number(get("source-stream").value||0));
     get("setup").innerHTML = draft ? '<span class="ed-revision">Saved revision '+esc(draft.revision.slice(0,8))+'</span>'+
       (kind==="episode" && project.plan?.segments?.length?' <button data-action="apply-plan">Apply latest plan</button>':"") :
       (kind!=="episode" ? '<select data-ed="candidate" aria-label="Shorts candidate"><option value="">Blank Short</option>'+
@@ -112,7 +121,7 @@ function editWorkspace(container, project, connectedMoment=null) {
       '<span class="ed-tick" style="left:'+Math.round(i*ticks*fps()*scale)+'px">'+sec(i*ticks)+'</span>').join("");
     area.innerHTML = '<div class="ed-lanes" style="width:calc(var(--ed-track) + '+width+'px)"><div class="ed-row"><div class="ed-track">Timecode</div><div class="ed-ruler" data-ruler>'+ticksMarkup+'</div></div>'+
       tracks().map((track,index) => '<div class="ed-row"><button class="ed-track" aria-pressed="'+(track.id===trackId)+'" data-track="'+esc(track.id)+'">'+
-        (track.kind==="picture"?"V":"A")+ (tracks().slice(0,index+1).filter(row=>row.kind===track.kind).length)+ ' · '+esc(track.kind)+
+        (track.kind==="picture"?"V":"A")+ (tracks().slice(0,index+1).filter(row=>row.kind===track.kind).length)+ ' · '+esc(track.role?audioRoles[track.role]:track.kind)+
         (track.muted?" · Muted":"")+(track.solo?" · Solo":"")+'</button><div class="ed-lane '+track.kind+'">'+track.clips.map(clip =>
           '<button aria-pressed="'+(clip.id===clipId)+'" title="'+esc(name(asset(clip.asset)))+'" class="ed-clip" data-clip="'+esc(clip.id)+'" data-owner="'+esc(track.id)+
           '" style="left:'+Math.floor(clip.at*scale)+'px;width:'+Math.max(2,Math.ceil((end(clip)-clip.at)*scale))+'px">'+esc(name(asset(clip.asset)))+'</button>'
@@ -126,18 +135,44 @@ function editWorkspace(container, project, connectedMoment=null) {
     return '<label>Playback speed <select data-ed="rate">'+options([1,2,4,8],clip.rate||1,"×")+
       '</select></label><label>Centered zoom <select data-ed="clip-zoom">'+options([100,110,125,150],clip.zoom||100,"%")+
       '</select></label><label>On-screen callout <input maxlength="100" data-ed="callout" value="'+
-      esc(clip.callout||"")+'"></label><button data-action="picture-treatment">Apply picture treatment</button>';
+      esc(clip.callout||"")+'"></label><label><input type="checkbox" data-ed="animate-zoom" '+(clip.animate_zoom?'checked':'')+
+      '> Animate zoom</label><label><input type="checkbox" data-ed="dip" '+(clip.dip?'checked':'')+
+      '> Dip to black at clip edges</label><button data-action="picture-treatment">Apply picture treatment</button>';
   }
   function drawInspector() {
     const track = selectedTrack(), clip = selectedClip();
-    get("inspector").innerHTML = !track ? '<p>Select a track or clip.</p>' :
+    const mix = draft?.cut;
+    const master = mix?'<details><summary>Master audio</summary>'+
+      field("master","Master gain (dB)",mix.master_gain_db??0,-60,12)+
+      field("lufs","Normalize to LUFS (blank leaves off)",mix.normalize_lufs??"",-24,-12)+
+      field("music-start","Approved music begins (seconds)",mix.music_start??0)+
+      field("music-end","Approved music ends (blank uses cut end)",mix.music_end??"")+
+      '<label><input type="checkbox" data-ed="duck" '+(mix.duck_music!==false?'checked':'')+
+      '> Duck music under commentary</label><button data-action="mix-settings">Save mix settings</button></details>':"";
+    const incoming = track?.kind==="audio" && clip ? tracks().filter(row=>row.kind==="audio" && row!==track && !row.locked)
+      .flatMap(row=>row.clips.filter(next=>clip.at<next.at && next.at<end(clip) && end(clip)<end(next))
+        .map(next=>'<option value="'+esc(row.id+':'+next.id)+'">'+esc(name(asset(next.asset)))+'</option>')).join(""):"";
+    get("inspector").innerHTML = master + (!track ? '<p>Select a track or clip.</p>' :
       (track.kind==="audio" ? '<div class="ed-inspector-actions"><button data-action="mute" aria-pressed="'+!!track.muted+'">Mute</button><button data-action="solo" aria-pressed="'+!!track.solo+'">Solo</button></div>'+
+        '<label>Track role <select data-ed="audio-role">'+Object.entries(audioRoles).map(([key,label])=>
+          '<option value="'+key+'" '+(key===(track.role||"mixed")?'selected':'')+'>'+label+'</option>').join("")+
+        '</select></label><button data-action="audio-role">Save track role</button>'+
         field("gain","Track gain (dB)",track.gain_db ?? 0,-60,12)+'<button data-action="gain">Set gain</button><button data-action="align">Align and insert OBS stem</button>' : "")+
       (clip ? '<p class="ed-clip-name">'+esc(name(asset(clip.asset)))+'</p>'+
-        (track.kind==="picture"?'<label>On-screen caption <input data-ed="caption" maxlength="140" value="'+esc(clip.caption || "")+'"></label><button data-action="caption">Save caption</button>'+treatment(clip):"")+field("at","Timeline start (frame)",clip.at)+field("in","Source in (frame)",clip.in)+field("out","Source out (exclusive frame)",clip.out)+
-        (track.kind==="audio" ? field("fade-in","Fade in (frames)",clip.fade_in || 0)+field("fade-out","Fade out (frames)",clip.fade_out || 0)+'<button data-action="fades">Set fades</button>'+
+        (track.kind==="picture"?'<label>On-screen caption <input data-ed="caption" maxlength="140" value="'+esc(clip.caption || "")+'"></label><label>Caption in export <select data-ed="caption-style">'+
+          ["sidecar","ivory","amber"].map(style=>'<option value="'+style+'" '+(style===(clip.caption_style||"sidecar")?'selected':'')+
+          '>'+({sidecar:"Sidecar only",ivory:"Burn in ivory",amber:"Burn in amber"})[style]+'</option>').join("")+
+          '</select></label><label>Caption position <select data-ed="caption-position"><option value="bottom">Bottom</option><option value="top" '+
+          (clip.caption_position==="top"?'selected':'')+'>Top</option></select></label><button data-action="caption">Save caption</button>'+treatment(clip):"")+field("at","Timeline start (frame)",clip.at)+field("in","Source in (frame)",clip.in)+field("out","Source out (exclusive frame)",clip.out)+
+        (track.kind==="audio" ? '<label>Clip audio stream <select data-ed="clip-stream">'+streamOptions(asset(clip.asset),clip.stream||0)+
+        '</select></label>'+field("clip-gain","Clip gain (dB)",clip.gain_db??0,-60,12)+
+        '<button data-action="clip-mix">Save clip audio</button>'+
+        (incoming?'<label>Crossfade into <select data-ed="incoming">'+incoming+'</select></label><button data-action="crossfade">Apply crossfade</button>':"")+
+        field("fade-in","Fade in (frames)",clip.fade_in || 0)+field("fade-out","Fade out (frames)",clip.fade_out || 0)+'<button data-action="fades">Set fades</button>'+
         field("audio-offset","Audio lead / lag (frames)",0,-2*fps(),2*fps())+'<button data-action="audio-offset">Move audio only</button>' : "")+
-        '<button class="ed-primary" data-action="trim">Apply trim / position</button><div class="ed-inspector-actions"><button data-action="split">Split</button><button data-action="earlier">Move earlier</button><button data-action="later">Move later</button><button data-action="remove">Remove clip</button><button data-action="ripple-delete">Ripple delete on track</button></div>' : '<p>Select a clip to edit its bounds.</p>');
+        '<button class="ed-primary" data-action="trim">Apply trim / position</button><div class="ed-inspector-actions"><button data-action="split">Split</button>'+
+        (clip.speech_frames?.length?'<button data-action="speech-split">Split near speech boundary</button>':"")+
+        '<button data-action="earlier">Move earlier</button><button data-action="later">Move later</button><button data-action="remove">Remove clip</button><button data-action="ripple-delete">Ripple delete on track</button></div>' : '<p>Select a clip to edit its bounds.</p>'));
   }
   function showPosition() {
     get("time").textContent = position(cursor);
@@ -193,13 +228,14 @@ function editWorkspace(container, project, connectedMoment=null) {
   }
   async function getProxy() {
     const at=Number(get("source-time").value);
-    if (windowInfo?.asset===selection && at>=windowInfo.start && at<windowInfo.start+windowInfo.duration) {
+    const stream=Number(get("source-stream").value);
+    if (windowInfo?.asset===selection && windowInfo.stream===stream && at>=windowInfo.start && at<windowInfo.start+windowInfo.duration) {
       source.currentTime=at-windowInfo.start;return;
     }
     source.pause();
-    const info=await renderJob("source_proxy",{asset:selection,at});
+    const info=await renderJob("source_proxy",{asset:selection,at,stream});
     if (!info) return;
-    windowInfo={...info,asset:selection};sourceOffset=at-info.start;
+    windowInfo={...info,asset:selection,stream};sourceOffset=at-info.start;
     source.src=info.url;
     get("source-label").textContent=name(asset(selection));
     const waveform=get("waveform");
@@ -255,7 +291,8 @@ function editWorkspace(container, project, connectedMoment=null) {
     }
     const ceiling=Math.floor(Number(chosen.media?.duration)*fps()+.00001);
     const sourceIn=Math.round(start*fps()), sourceOut=Math.min(ceiling,sourceIn+Math.floor(duration*fps()));
-    await edit("insert",{id:slug("clip"),asset:selection,at,in:sourceIn,out:sourceOut});
+    await edit("insert",{id:slug("clip"),asset:selection,at,in:sourceIn,out:sourceOut,
+      ...(track.kind==="audio"?{stream:Number(get("source-stream").value)}:{})});
   }
   function queuePreview() {
     clearTimeout(rebuild);
@@ -315,12 +352,23 @@ function editWorkspace(container, project, connectedMoment=null) {
       if(action==="picture" || action==="audio"){const id=slug(action);await edit("add-track",{track:id,kind:action});trackId=id;clipId=null;draw();return;}
       if(action==="mute" || action==="solo") return edit(action,{value:!selectedTrack()[action==="mute"?"muted":"solo"]});
       if(action==="gain")return edit(action,{value:value("gain")});
-      if(action==="caption")return edit(action,{text:get("caption").value.trim()});
-      if(action==="picture-treatment")return edit(action,{rate:value("rate"),zoom:value("clip-zoom"),callout:get("callout").value.trim()});
+      if(action==="audio-role")return edit(action,{role:get("audio-role").value});
+      if(action==="clip-mix")return edit(action,{gain_db:value("clip-gain"),stream:value("clip-stream")});
+      if(action==="mix-settings")return edit(action,{master_gain_db:value("master"),duck_music:get("duck").checked,
+        normalize_lufs:get("lufs").value===""?null:value("lufs"),music_start:value("music-start"),
+        music_end:get("music-end").value===""?null:value("music-end")});
+      if(action==="crossfade"){
+        const [incoming_track,incoming_id]=get("incoming").value.split(":");
+        return edit(action,{incoming_track,incoming_id});
+      }
+      if(action==="caption")return edit(action,{text:get("caption").value.trim(),
+        style:get("caption-style").value,position:get("caption-position").value});
+      if(action==="picture-treatment")return edit(action,{rate:value("rate"),zoom:value("clip-zoom"),callout:get("callout").value.trim(),
+        animate_zoom:get("animate-zoom").checked,dip:get("dip").checked});
       if(action==="audio-offset")return edit(action,{frames:value("audio-offset")});
       if(action==="fades")return edit(action,{fade_in:value("fade-in"),fade_out:value("fade-out")});
       if(action==="trim")return edit(action,{in:value("in"),out:value("out"),at:value("at")});
-      if(action==="split")return edit(action,{at:cursor,new_id:slug("clip")});
+      if(action==="split" || action==="speech-split")return edit(action,{at:cursor,new_id:slug("clip")});
       if(action==="remove" || action==="ripple-delete")return edit(action);
       if(action==="preview" || action==="export"){
         clearTimeout(rebuild);
@@ -332,6 +380,13 @@ function editWorkspace(container, project, connectedMoment=null) {
           draft=await api(draftPath());
           seek(cursor);
           draw();
+        }
+        const mix=info.qa?.audio_mix;
+        if(mix){
+          const number=(n,unit)=>n==null?"unavailable":n.toFixed(1)+" "+unit;
+          const warnings=info.qa.technical_warnings||[];
+          get("audio-qa").textContent="Audio · "+number(mix.integrated_lufs,"LUFS")+" · "+
+            number(mix.true_peak_dbtp,"dBTP")+(warnings.length?" · "+warnings.join(" · "):"");
         }
         const captionsUrl=info.url.replace("/workspace-media/","/workspace-captions/");
         if(action==="preview"){

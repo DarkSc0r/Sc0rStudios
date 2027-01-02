@@ -400,7 +400,7 @@ function importView(c,p) {
       (["video","audio"].includes(a.kind)&&["importing","imported","needs_evidence"].includes(p.status)?
         '<div class="field"><label for="recording-start-'+esc(a.id)+'">Recording start, local time (for InfoWriter)</label><input id="recording-start-'+a.id+'" placeholder="YYYY-MM-DD HH:MM:SS" value="'+esc(a.recording_start_local||"")+'"></div>'+
         '<label for="recording-role-'+a.id+'">Media role</label><select id="recording-role-'+a.id+'">'+
-        (a.kind==="video"?["gameplay","clean","vod","vertical","replay","clip"]:["audio","microphone","game_audio"]).map(role=>
+        (a.kind==="video"?["gameplay","clean","vod","vertical","replay","clip"]:["audio","microphone","game_audio","desktop"]).map(role=>
           '<option value="'+role+'" '+(a.role===role?"selected":"")+'>'+role.replaceAll("_"," ")+'</option>').join("")+'</select> '+recordingTracks(a)+
         '<button class="secondary" onclick="saveRecordingStart(\''+a.id+'\')">Save recording details</button>':"")+
       '</div>').join("")||'<p class="muted">No files yet.</p>')+'</div></div>';
@@ -671,11 +671,27 @@ function voiceView(c,p){
       '<button class="secondary" onclick="saveScript('+i+')">Save text</button>'+
       '<button class="primary" id="record-'+i+'" onclick="toggleRecord('+i+')">Record / rerecord</button>'+
       '<label class="small-button">Import WAV or audio<input type="file" accept="audio/*" style="display:none" onchange="voiceUpload('+i+',this.files[0])"></label>'+
-      (b.recording?'<audio controls src="/files/'+state.projectId+'/Voiceovers/'+encodeURIComponent(b.id+'.wav')+'"></audio>':"")+
-      '</div></div>').join("")+'</div>'+
-    '<div class="panel" style="margin-top:16px"><p class="muted small">The app places each recording over its matching footage block. Extra speech extends the footage instead of speeding up your voice.</p>'+
+      (b.recording?'<audio controls src="/files/'+state.projectId+'/Voiceovers/'+encodeURIComponent(b.recording.split(/[\\/]/).pop())+'"></audio>':"")+
+      '</div>'+
+      ((b.takes||[]).length?'<label>Saved take <select id="take-'+i+'">'+b.takes.map((take,j)=>
+        '<option value="'+esc(take.id)+'" '+(take.id===b.active_take?'selected':'')+'>Take '+(j+1)+' · '+sec(take.duration)+'</option>').join("")+
+        '</select></label><button class="secondary" onclick="editVoiceTake('+i+',&quot;select&quot;)">Use selected take</button>':"")+
+      '<label>Timeline placement in seconds (blank uses matching shot) <input type="number" min="0" step="any" id="voice-at-'+i+
+      '" value="'+esc(b.timeline_at??"")+'"></label><button class="secondary" onclick="editVoiceTake('+i+',&quot;place&quot;)">Save placement</button>'+
+      (b.take_undo?.length?'<button class="secondary" onclick="editVoiceTake('+i+',&quot;undo&quot;)">Undo narration change</button>':"")+
+      '</div>').join("")+'</div>'+
+    '<div class="panel" style="margin-top:16px"><p class="muted small">To hear an explicit placement, render the Editing Workspace draft with matching recorded voiceover enabled. A take that does not fit stays available for review.</p>'+
     '<button class="primary" '+(complete===p.voice_blocks.length?"":"disabled")+' onclick="continueProduction()">Continue Production</button></div>';
   loadMics(false);
+}
+async function editVoiceTake(index,action){
+  const block=state.project.voice_blocks[index];
+  const raw=$("voice-at-"+index).value;
+  await act(async()=>{
+    await post("/api/projects/"+state.projectId+"/voice/"+block.id+"/take",{action,
+      id:$("take-"+index)?.value,at:raw===""?null:Number(raw)});
+    notice("Narration changes saved");
+  });
 }
 async function loadMics(request=true){
   try{

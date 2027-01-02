@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.5.0-alpha.1
+
+### New functionality
+
+- Editing Workspace selects embedded audio streams and separates microphone, gameplay, desktop, narration, music and effects with editable gain, mute and solo. Manual lead and lag, fades, and crossfades on overlapping audio tracks are reflected in exports.
+- Master Audio controls gain, optional loudness normalization, approved music timing and ducking. Export reports measured LUFS, true peak and silence warnings.
+- Voiceover Studio previews the actual take, retains previous takes, lets you select or undo a change, and supports explicit placement in an edited draft.
+- Timeline picture treatments include animated zoom and a dip to black. Captions can be standard downloadable sidecars or burned in with ivory or amber styling and top or bottom placement.
+- Available transcript timestamps feed speech-boundary cuts and retain suggestions for explanations, reactions and jokes. Marked or creator-confirmed sequences can support before-and-after recommendations.
+
+### Bug fixes and performance
+
+- Audio export uses the chosen stream ordinal. Waveforms are cached by source revision, stream and time window.
+- Voiceover playback resolves the saved take filename. Deliberate replacement keeps earlier takes.
+
+### Test the update
+
+1. Import a multitrack OBS file, or a picture and separate audio. In Editing Workspace, select the source stream, load its proxy and inspect the waveform. Insert audio on a track, choose its role, and test clip and track gain. Keep source-rights settings enabled only for audio you can export.
+2. Overlap the end of one audio clip with the start of another on a separate lane. Select the outgoing clip, select the incoming clip in the Crossfade control and apply. Save Master Audio settings, build a preview and export. Compare the LUFS and peak readout and listen around the overlap.
+3. In Voiceover Studio, record or import two takes for one block. Preview and switch takes, enter a timeline placement and Undo the change. Build an edited preview with Include matching recorded voiceover enabled.
+4. In Editing Workspace, select a picture clip and use a zoom preset with Animate zoom, or add a clip-edge dip. Save a caption with a burn-in style and position. Render and verify the picture. For a new draft with analyzed commentary, use Split near speech boundary.
+
+### Known limitations
+
+- Several unlabeled streams need manual assignment. Mixed recordings can contain music, game dialogue and other speakers. Speech labels are suggestions.
+- Normalization uses measured integrated loudness and bounded gain with peak limiting. Dense mixes may miss the target. Audio effects and selected music require approved or creator-authorized audio.
+- Voiceover placement is supported inside the current edit. A take that cannot fit stays available for a manual trim or placement change. Advanced automatic narration retiming, true video dissolves and a separate effects library remain open. Creative editing quality remains for creator review.
+
 ## 0.4.0-alpha.3
 
 ### New functionality

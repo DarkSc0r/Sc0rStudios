@@ -41,7 +41,12 @@ def request_job(project_id, action, payload):
         project = core.project(project_id)
         if not any(asset["id"]==payload.get("asset") and asset["kind"] in {"video","audio"} for asset in project["assets"]):
             raise ValueError("Select imported picture or audio")
-        request = {"asset":payload.get("asset"),"at":payload.get("at",0)}
+        source = next(asset for asset in project["assets"] if asset["id"]==payload["asset"])
+        stream = payload.get("stream",0)
+        count = (source.get("media") or {}).get("audio_streams",0)
+        if type(stream) is not int or not 0<=stream<max(1,count):
+            raise ValueError("Select an audio stream present in this source")
+        request = {"asset":payload["asset"],"at":payload.get("at",0),"stream":stream}
     else:
         kind = payload.get("kind")
         draft = cut_drafts.load(project_id,kind)
@@ -112,8 +117,13 @@ def execute(job, payload, progress, stopped):
         source = assets.get(payload["asset"])
         if not source:
             raise ValueError("The imported source is missing")
-        proxy = cut_playback.proxy(source,storage(project_id,"source"),payload["at"],audio_allowed,progress,stopped)
-        peaks = cut_playback.waveform(Path(source["path"]),proxy["start"],proxy["duration"]) if audio_allowed else []
+        stream = payload.get("stream",0)
+        proxy = cut_playback.proxy(source,storage(project_id,"source"),payload["at"],audio_allowed,progress,stopped,stream=stream)
+        peaks = []
+        if audio_allowed and source.get("media",{}).get("audio_streams"):
+            start,duration = proxy["start"],proxy["duration"]
+            peaks = core.file_metadata(Path(source["path"]),f"waveform-v1:{stream}:{start}:{duration}",
+                                       lambda path:cut_playback.waveform(path,start,duration,stream=stream))
         data = {"proxy":proxy["id"],"start":proxy["start"],"duration":proxy["duration"],"peaks":peaks}
     else:
         from . import cut_model, draft_audio, draft_repair, music
@@ -122,6 +132,7 @@ def execute(job, payload, progress, stopped):
         if audio_allowed and payload.get("follow_picture_audio") and not any(
                 track["kind"]=="audio" and track["clips"] for track in cut["tracks"]):
             linked = draft_audio.aligned_stems(project,cut)
+            linked += draft_audio.embedded_tracks(project,cut,{track["role"] for track in linked})
             cut = {**cut,"tracks":[*cut["tracks"],*linked]}
         creator_takes,narration,voice_notes = {},[],[]
         if payload.get("include_narration"):

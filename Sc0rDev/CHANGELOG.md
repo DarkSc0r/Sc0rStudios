@@ -1,5 +1,9 @@
 ## Sc0rDev 0.4 production expansion
 
+## 0.4.0-beta.2
+
+Add an opt-in audio implementation lane with committed contracts, source interface gates, persistent per-stage results, and existing Docker validation. The lane emits local review proposals and keeps the canonical queue and approvals intact.
+
 - Reconcile the imported roadmap against checked-in interfaces and checkpoint evidence.
 - Require stage-specific behavioral validation alongside isolated regression checks for the larger production portfolio.
 - Expose reviewed coverage and distinguish scope exhaustion from waiting for prerequisites or resources.

@@ -23,6 +23,7 @@ def tracks(cut, spans):
         if right-left < fps:
             continue
         label = escape(value,quote=False)
-        vtt.append(f"{timestamp(left,fps,'.')} --> {timestamp(right,fps,'.')}\n{label}")
+        position = " line:12%" if span.get("caption_position")=="top" else ""
+        vtt.append(f"{timestamp(left,fps,'.')} --> {timestamp(right,fps,'.')}{position}\n{label}")
         srt.append(f"{len(srt)+1}\n{timestamp(left,fps,',')} --> {timestamp(right,fps,',')}\n{label}")
     return ("\n\n".join(vtt)+"\n","\n\n".join(srt)+"\n") if srt else None
