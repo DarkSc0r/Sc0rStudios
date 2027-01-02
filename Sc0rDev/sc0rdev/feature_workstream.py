@@ -64,6 +64,10 @@ def watch(root, base, config, *, follow=False, lane="audio"):
                 if status in TERMINAL:
                     report[task["id"]] = {"state":status,"reason":current.get("reason")}
                     continue
+                if current and current.get("baseline")!=revision:
+                    report[task["id"]] = {"state":"Earlier baseline needs review",
+                                          "reason":"The existing task state remains on its original source revision"}
+                    continue
                 if not ready:
                     report[task["id"]] = {"state":"Technical prerequisite"}
                     continue
