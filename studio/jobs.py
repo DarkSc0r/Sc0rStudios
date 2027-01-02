@@ -543,7 +543,9 @@ def _stage(stage: str, project_id: str, progress, should_cancel) -> None:
             plan["warnings"].append("A long episode needs at least two distinct footage events. Add a matching marker log or a commentary track and retry.")
         core.atomic_json(folder / "Analysis" / "plan.json", plan)
         data["production_quality"] = plan["production_quality"]
-        saved_takes = {block.get("candidate_id"):block for block in data.get("voice_blocks",[]) if block.get("recording")}
+        saved_takes = {block["candidate_id"]:block for block in data.get("voice_blocks",[])
+                       if block.get("candidate_id") and (block.get("recording") or block.get("takes")
+                                                        or block.get("timeline_at") is not None)}
         data["voice_blocks"] = core.voice_blocks(plan, core.profile_for(data["series_id"]))
         recording_slots = {slot["candidate_id"]: slot for slot in plan.get("recording_slots", [])}
         for block in data["voice_blocks"]:
@@ -563,8 +565,12 @@ def _stage(stage: str, project_id: str, progress, should_cancel) -> None:
                         "note": "Narrate this moment in your own words. " + " ".join(clip["evidence"])})
         for block in data["voice_blocks"]:
             prior = saved_takes.get(block["candidate_id"])
-            if prior and media.voice_file(data,prior):
-                block.update({key:prior[key] for key in ("recording","duration","takes","active_take","timeline_at","take_undo") if key in prior})
+            if prior:
+                for key in ("takes","timeline_at","take_undo"):
+                    if key in prior:
+                        block[key] = prior[key]
+                if media.voice_file(data,prior):
+                    block.update({key:prior[key] for key in ("recording","duration","active_take") if key in prior})
         editorial.index_clips(data, found)
         data["selected_candidates"] = [s["candidate_id"] for s in plan["segments"]]
         data["warnings"] = list(dict.fromkeys(data.get("warnings", []) + plan["warnings"]))
