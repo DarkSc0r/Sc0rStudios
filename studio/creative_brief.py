@@ -65,7 +65,7 @@ def infer_type(data,objective):
     return {"funny":"highlights","recap":"recap"}.get(mode,"gameplay")
 
 
-def generate(data,candidates,target,preferences,*,style=None):
+def generate(data,candidates,target,preferences,*,style=None,learning=None):
     overridden=validate_overrides(data.get("creative_brief_overrides",{}))
     objective=(data.get("editorial_options") or {}).get("objective","")
     kind=overridden.get("content_type") or infer_type(data,objective)
@@ -105,6 +105,18 @@ def generate(data,candidates,target,preferences,*,style=None):
         "preserve":"Confirmed actions, relevant commentary and creator markers",
         "avoid":"Unverified claims, repetitive downtime and unsupported effects",
     }
+    from . import editorial_knowledge
+    intent = " ".join(str(overridden.get(key,directions[key])) for key in ("purpose","audience","narrative","emotion"))
+    approved = editorial_knowledge.select(learning,kind,intent,data.get("knowledge_editors",[])) if learning else []
+    applied = []
+    for row in approved:
+        key=row["field"]
+        if key in overridden:
+            continue
+        if key in directions:
+            directions[key]=row["value"]
+        applied.append(row)
     return {**directions,**overridden,"content_type":kind,"target":target,
+            "knowledge":editorial_knowledge.approval_snapshot(applied),
             "priorities":normalize(overridden.get("priorities",points)),"style_dna":style or {},
             "evidence_counts":dict(count),"override_fields":sorted(overridden),"version":1}

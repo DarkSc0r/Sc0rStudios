@@ -102,7 +102,13 @@ function editWorkspace(container, project, connectedMoment=null) {
     button("source").disabled = !selection;
     get("source-stream").innerHTML=streamOptions(asset(selection),Number(get("source-stream").value||0));
     get("setup").innerHTML = draft ? '<span class="ed-revision">Saved revision '+esc(draft.revision.slice(0,8))+'</span>'+
-      (kind==="episode" && project.plan?.segments?.length?' <button data-action="apply-plan">Apply latest plan</button>':"") :
+      (kind==="episode" && project.plan?.segments?.length?' <button data-action="apply-plan">Apply latest plan</button>':"")+
+      ' <button data-action="export-timeline">Export timeline JSON</button> '+
+      (draft.experiment?'<button data-action="experiment-preview">Preview experiment</button> '+
+        '<button data-action="experiment-accept">Accept experiment</button> <button data-action="experiment-reject">Reject experiment</button>':
+        '<label>Experiment <select data-ed="treatment"><option value="restrained">Restrained picture</option>'+
+        '<option value="readable-captions">Top ivory captions</option></select></label> '+
+        '<button data-action="experiment-create">Create alternative</button>') :
       (kind!=="episode" ? '<select data-ed="candidate" aria-label="Shorts candidate"><option value="">Blank Short</option>'+
         candidates.map(item=>'<option value="'+esc(item.id)+'">'+esc((item.short_rank?"#"+item.short_rank+" ":"")+item.label)+'</option>').join("")+
         '</select> <label><input data-ed="native" type="checkbox" checked> Prefer aligned vertical source</label> ' : "")+
@@ -137,7 +143,9 @@ function editWorkspace(container, project, connectedMoment=null) {
       '</select></label><label>On-screen callout <input maxlength="100" data-ed="callout" value="'+
       esc(clip.callout||"")+'"></label><label><input type="checkbox" data-ed="animate-zoom" '+(clip.animate_zoom?'checked':'')+
       '> Animate zoom</label><label><input type="checkbox" data-ed="dip" '+(clip.dip?'checked':'')+
-      '> Dip to black at clip edges</label><button data-action="picture-treatment">Apply picture treatment</button>';
+      '> Dip to black at clip edges</label><button data-action="picture-treatment">Apply picture treatment</button>'+
+      field("dissolve","Dissolve from preceding clip (frames)",clip.dissolve??0,0,fps())+
+      '<button data-action="dissolve">Apply dissolve</button>';
   }
   function drawInspector() {
     const track = selectedTrack(), clip = selectedClip();
@@ -160,7 +168,7 @@ function editWorkspace(container, project, connectedMoment=null) {
         field("gain","Track gain (dB)",track.gain_db ?? 0,-60,12)+'<button data-action="gain">Set gain</button><button data-action="align">Align and insert OBS stem</button>' : "")+
       (clip ? '<p class="ed-clip-name">'+esc(name(asset(clip.asset)))+'</p>'+
         (track.kind==="picture"?'<label>On-screen caption <input data-ed="caption" maxlength="140" value="'+esc(clip.caption || "")+'"></label><label>Caption in export <select data-ed="caption-style">'+
-          ["sidecar","ivory","amber"].map(style=>'<option value="'+style+'" '+(style===(clip.caption_style||"sidecar")?'selected':'')+
+          ["sidecar","ivory","amber"].map(style=>'<option value="'+style+'" '+(style===(clip.caption_style||draft?.cut.caption_default||"sidecar")?'selected':'')+
           '>'+({sidecar:"Sidecar only",ivory:"Burn in ivory",amber:"Burn in amber"})[style]+'</option>').join("")+
           '</select></label><label>Caption position <select data-ed="caption-position"><option value="bottom">Bottom</option><option value="top" '+
           (clip.caption_position==="top"?'selected':'')+'>Top</option></select></label><button data-action="caption">Save caption</button>'+treatment(clip):"")+field("at","Timeline start (frame)",clip.at)+field("in","Source in (frame)",clip.in)+field("out","Source out (exclusive frame)",clip.out)+
@@ -199,8 +207,8 @@ function editWorkspace(container, project, connectedMoment=null) {
     catch (error) { status(error.message,true); }
     finally { working=false;root.removeAttribute("aria-busy"); }
   }
-  async function save(action, command, blank=false) {
-    draft = await post(draftPath(),{action,revision:draft?.revision ?? null,command,blank,
+  async function save(action, command, blank=false, extra={}) {
+    draft = await post(draftPath(),{action,revision:draft?.revision ?? null,command,blank,...extra,
       native:get("native")?.checked || false,candidate_id:get("candidate")?.value || null});
     if (!selectedTrack()) trackId = tracks()[0]?.id;
     seek(cursor);changedPreview();draw();
@@ -237,7 +245,8 @@ function editWorkspace(container, project, connectedMoment=null) {
     if (!info) return;
     windowInfo={...info,asset:selection,stream};sourceOffset=at-info.start;
     source.src=info.url;
-    get("source-label").textContent=name(asset(selection));
+    get("source-label").textContent=name(asset(selection))+
+      (info.peaks?.length && info.has_signal===false?" · No signal in this window":"");
     const waveform=get("waveform");
     const peaks=info.peaks || [];
     waveform.toggleAttribute("hidden",!peaks.length);
@@ -361,6 +370,15 @@ function editWorkspace(container, project, connectedMoment=null) {
         const [incoming_track,incoming_id]=get("incoming").value.split(":");
         return edit(action,{incoming_track,incoming_id});
       }
+      if(action==="dissolve")return edit(action,{frames:value("dissolve")});
+      if(action==="export-timeline"){
+        const href=URL.createObjectURL(new Blob([JSON.stringify({cut:draft.cut},null,2)],{type:"application/json"}));
+        const link=document.createElement("a");link.href=href;link.download=kind+"-timeline.json";link.click();
+        setTimeout(()=>URL.revokeObjectURL(href),1000);return;
+      }
+      if(action==="experiment-create")return save(action,undefined,false,{treatment:get("treatment").value});
+      if(action==="experiment-accept" || action==="experiment-reject")
+        return save(action,undefined,false,{experiment:draft.experiment.id});
       if(action==="caption")return edit(action,{text:get("caption").value.trim(),
         style:get("caption-style").value,position:get("caption-position").value});
       if(action==="picture-treatment")return edit(action,{rate:value("rate"),zoom:value("clip-zoom"),callout:get("callout").value.trim(),
@@ -370,9 +388,11 @@ function editWorkspace(container, project, connectedMoment=null) {
       if(action==="trim")return edit(action,{in:value("in"),out:value("out"),at:value("at")});
       if(action==="split" || action==="speech-split")return edit(action,{at:cursor,new_id:slug("clip")});
       if(action==="remove" || action==="ripple-delete")return edit(action);
-      if(action==="preview" || action==="export"){
+      if(action==="preview" || action==="export" || action==="experiment-preview"){
+        const experimental=action==="experiment-preview";
         clearTimeout(rebuild);
-        const info=await renderJob(action==="preview"?"draft_preview":"draft_export",{kind,revision:draft.revision,
+        const info=await renderJob(action==="export"?"draft_export":"draft_preview",{kind,revision:draft.revision,
+          ...(experimental?{experiment:draft.experiment.id}:{}),
           follow_picture_audio:get("stems").checked,mix_approved_music:get("music").checked,portrait_crop:get("crop").checked,
           include_narration:get("narration").checked});
         if(!info)return;
@@ -389,14 +409,14 @@ function editWorkspace(container, project, connectedMoment=null) {
             number(mix.true_peak_dbtp,"dBTP")+(warnings.length?" · "+warnings.join(" · "):"");
         }
         const captionsUrl=info.url.replace("/workspace-media/","/workspace-captions/");
-        if(action==="preview"){
+        if(action!=="export"){
           program.querySelector("track")?.remove();
           if(info.qa?.captions){
             const captions=document.createElement("track");
             captions.kind="captions";captions.label="Draft captions";captions.srclang="en";
             captions.src=captionsUrl+"/vtt";captions.default=true;program.append(captions);
           }
-          program.src=info.url;get("program-label").textContent="Revision "+info.revision.slice(0,8);
+          program.src=info.url;get("program-label").textContent=experimental?"Experiment preview":"Revision "+info.revision.slice(0,8);
         }
         else{
           const link=document.createElement("a");link.href=info.url;link.download=kind+"-edited.mp4";link.textContent="Download edited MP4";
@@ -411,7 +431,7 @@ function editWorkspace(container, project, connectedMoment=null) {
         if(info.qa?.automatic_repair_frames)warnings.push("Removed "+
           (info.qa.automatic_repair_frames/fps()).toFixed(1)+" s of frozen footage · Undo available");
         if(info.qa?.music_credit) warnings.push("Music credit · "+info.qa.music_credit);
-        status((action==="preview"?"Program preview ready":"Edited render ready")+" · "+position(total())+
+        status((experimental?"Experiment preview ready":action==="preview"?"Program preview ready":"Edited render ready")+" · "+position(total())+
           (warnings.length?" · "+warnings.join(" · "):""));
       }
     });

@@ -1,5 +1,13 @@
 # Dark Sc0r Studio development status
 
+## Editorial Learning and Style DNA
+
+Studio 0.6.0-alpha.1 adds revisioned local editorial knowledge, explicit approval, per-editor references, context-specific selection, and source provenance in the Creative Brief. Trial edits and the original cut occupy separate draft state, and accepting a trial uses the existing undoable revision path. Reference fixtures distinguish hard measurements from scene-change estimates. Production recordings were not used for validation.
+
+Of eight prior audio scopes, four reached local review. The validated waveform signal distinction and true-peak warning were integrated. The proposed stem patch touched the wrong file region and did not bound the embedded stream. That behavior was implemented and tested against individual stream metadata. The proposed narration placement check could dereference a missing shot and reject valid explicit placements. It remains outside the release. Prior failures and repair budgets are preserved.
+
+Sc0rDev's Style DNA lane reuses pinned scopes, detached worktrees and the existing Docker validation. It includes editorial search, reference observations, profile metrics, narration fitting, dissolve diagnostics and experiment comparison. Canonical roadmap-wide decomposition and replenishment remain open. The Pillow stable-release hold remains active.
+
 ## Professional audio and editing alpha
 
 Studio 0.5.0-alpha.1 extends the established draft model and export worker. Launcher remains separately versioned. Sc0rDev 0.4.0-beta.2 adds a reviewed audio workstream that reads a pinned catalog, uses the existing detached worktree runner, rechecks source interface readiness, preserves exhausted budgets and advances through independent work. Passing outputs stay review-only. The canonical roadmap authorization remains intact and its exhausted catalog is a separate bottleneck.

@@ -1,4 +1,6 @@
 """Autosave isolated episode and Short drafts with persistent undo and redo."""
+from copy import deepcopy
+import hashlib
 import json
 import uuid
 
@@ -62,12 +64,49 @@ def _state(primary, backup):
     return None,False
 
 
+def cut_identity(cut):
+    return hashlib.sha256(json.dumps(cut,sort_keys=True).encode()).hexdigest()
+
+
+def experiment_cut(cut, treatment, assets):
+    alternative = deepcopy(cut)
+    for track in alternative["tracks"]:
+        if track["kind"]!="picture" or track.get("locked"):
+            continue
+        for clip in track["clips"]:
+            if treatment=="restrained":
+                for key in ("zoom","animate_zoom","dip","dissolve","callout"):
+                    clip.pop(key,None)
+            elif treatment=="readable-captions" and clip.get("caption"):
+                clip.update(caption_position="top",caption_style="ivory")
+    if alternative==cut:
+        raise ValueError("This treatment would leave the draft unchanged")
+    alternative.pop("automatic",None)
+    return cut_model.validate(alternative,assets)
+
+
+def edit_evidence(action, command, before, after):
+    command = command or {}
+    def find(cut):
+        return next((clip for track in cut.get("tracks",[]) for clip in track["clips"]
+                     if command.get("id")==clip["id"]),None)
+    def describe(clip):
+        return {key:clip[key] for key in ("asset","in","out","at","caption","zoom","dip","dissolve","gain_db","stream")
+                if key in clip} if clip else None
+    return {"id":uuid.uuid4().hex,"action":command.get("action",action),"track":command.get("track"),
+            "before":describe(find(before)),"after":describe(find(after)),
+            "settings":{key:command[key] for key in ("role","gain_db","master_gain_db","normalize_lufs","style",
+                                                    "position","value","fade_in","fade_out","frames") if key in command},
+            "at":core.now()}
+
+
 def _projection(state, recovered):
     cursor = state["cursor"]
     cut = state["history"][cursor]
     return {"revision":state["revision"],"cut":cut,"updated":state["updated"],
             "can_undo":cursor>0,"can_redo":cursor+1<len(state["history"]),"recovered":recovered,
-            "review":cut_model.draft_review(cut)}
+            "review":cut_model.draft_review(cut),"changes":state.get("changes",[]),
+            "experiment":state.get("experiment")}
 
 
 def load(project_id, kind):
@@ -98,6 +137,9 @@ def update(project_id, kind, request, *, automatic=False, repaired=None):
         primary,backup = _paths(root,kind)
         prior,recovered = _state(primary,backup)
         action = request.get("action")
+        experiment = prior.get("experiment") if prior else None
+        changes = prior.get("changes",[]) if prior else []
+        before = prior["history"][prior["cursor"]] if prior else {}
         revision = request.get("revision")
         if revision != (prior["revision"] if prior else None):
             raise DraftConflict("Draft changed. Reload the latest revision and retry.")
@@ -131,7 +173,29 @@ def update(project_id, kind, request, *, automatic=False, repaired=None):
         else:
             history = list(prior["history"])
             cursor = prior["cursor"]
-            if action in ("undo","redo"):
+            if action=="experiment-create":
+                if experiment is not None:
+                    raise ValueError("Accept or reject the current experiment first")
+                treatment=request.get("treatment")
+                if treatment not in {"restrained","readable-captions"}:
+                    raise ValueError("Choose an available editing experiment")
+                alternative=experiment_cut(history[cursor],treatment,assets)
+                experiment={"id":uuid.uuid4().hex,"treatment":treatment,"base":cut_identity(history[cursor]),
+                            "cut":alternative,"created":core.now()}
+            elif action in {"experiment-accept","experiment-reject"}:
+                if not experiment or experiment["id"]!=request.get("experiment"):
+                    raise ValueError("Reload the current experiment before reviewing it")
+                if action=="experiment-accept":
+                    if experiment["base"]!=cut_identity(history[cursor]):
+                        raise DraftConflict("The original draft changed. Reject this experiment and create a new one.")
+                    new=cut_model.validate(experiment["cut"],assets)
+                    history=(history[:cursor+1]+[new])[-HISTORY_LIMIT:]
+                    cursor=len(history)-1
+                decision=edit_evidence(action,None,{}, {})
+                decision["treatment"]=experiment["treatment"]
+                changes=[*changes,decision][-100:]
+                experiment=None
+            elif action in ("undo","redo"):
                 cursor += -1 if action=="undo" else 1
                 if not 0<=cursor<len(history):
                     raise ValueError("No revision in that direction")
@@ -155,8 +219,10 @@ def update(project_id, kind, request, *, automatic=False, repaired=None):
                 cursor = len(history)-1
             else:
                 raise ValueError("Use an edit command, undo or redo")
+        if before and action in {"edit","apply-plan","apply-connected-events","undo","redo"}:
+            changes=[*changes,edit_evidence(action,request.get("command"),before,history[cursor])][-100:]
         state = {"version":1,"revision":uuid.uuid4().hex,"updated":core.now(),
-                 "history":history,"cursor":cursor}
+                 "history":history,"cursor":cursor,"changes":changes,"experiment":experiment}
         if prior is not None and not recovered:
             core.atomic_json(backup,prior)
         core.atomic_json(primary,state)

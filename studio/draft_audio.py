@@ -2,7 +2,7 @@
 import math
 import re
 
-from . import core, cut_playback, media
+from . import core, cut_model, cut_playback, media
 
 
 def source_streams(asset):
@@ -22,6 +22,7 @@ def source_streams(asset):
 
 
 def embedded_tracks(project,cut,excluded):
+    fps = cut["fps"]
     sources = {asset["id"]:asset for asset in project["assets"]}
     spans,_ = cut_playback.picture_spans(cut)
     tracks = {}
@@ -37,9 +38,17 @@ def embedded_tracks(project,cut,excluded):
             if role in seen:
                 continue
             seen.add(role)
+            source = sources[span["asset"]]
+            metadata = (source.get("media") or {}).get("audio_tracks",[])
+            track_duration = next((row.get("duration") for row in metadata if row["ordinal"]==stream["ordinal"]),None)
+            stop = span["source"]+span["end"]-span["start"]
+            if type(track_duration) in (int,float) and math.isfinite(track_duration) and track_duration>0:
+                stop = min(stop,math.floor(track_duration*fps))
+            if stop<=span["source"]:
+                continue
             track = tracks.setdefault(role,{"id":"embedded-"+role,"kind":"audio","role":role,"clips":[]})
             track["clips"].append({"id":f"embedded-{role}-{index}","asset":span["asset"],"stream":stream["ordinal"],
-                                  "at":span["start"],"in":span["source"],"out":span["source"]+span["end"]-span["start"]})
+                                  "at":span["start"],"in":span["source"],"out":stop})
     return list(tracks.values())
 
 
@@ -102,14 +111,19 @@ def creator_narration(project,cut):
         span = max(matching,key=lambda item:item["end"]-item["start"],default=None)
         at = round(explicit*fps) if explicit is not None else span["start"]+fps//5
         end = timeline_end if explicit is not None else span["end"]
-        if not info.get("audio_streams") or frames<1 or frames>end-at:
+        room = end-at
+        if not info.get("audio_streams") or frames<1 or room<1 or frames/room>1.10:
             warnings.append("A recorded take no longer fits its visible shot. Extend the shot or record a shorter take.")
             continue
-        if any(at < clip["at"]+clip["out"] and clip["at"] < at+frames for clip in clips):
+        occupy = min(frames,room)
+        if any(at < cut_model._bounds(clip)[1] and clip["at"] < at+occupy for clip in clips):
             warnings.append("Two narration takes overlap. Move one take before rendering.")
             continue
         key = f"creator-voice-{index}"
         inputs[key] = {"id":key,"path":str(recording),"kind":"audio","media":info}
-        clips.append({"id":key,"asset":key,"at":at,"in":0,"out":frames,"creator_voice":True})
+        clips.append({"id":key,"asset":key,"at":at,"in":0,"out":frames,"creator_voice":True,
+                      **({"voice_tempo":frames/room} if frames>room else {})})
+        if frames>room:
+            warnings.append("A narration take used pitch-preserving fitting within 10% of its recorded pace.")
     track = [{"id":"creator-narration","kind":"audio","role":"narration","clips":clips}] if clips else []
     return inputs,track,list(dict.fromkeys(warnings))

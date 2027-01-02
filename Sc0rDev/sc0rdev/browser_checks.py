@@ -23,6 +23,10 @@ with sync_playwright() as pw:
     preference_failure = [False]
     draft_payloads = []
     link_payloads = []
+    knowledge_rows = [{"id":"row","field":"pacing","value":"Keep enough time for an explanation",
+                       "status":"suggested","editor":None,"content_types":["tutorial"],"context":"",
+                       "source":{"kind":"creator"},"confidence":"creator supplied"}]
+    knowledge_revision = [0]
     script = (web/"app.js").read_text(encoding="utf8")
     explicit_picker = "No files selected" in script
     page.on("pageerror",lambda err: errors.append(str(err)))
@@ -48,6 +52,15 @@ with sync_playwright() as pw:
     def review_routes(request):
         url = urlsplit(request.request.url)
         if url.hostname == "studio.test":
+            if url.path == "/api/editorial-knowledge":
+                if request.request.method=="POST":
+                    body=request.request.post_data_json
+                    assert body["revision"]==knowledge_revision[0] and body["id"]=="row"
+                    knowledge_rows[0]["status"]=body["status"]
+                    knowledge_revision[0]+=1
+                request.fulfill(json={"entries":knowledge_rows,"revision":knowledge_revision[0],
+                                      "editors":[],"changes":[],"applied":[]})
+                return
             if url.path == "/api/projects/fixture/connected-events":
                 payload = request.request.post_data_json
                 link_payloads.append(payload)
@@ -239,6 +252,15 @@ with sync_playwright() as pw:
         expect(page.get_by_role("heading",name="First cut")).to_be_visible()
         expect(page.locator("video").first).to_have_attribute("src","/files/fixture/Rough/rough-preview.mp4")
         print("Evidence failure, rejection list, retry action and first-cut player passed.")
+
+    if "function styleDNAView(" in script:
+        nav.get_by_role("button",name="Style DNA").click()
+        expect(page.get_by_role("heading",name="Editorial knowledge")).to_be_visible()
+        expect(page.get_by_text("Keep enough time for an explanation",exact=False)).to_be_visible()
+        page.get_by_role("button",name="Approve",exact=True).click()
+        expect(page.get_by_text("approved · Creator",exact=False)).to_be_visible()
+        print("Style DNA workspace loaded and saved a reviewed knowledge entry.")
+        nav.get_by_role("button",name="Episodes").click()
 
     if "function connectedEvents(" in script:
         original_link = {"from":"plan","to":"build","kind":"objective to action","shared_subjects":["refinery"],

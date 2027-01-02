@@ -1,5 +1,9 @@
 ## Sc0rDev 0.4 production expansion
 
+## 0.4.0-beta.3
+
+Use the same persistent isolated workstream runner for bounded Style DNA, reference, timeline and audio follow-up proposals. Existing approval records and attempts stay in their original lanes.
+
 ## 0.4.0-beta.2
 
 Add an opt-in audio implementation lane with committed contracts, source interface gates, persistent per-stage results, and existing Docker validation. The lane emits local review proposals and keeps the canonical queue and approvals intact.

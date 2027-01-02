@@ -28,6 +28,8 @@ def _identifier(value):
 def _bounds(clip):
     source=clip["out"]-clip["in"]
     rate=clip.get("rate",1)
+    if clip.get("voice_tempo"):
+        return clip["at"],clip["at"]+round(source/clip["voice_tempo"])
     return clip["at"],clip["at"]+(source+rate-1)//rate
 
 
@@ -40,6 +42,8 @@ def validate(cut, assets):
     fps = cut.get("fps")
     if type(fps) is not int or fps not in FRAME_RATES:
         raise ValueError("Use a supported integer timeline rate")
+    if cut.get("caption_default","sidecar") not in {"sidecar","ivory","amber"}:
+        raise ValueError("Choose a supported default caption style")
     master = cut.get("master_gain_db",0)
     target = cut.get("normalize_lufs")
     if not valid_gain(master) or target is not None and (
@@ -104,6 +108,15 @@ def validate(cut, assets):
             callout=clip.get("callout","")
             if not isinstance(callout,str) or len(callout)>100 or any(ord(char)<32 for char in callout):
                 raise ValueError("Use a one-line callout of up to 100 characters")
+            transition = clip.get("dissolve",0)
+            if type(transition) is not int or not 0<=transition<=fps or transition and (
+                    kind!="picture" or transition>=clip["out"]-clip["in"]
+                    or rate!=1 or clip.get("dip") or clip.get("animate_zoom")):
+                raise ValueError("Use up to one second of available dissolve handles on an unretimed picture clip")
+            tempo = clip.get("voice_tempo")
+            if tempo is not None and (not clip.get("creator_voice") or kind!="audio" or
+                    type(tempo) not in (int,float) or not 1<=tempo<=1.10):
+                raise ValueError("Only creator narration may use bounded fitting")
             if kind=="audio" and (rate!=1 or zoom!=100 or callout or clip.get("animate_zoom") or clip.get("dip")):
                 raise ValueError("Picture treatments require a picture clip")
             if clip.get("caption_style","sidecar") not in ("sidecar","ivory","amber") or clip.get(
@@ -198,6 +211,10 @@ def execute(cut, command, assets):
             earlier["at"] = _bounds(later)[1]+gap
         elif action=="trim":
             clip.update({key:command.get(key,clip[key]) for key in ("in","out","at")})
+        elif action=="dissolve":
+            if track["kind"]!="picture":
+                raise ValueError("Select a picture clip")
+            clip["dissolve"] = command.get("frames")
         elif action=="picture-treatment":
             if track["kind"]!="picture":
                 raise ValueError("Select a picture clip")
@@ -222,7 +239,7 @@ def execute(cut, command, assets):
             clip["at"]+=delta
         elif action=="caption":
             clip["caption"] = command.get("text")
-            clip["caption_style"] = command.get("style","sidecar")
+            clip["caption_style"] = command.get("style",updated.get("caption_default","sidecar"))
             clip["caption_position"] = command.get("position","bottom")
         elif action=="fades":
             clip.update(fade_in=command.get("fade_in",0),fade_out=command.get("fade_out",0))
@@ -300,6 +317,9 @@ def from_episode(plan, assets, fps):
                       "in":start,"out":start+end-at,"at":at,
                       **({"candidate_id":segment["candidate_id"]} if segment.get("candidate_id") else {}),
                       **({"speech_frames":speech} if speech else {}),
+                      **({"zoom":segment["zoom"]} if segment.get("zoom") else {}),
                       **({"preserve_hold":True} if speech or any(isinstance(note,str) and note.startswith("Transcript:")
                                                        for note in segment.get("evidence",[])) else {})})
-    return validate({"fps":fps,"tracks":[{"id":"picture","kind":"picture","clips":clips}]},assets)
+    settings = (plan or {}).get("learned_cut_settings",{})
+    return validate({"fps":fps,"tracks":[{"id":"picture","kind":"picture","clips":clips}],
+                     **{key:settings[key] for key in ("caption_default","duck_music") if key in settings}},assets)

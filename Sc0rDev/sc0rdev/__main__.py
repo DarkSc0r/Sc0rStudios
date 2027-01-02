@@ -23,9 +23,10 @@ def main():
     parser.add_argument("--state",type=Path,default=Path(__file__).resolve().parents[1]/"runs")
     subs = parser.add_subparsers(dest="action",required=True)
     subs.add_parser("models")
-    feature = subs.add_parser("audio-workstream")
-    feature.add_argument("--repo",type=Path,required=True)
-    feature.add_argument("--watch",action="store_true")
+    for lane in ("audio","style"):
+        feature = subs.add_parser(lane+"-workstream")
+        feature.add_argument("--repo",type=Path,required=True)
+        feature.add_argument("--watch",action="store_true")
     auto = subs.add_parser("autonomous")
     auto.add_argument("operation",choices=("plan","authorize-policy","authorize-standing","record-readiness","start"))
     auto.add_argument("--repo",type=Path)
@@ -86,8 +87,8 @@ def main():
             print(json.dumps({name:round(item["size"]/1e9,2) for name,item in provider.models().items()},indent=2))
             return 0
         base = args.state.resolve()
-        if args.action == "audio-workstream":
-            feature_workstream.watch(args.repo,base,cfg,follow=args.watch)
+        if args.action in {"audio-workstream","style-workstream"}:
+            feature_workstream.watch(args.repo,base,cfg,follow=args.watch,lane=args.action.split("-")[0])
             return 0
         if args.action == "autonomous":
             if args.operation == "plan":

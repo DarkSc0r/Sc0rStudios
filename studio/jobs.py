@@ -56,7 +56,7 @@ def _update(job_id: str, **fields) -> None:
         db.commit()
 
 
-TASKS = {"import", "music_import", "script", "draft_preview", "draft_export", "source_proxy"}
+TASKS = {"import", "music_import", "script", "draft_preview", "draft_export", "source_proxy", "style_reference"}
 ACTIVE = {"running", "queued", "waiting_for_resources", "pausing", "cancelling"}
 
 
@@ -168,12 +168,16 @@ def _task_worker(job_id, cancel, pause):
             message = f"Imported {len(result['assets'])-initial} file reference(s)"
         elif action == "music_import":
             message = music.import_tracks(payload, progress)
-        elif action in {"draft_preview","draft_export","source_proxy"}:
+        elif action in {"draft_preview","draft_export","source_proxy","style_reference"}:
             from . import workspace_render
             while not _production_slot.acquire(timeout=.25):
                 progress(0, "Waiting for production slot")
             try:
-                message = workspace_render.execute(job,payload,progress,stopped)
+                if action=="style_reference":
+                    from . import style_learning
+                    message = style_learning.run_reference(job["project_id"],payload,progress,stopped)
+                else:
+                    message = workspace_render.execute(job,payload,progress,stopped)
             finally:
                 _production_slot.release()
         else:

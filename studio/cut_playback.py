@@ -40,7 +40,7 @@ def picture_spans(cut):
         callout=clip.get("callout","") if clip else ""
         source = clip["in"]+(left-clip["at"])*rate if clip else 0
         asset = clip["asset"] if clip else None
-        motion = bool(clip and (clip.get("animate_zoom") or clip.get("dip")))
+        motion = bool(clip and (clip.get("animate_zoom") or clip.get("dip") or clip.get("dissolve")))
         if spans and not motion and not spans[-1].get("motion") and rate==1 and zoom==100 and not callout and not spans[-1].get("rate") and not spans[-1].get("zoom") and not spans[-1].get("callout") and asset==spans[-1]["asset"] and (clip is None or not clip.get("caption")) and (
                 asset is None or not spans[-1].get("caption")) and (
                 clip is None or spans[-1].get("candidate_id")==clip.get("candidate_id")) and (asset is None or
@@ -54,10 +54,32 @@ def picture_spans(cut):
                               "effect_at":left-clip["at"],"effect_length":cut_model._bounds(clip)[1]-clip["at"]}
                              if motion else {}),
                           **({"callout":callout} if callout else {}),
+                          **({"dissolve":clip["dissolve"]} if clip and clip.get("dissolve") and left==clip["at"] else {}),
                           **({"caption":clip["caption"],"caption_style":clip.get("caption_style","sidecar"),
                               "caption_position":clip.get("caption_position","bottom")} if clip and clip.get("caption") else {}),
                           **({"candidate_id":clip["candidate_id"]} if clip and clip.get("candidate_id") else {})})
     return spans,duration
+
+
+def dissolve_spans(spans, assets, fps):
+    result = []
+    for span in spans:
+        count=span.get("dissolve",0)
+        if count:
+            prior=result[-1] if result else None
+            if (not prior or not prior["asset"] or prior["end"]!=span["start"] or
+                    prior.get("rate",1)!=1 or prior.get("motion") or prior.get("zoom") or prior.get("caption")
+                    or prior.get("callout") or span.get("zoom") or count>=span["end"]-span["start"]):
+                raise ValueError("A dissolve needs adjacent plain picture ranges and a full incoming handle")
+            handle=prior["source"]+prior["end"]-prior["start"]
+            if handle+count>cut_model.frame_count(assets[prior["asset"]]["media"]["duration"],fps):
+                raise ValueError("The outgoing source needs more footage after its trimmed end")
+            result.append({**span,"end":span["start"]+count,"blend_asset":prior["asset"],"blend_source":handle})
+            result.append({**span,"start":span["start"]+count,"source":span["source"]+count,
+                           "dissolve":0,"motion":False})
+        else:
+            result.append(span)
+    return result
 
 
 def audible_clips(cut, audio_allowed, creator_takes=()):
@@ -91,10 +113,14 @@ def _audio_args(clips, paths, fps, duration, roles=None, duck=True):
     voice, bed = [], []
     output_range=f"apad,atrim=duration={duration:.8f}"
     for i,(gain,clip) in enumerate(clips,1):
-        length = (clip["out"]-clip["in"])/fps
-        args += ["-ss",clip["in"]/fps,"-t",length,"-i",paths[clip["asset"]]]
+        source_length = (clip["out"]-clip["in"])/fps
+        length = (cut_model._bounds(clip)[1]-clip["at"])/fps
+        args += ["-ss",clip["in"]/fps,"-t",source_length,"-i",paths[clip["asset"]]]
         chain = [f"[{i}:a:{clip.get('stream',0)}]aresample=48000","aformat=channel_layouts=stereo",
-                 f"volume={gain+clip.get('gain_db',0)}dB",f"atrim=duration={length:.8f}","asetpts=PTS-STARTPTS"]
+                 f"volume={gain+clip.get('gain_db',0)}dB"]
+        if clip.get("voice_tempo"):
+            chain.extend([f"atempo={clip['voice_tempo']:.8f}","apad"])
+        chain.extend([f"atrim=duration={length:.8f}","asetpts=PTS-STARTPTS"])
         if clip.get("creator_voice"):
             chain.append("acompressor=threshold=0.12:ratio=2:attack=15:release=180:makeup=1.5")
         if clip.get("fade_in"):
@@ -137,8 +163,9 @@ def audio_measure(path):
     peak = re.findall(r"^\s*Peak:\s*(-?\d+(?:\.\d+)?) dBFS",result.stderr,re.MULTILINE)
     lufs = float(loudness[-1]) if loudness and not result.returncode else None
     dbtp = float(peak[-1]) if peak and not result.returncode else None
+    warning = "near full scale" if (dbtp is not None and dbtp >= -0.5) else None
     return {"integrated_lufs":lufs if lufs is not None and lufs>-69.9 else None,
-            "true_peak_dbtp":dbtp}
+            "true_peak_dbtp":dbtp, "warning": warning}
 
 
 def render(cut, assets, folder, *, preview, audio_allowed, progress, stopped, music_project=None, creator_takes=(), record_music_usage=True):
@@ -151,7 +178,9 @@ def render(cut, assets, folder, *, preview, audio_allowed, progress, stopped, mu
     clips = audible_clips(cut,audio_allowed,creator_takes)
     if len(clips)>AUDIO_LIMIT:
         raise ValueError(f"This render adapter supports up to {AUDIO_LIMIT} audible clips")
-    ids = {span["asset"] for span in spans if span["asset"]} | {clip["asset"] for _,clip in clips}
+    picture_spans_for_render = dissolve_spans(spans,assets,fps)
+    ids = ({span["asset"] for span in spans if span["asset"]} | {clip["asset"] for _,clip in clips}
+           | {span["blend_asset"] for span in picture_spans_for_render if "blend_asset" in span})
     paths = {key:source_path(assets[key]) for key in ids}
     stamps = {key:_stamp(path) for key,path in paths.items()}
     duration = frames/fps
@@ -160,7 +189,7 @@ def render(cut, assets, folder, *, preview, audio_allowed, progress, stopped, mu
     with tempfile.TemporaryDirectory(prefix="draft-work-",dir=folder) as work:
         temp = Path(work)
         pieces = []
-        for i,span in enumerate(spans):
+        for i,span in enumerate(picture_spans_for_render):
             n = span["end"]-span["start"]
             path = paths.get(span["asset"])
             piece = temp/f"picture-{i:04d}.mp4"
@@ -202,9 +231,19 @@ def render(cut, assets, folder, *, preview, audio_allowed, progress, stopped, mu
                 y = "h/12" if span["caption_position"]=="top" else "h-th-h/12"
                 video_filter+=(f",drawtext=textfile={textfile}:expansion=none:fontsize=h/34:fontcolor={color}:"
                                f"box=1:boxcolor=0x000000B8:boxborderw=8:x=(w-tw)/2:y={y}:enable='lt(t,6)'")
-            media.ffmpeg([*args,"-an","-vf",video_filter,"-frames:v",n,
+            if "blend_asset" in span:
+                outgoing = paths[span["blend_asset"]]
+                plain = media._video_filter(*size,fps,extra=1/fps)
+                args = args[:-2]+_video_args(outgoing,span["blend_source"],n,size,fps)[:-2]
+                curve=f"min(1,(N-1)/{max(n-1,1)})"
+                graph=(f"[1:v]{plain},setpts=PTS-STARTPTS[a];[0:v]{video_filter},setpts=PTS-STARTPTS[b];"
+                       f"[a][b]blend=all_expr='A*(1-{curve})+B*{curve}':shortest=1[v]")
+                filters = ["-filter_complex_threads","1","-filter_complex",graph,"-map","[v]"]
+            else:
+                filters = ["-vf",video_filter]
+            media.ffmpeg([*args,"-an",*filters,"-frames:v",n,
                           "-c:v","libx264","-threads","2","-preset","ultrafast","-crf","23",piece],
-                         piece,n/fps,lambda value,_:progress(.70*(i+value)/len(spans),"Rendering draft picture"),stopped,
+                         piece,n/fps,lambda value,_:progress(.70*(i+value)/len(picture_spans_for_render),"Rendering draft picture"),stopped,
                          working_directory=temp if span.get("callout") or burned else None)
             pieces.append(piece)
         picture = temp/"picture.mp4"
@@ -269,6 +308,8 @@ def render(cut, assets, folder, *, preview, audio_allowed, progress, stopped, mu
         peak = report["audio_mix"]["true_peak_dbtp"]
         if peak is not None and peak>=0:
             report["technical_warnings"].append("Measured true peak reaches or exceeds digital full scale")
+        elif report["audio_mix"]["warning"]:
+            report["technical_warnings"].append("Measured true peak is near digital full scale")
         report["music_credit"] = music_project.get("music_credit") if music_project else None
         from . import draft_captions
         captions = draft_captions.tracks(cut,spans)

@@ -1,0 +1,73 @@
+[
+  {
+    "id": "style06-search-terms",
+    "file": "studio/editorial_knowledge.py",
+    "objective": "Search multilingual text with Unicode-compatible normalization while preserving exact editor and status filtering. Keep existing result order.",
+    "anchor": "def search",
+    "acceptance": "unicodedata",
+    "context": [
+      "studio/editorial_knowledge.py"
+    ]
+  },
+  {
+    "id": "style06-timeline-audio-window",
+    "file": "studio/style_learning.py",
+    "objective": "Report earliest audible timeline position per observed audio role. Muted and non-solo tracks are excluded from the audible metric without removing raw track observations.",
+    "anchor": "def observed_timeline",
+    "acceptance": "audible_first_seconds",
+    "context": [
+      "studio/style_learning.py",
+      "studio/cut_model.py"
+    ]
+  },
+  {
+    "id": "style06-observed-reference-gaps",
+    "file": "studio/style_learning.py",
+    "objective": "Report unclassified gaps in scene-change sampling explicitly, leaving existing measured timings and coverage alone.",
+    "anchor": "def video_observations",
+    "acceptance": "uninspected_seconds",
+    "context": [
+      "studio/style_learning.py"
+    ]
+  },
+  {
+    "id": "style06-profile-heterogeneous-metrics",
+    "file": "studio/style_import.py",
+    "objective": "In profile combinations tolerate missing optional legacy metrics without inventing zero values. Preserve explicit profile confirmation and shared preferences.",
+    "anchor": "def combine_profiles",
+    "acceptance": "measurement_counts",
+    "context": [
+      "studio/style_import.py"
+    ]
+  },
+  {
+    "id": "style06-narration-fit-clock",
+    "file": "studio/draft_audio.py",
+    "objective": "Return an explicit warning when a recorded take crosses the end of its selected timeline region. Preserve existing 10% fitting, audible range and approval behavior.",
+    "anchor": "voice_tempo",
+    "acceptance": "available timeline region",
+    "context": [
+      "studio/draft_audio.py"
+    ]
+  },
+  {
+    "id": "style06-draft-dissolve-duration",
+    "file": "studio/cut_playback.py",
+    "objective": "Report the number of exported dissolve frames in draft QA. Exclude straight cuts and count only rendered transition intervals.",
+    "anchor": "def dissolve_spans",
+    "acceptance": "dissolve_frames",
+    "context": [
+      "studio/cut_playback.py"
+    ]
+  },
+  {
+    "id": "style06-experiment-diff-summary",
+    "file": "studio/cut_drafts.py",
+    "objective": "Expose a compact count of changed picture clips in the experiment projection. Keep original revisions and renderer input unchanged.",
+    "anchor": "def experiment_cut",
+    "acceptance": "changed_picture_clips",
+    "context": [
+      "studio/cut_drafts.py"
+    ]
+  }
+]

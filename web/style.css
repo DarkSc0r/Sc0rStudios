@@ -71,3 +71,5 @@ dialog::backdrop{background:#0009}
 @media(max-width:760px){.form-actions{align-items:stretch;flex-direction:column}.status-line,#notice{margin-left:0;margin-right:0;padding-left:18px;padding-right:18px}
   .segment{grid-template-columns:31px minmax(0,1fr)}.segment>.pill{grid-column:2;justify-self:start}
   .panel,.review-box{padding:15px}.dropzone{padding:20px}.top-actions{width:100%}}
+
+.style-observation{max-height:20rem;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}

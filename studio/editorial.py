@@ -150,7 +150,7 @@ def plan_episode(data: dict, candidates: list[dict], should_cancel, *, connected
     series = core.profile_for(data["series_id"])
     preferences = core.accepted_preferences(data["series_id"])
     options = editorial_options(data.get("editorial_options") or {})
-    from . import adaptive_editor, contextual_events, creative_brief
+    from . import adaptive_editor, contextual_events, creative_brief, editorial_knowledge
     shot_seconds=None
     style={}
     override=creative_brief.validate_overrides(data.get("creative_brief_overrides",{}))
@@ -185,7 +185,10 @@ def plan_episode(data: dict, candidates: list[dict], should_cancel, *, connected
     link_state=contextual_events.link_history(data)
     original_context=contextual_events.relationships(candidates,data["assets"],link_state)
     confirmed_ids={edge[key] for edge in original_context["cross_recording"]["verified"] for key in ("from","to")}
-    brief=creative_brief.generate(data,candidates,core.episode_target_seconds(target),preferences,style=style)
+    brief=creative_brief.generate(data,candidates,core.episode_target_seconds(target),preferences,
+                                  style=style,learning=editorial_knowledge.read())
+    approved = {row["field"]:row["value"] for row in brief["knowledge"] if row["direction"]=="prefer"}
+    shot_seconds = approved.get("shot_seconds",shot_seconds)
     pace = brief["pacing"].casefold()
     if shot_seconds and mode not in {"shorts","repurpose"}:
         candidates=[clip if clip["id"] in confirmed_ids else editorial_trim(clip,shot_seconds) for clip in candidates]
@@ -243,6 +246,10 @@ def plan_episode(data: dict, candidates: list[dict], should_cancel, *, connected
         review.update(duration_review(plan))
     plan["creative_review"] = creative_review.assess(plan,candidates,removed)
     plan["creative_brief"]=brief
+    plan["learned_cut_settings"]={
+        **({"duck_music":approved["duck_music"]} if "duck_music" in approved else {}),
+        **({"caption_default":approved["caption"]} if "caption" in approved else {}),
+    }
     selected_ids={row["candidate_id"] for row in plan["segments"]}
     for decision in decisions:
         key=decision["candidate_id"]
@@ -251,6 +258,10 @@ def plan_episode(data: dict, candidates: list[dict], should_cancel, *, connected
         if decision["technique"]=="montage" and sum(
                 member["candidate_id"] in selected_ids for member in sequence.get("members",[]))<3:
             decision.update(technique="jump_cut",reason="The selected range uses a straight cut")
+    zoom_ids={row["candidate_id"] for row in decisions if row["selected"] and row["technique"]=="punch_in"}
+    for segment in plan["segments"]:
+        if segment["candidate_id"] in zoom_ids:
+            segment["zoom"]=110
     plan["editorial_decisions"]=decisions[:240]
     positions={row["candidate_id"]:index for index,row in enumerate(plan["segments"])}
     plan["event_context"]={**context,"unlinked_withheld":unrelated,

@@ -662,6 +662,8 @@ def save_voice_text(project_id: str, block_id: str, payload: VoiceText):
     for block in data["voice_blocks"]:
         if block["id"] == block_id:
             block["suggested"] = payload.text.strip()
+            data["voice_feedback"]=[*data.get("voice_feedback",[]),{"id":uuid.uuid4().hex,
+                "action":"narration script","block":block_id,"at":core.now()}][-100:]
             core.save_project(data)
             return block
     raise HTTPException(404, "Voice block not found")
@@ -710,6 +712,8 @@ async def save_voice_recording(project_id: str, block_id: str,
             block["takes"] = [{"id":prior.stem,"recording":str(prior),"duration":block.get("duration",0)}]
         block.setdefault("takes",[]).append({"id":take,"recording":str(target),"duration":duration})
         block.update(recording=str(target),duration=duration,active_take=take)
+        data["voice_feedback"]=[*data.get("voice_feedback",[]),{"id":uuid.uuid4().hex,
+            "action":"saved narration take","block":block_id,"at":core.now()}][-100:]
         core.save_project(data)
     if (data.get("status") == "awaiting_voiceover" and
             core.settings().get("finish_after_voiceover", True) and
@@ -754,8 +758,115 @@ def edit_voice_take(project_id: str, block_id: str, payload: dict):
                 block["timeline_at"] = at
             else:
                 raise ValueError("Choose a take, set placement, or undo a narration edit")
+            data["voice_feedback"]=[*data.get("voice_feedback",[]),{"id":uuid.uuid4().hex,
+                "action":"narration "+action,"block":block_id,"timeline_at":block.get("timeline_at"),
+                "at":core.now()}][-100:]
             core.save_project(data)
             return block
+    except Exception as exc:
+        handle(exc)
+
+
+@app.get("/api/editorial-knowledge")
+def knowledge_view(project: str = "", q: str = "", editor: str = "", status: str = ""):
+    from . import cut_drafts, editorial_knowledge
+    try:
+        data=editorial_knowledge.read()
+        changes=[]
+        applied=[]
+        if project:
+            production=core.project(project)
+            path=core.project_path(project)
+            plan=core.read_json(path/"Analysis"/"plan.json",{}) or {}
+            applied=plan.get("creative_brief",{}).get("knowledge",[])
+            for kind in sorted(cut_drafts.DRAFT_KINDS):
+                draft=cut_drafts.load(project,kind)
+                if draft:
+                    changes.extend({**row,"draft":kind} for row in draft.get("changes",[]))
+            changes.extend(production.get("voice_feedback",[]))
+            changes.extend(row for row in production.get("editorial_feedback",[]) if row.get("id"))
+        return {**data,"entries":editorial_knowledge.search(data,q,editor,status),
+                "changes":sorted(changes,key=lambda row:row.get("at",""),reverse=True)[:100],"applied":applied}
+    except Exception as exc:
+        handle(exc)
+
+
+@app.get("/api/editorial-knowledge/export")
+def knowledge_export(project: str = ""):
+    data=knowledge_view(project)
+    return JSONResponse(data,headers={"Content-Disposition":"attachment; filename=studio-editorial-feedback.json"})
+
+
+@app.post("/api/editorial-knowledge")
+def knowledge_change(payload: dict):
+    from . import editorial_knowledge
+    try:
+        source = None
+        if payload.get("action")=="add" and payload.get("change"):
+            project=payload.get("project")
+            if not isinstance(project,str):
+                raise ValueError("Select a project for this correction")
+            row=next((row for row in knowledge_view(project)["changes"] if row["id"]==payload["change"]),None)
+            if row is None:
+                raise ValueError("Select a correction from this project")
+            source={"kind":"creator correction","project":project,"change":row["id"],
+                    "operation":row.get("action"),"confidence":"observed edit"}
+        with core._lock:
+            store=editorial_knowledge.read()
+            if payload.get("action")=="add" and payload.get("reference") is not None:
+                index=payload["reference"]
+                profile=next((row for row in store["editors"] if row["name"]==payload.get("reference_editor")),None)
+                if not profile or type(index) is not int or not 0<=index<len(profile["references"]):
+                    raise ValueError("Choose a reference from that editor profile")
+                reference=profile["references"][index]
+                summary=reference["observations"]
+                if payload.get("field")!="shot_seconds" or payload.get("value")!=summary.get("median_shot_seconds"):
+                    raise ValueError("A timing suggestion must match the measured value")
+                if payload.get("editor")!=profile["name"]:
+                    raise ValueError("Keep the source editor on a reference suggestion")
+                source={**reference["source"],"editor":profile["name"],"reference":index,
+                        "confidence":"observed timeline timing"}
+            return editorial_knowledge.write(editorial_knowledge.modify(store,payload,source))
+    except Exception as exc:
+        handle(exc)
+
+
+@app.put("/api/projects/{project_id}/knowledge-editors")
+def set_knowledge_editors(project_id: str, payload: dict):
+    from . import editorial_knowledge
+    try:
+        with jobs._guard, core._lock:
+            project_admin.idle(project_id)
+            names = payload.get("editors")
+            known = {profile["name"] for profile in editorial_knowledge.read()["editors"]}
+            if not isinstance(names,list) or len(names)>5 or any(not isinstance(name,str) or name not in known for name in names):
+                raise ValueError("Select up to five known editor profiles")
+            project=core.project(project_id)
+            project["knowledge_editors"]=list(dict.fromkeys(names))
+            core.save_project(project)
+            return {"editors":project["knowledge_editors"]}
+    except Exception as exc:
+        handle(exc)
+
+
+@app.post("/api/projects/{project_id}/style-reference")
+def import_style_reference(project_id: str, payload: dict):
+    from . import editorial_knowledge, style_learning
+    try:
+        project=core.project(project_id)
+        editor=payload.get("editor")
+        if not any(row["name"]==editor for row in editorial_knowledge.read()["editors"]):
+            raise ValueError("Select a human editor profile")
+        if payload.get("format")=="video":
+            asset=next((row for row in project["assets"] if row["id"]==payload.get("asset") and row["kind"]=="video"),None)
+            if not asset:
+                raise ValueError("Select an imported finished video")
+            return {"job":jobs.create(project_id,"style_reference",{"asset":asset["id"],"editor":editor})}
+        summary=style_learning.import_timeline(project,payload)
+        source={"kind":"timeline export","project":project_id,"format":payload["format"]}
+        with core._lock:
+            return editorial_knowledge.write(editorial_knowledge.add_reference(
+                editorial_knowledge.read(),editor,summary,source=source))
     except Exception as exc:
         handle(exc)
 
@@ -818,7 +929,7 @@ def save_editorial_feedback(project_id: str, payload: dict):
                     raise ValueError("Choose a Creative Brief category")
             elif known is None:
                 raise ValueError("Select an analyzed candidate in this project")
-            record={"action":action,"candidate_id":candidate,"category":category,"note":note.strip(),"at":core.now()}
+            record={"id":uuid.uuid4().hex,"action":action,"candidate_id":candidate,"category":category,"note":note.strip(),"at":core.now()}
             if known:
                 record["technique"]=known["technique"]
                 record["asset_id"]=known["asset_id"]

@@ -2,7 +2,7 @@ const state = {view:"dashboard", projectId:null, bootstrap:null, project:null,
                recorder:null, stream:null, voiceIndex:0, jobStates:null};
 const titles = {dashboard:"Dashboard",import:"Import Stream",queue:"Production Queue",
   episodes:"Episodes",editor:"Editing Workspace",shorts:"Shorts",voice:"Voiceover Studio",thumbnails:"Thumbnails",
-  publishing:"Publishing",library:"Project Library",settings:"Settings",diagnostics:"Diagnostics",music:"Music Library",scripts:"Script Studio"};
+  publishing:"Publishing",library:"Project Library",settings:"Settings",diagnostics:"Diagnostics",music:"Music Library",scripts:"Script Studio",style:"Style DNA"};
 const $ = id => document.getElementById(id);
 const esc = value => String(value == null ? "" : value).replace(/[&<>"']/g,
   char => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
@@ -1053,3 +1053,158 @@ setInterval(async()=>{
   }catch(_){}
 },2500);
 refresh().catch(err=>notice(err.message,true));
+
+function styleDNAView(container, project) {
+  const projectId=project?.id||"";
+  if(state.styleDNA?.project!==projectId){
+    container.innerHTML='<p role="status">Loading local Style DNA…</p>';
+    loadStyleDNA(projectId);
+    return;
+  }
+  const {data}=state.styleDNA;
+  const fields={note:"Observation",pacing:"Pacing",shot_seconds:"Shot length",narrative:"Narrative",
+    audio:"Audio direction",caption:"Caption style",visual:"Visual treatment",technique:"Technique",duck_music:"Music ducking"};
+  const choices=(values,selected)=>values.map(([key,label])=>'<option value="'+esc(key)+'" '+(key===selected?'selected':'')+'>'+esc(label)+'</option>').join("");
+  const names=data.editors.map(row=>[row.name,row.name]);
+  const editorOptions=choices(names,"");
+  const filters=state.styleDNA.filters;
+  const correction=state.styleCorrection?.project===projectId?state.styleCorrection:null;
+  const formValue=correction?.entry||{};
+  container.innerHTML='<section class="panel"><h2>Editorial knowledge</h2>'+
+    '<div class="button-row"><label>Search knowledge <input id="style-query" type="search" value="'+esc(filters.q||"")+'"></label>'+
+    '<label>Editor filter <select id="style-filter-editor"><option value="">All editors</option>'+choices(names,filters.editor)+'</select></label>'+
+    '<label>Review status <select id="style-filter-status">'+choices([["","All"],["suggested","Suggested"],["approved","Approved"],["rejected","Rejected"],["disabled","Disabled"]],filters.status)+'</select></label>'+
+    '<button class="secondary" onclick="filterStyleDNA()">Search</button>'+
+    '<a class="small-button" download href="/api/editorial-knowledge/export?project='+encodeURIComponent(projectId)+'">Export feedback JSON</a></div>'+
+    '<ul>'+data.entries.slice(0,100).map(row=>'<li class="field"><strong>'+esc(fields[row.field]||row.field)+
+      ' · '+esc(row.value)+'</strong> · '+esc(row.status)+' · '+esc(row.editor||"Creator")+
+      '<p class="muted">'+esc(row.content_types.join(", "))+(row.context?' · '+esc(row.context):'')+
+      ' · '+esc(row.source.kind)+' · '+esc(row.confidence)+'</p>'+(row.note?'<p>'+esc(row.note)+'</p>':"")+
+      '<div class="button-row">'+["approved","rejected","disabled","correct",...(row.history?.length?["undo"]:[])].map(action=>
+        '<button class="secondary" data-knowledge-id="'+esc(row.id)+'" data-knowledge-action="'+action+
+        '" onclick="reviewStyleEntry(this)">'+({approved:"Approve",rejected:"Reject",disabled:"Disable",correct:"Correct",undo:"Undo review change"})[action]+'</button>').join("")+'</div></li>').join("")+
+    '</ul>'+(!data.entries.length?'<p>No matching knowledge entries.</p>':"")+'</section>'+
+    '<section class="panel"><h2>'+ (formValue.id?'Correct knowledge':correction?.change?'Learn from a correction':'Add knowledge')+'</h2>'+
+    '<div class="grid two"><label>Category <select id="style-field">'+choices(Object.entries(fields),formValue.field)+'</select></label>'+
+    '<label>Value <input id="style-value" maxlength="320" value="'+esc(formValue.value??"")+'" placeholder="Technique ID, shot seconds, or preference text"></label>'+
+    '<label>Direction <select id="style-direction">'+choices([["prefer","Prefer"],["avoid","Avoid"]],formValue.direction)+'</select></label>'+
+    '<label>Editor <select id="style-entry-editor"><option value="">Creator</option>'+choices(names,formValue.editor)+'</select></label>'+
+    '<label>Context words <input id="style-context" maxlength="100" value="'+esc(formValue.context||"")+'"></label>'+
+    '<label>Why this applies <input id="style-note" maxlength="320" value="'+esc(formValue.note||"")+'"></label></div>'+
+    '<fieldset><legend>Applicable content</legend>'+["gameplay","tutorial","development","highlights","recap","short"].map(kind=>
+      '<label><input type="checkbox" name="style-content" value="'+kind+'" '+(formValue.content_types?.includes(kind)?'checked':'')+'>'+kind+'</label>').join("")+'</fieldset>'+
+    '<button class="primary" onclick="saveStyleEntry()">Save for review</button></section>'+
+    '<section class="panel"><h2>Human editor profiles</h2>'+
+    '<div class="button-row"><label>Editor name <input id="style-new-editor" maxlength="100"></label>'+
+    '<button class="secondary" onclick="addStyleEditor()">Add editor</button></div>'+
+    data.editors.map(row=>'<details><summary>'+esc(row.name)+' · '+row.references.length+' references</summary>'+
+      row.references.map((reference,index)=>'<details><summary>'+esc(reference.source.label||reference.source.kind)+
+        ' · '+esc(reference.observations.evidence)+'</summary><pre class="style-observation">'+esc(JSON.stringify(reference.observations,null,2))+'</pre>'+
+        (reference.observations.median_shot_seconds>=2 && reference.observations.median_shot_seconds<=75?
+          '<button class="secondary" data-reference="'+index+'" data-editor="'+esc(row.name)+
+          '" onclick="useStyleReference(this)">Suggest this measured shot length</button>':'')+'</details>').join("")+'</details>').join("")+
+    (project?'<fieldset><legend>Editor profiles for this production</legend>'+names.map(([name])=>
+      '<label><input type="checkbox" name="style-project-editor" value="'+esc(name)+'" '+
+      (project.knowledge_editors?.includes(name)?'checked':'')+'>'+esc(name)+'</label>').join("")+
+      '</fieldset><button class="secondary" onclick="saveStyleEditors()">Save editor selection</button>'+
+      '<details><summary>Import a reference</summary><label>Editor profile <select id="style-reference-editor">'+editorOptions+'</select></label>'+
+      '<label>Finished video <select id="style-reference-asset">'+choices(project.assets.filter(a=>a.kind==="video").map(a=>[a.id,a.name]),"")+'</select></label>'+
+      '<button class="secondary" onclick="styleReferenceImport(&quot;video&quot;)">Analyze finished video</button>'+
+      '<label>Studio draft JSON or cuts-only CMX EDL <input type="file" id="style-reference-file" accept=".json,.edl"></label>'+
+      '<label>EDL frame rate <input id="style-reference-fps" type="number" value="30"></label>'+
+      '<label>EDL reel map (JSON reel → imported asset ID) <textarea id="style-reference-reels">{}</textarea></label>'+
+      '<details><summary>Imported asset IDs</summary><ul>'+project.assets.filter(a=>a.kind==="video").map(a=>'<li>'+esc(a.name)+' · '+esc(a.id)+'</li>').join("")+'</ul></details>'+
+      '<button class="secondary" onclick="styleReferenceImport()">Import timeline</button></details>':"")+'</section>'+
+    '<section class="panel"><h2>Production influence</h2><ul>'+data.applied.map(row=>'<li>'+esc(row.field)+' · '+esc(row.value)+
+      ' · '+esc(row.direction)+' · '+esc(row.editor||"Creator")+'</li>').join("")+'</ul>'+
+    '<h3>Recent corrections and experiment decisions</h3><ol>'+
+    data.changes.map((row,index)=>'<li><strong>'+esc(row.action)+'</strong> · '+esc(row.at)+' '+
+      '<button class="secondary" data-index="'+index+'" onclick="learnFromChange(this)">Learn from this change</button>'+
+      '<details><summary>Source and edit details</summary><pre class="style-observation">'+esc(JSON.stringify(row,null,2))+'</pre></details></li>').join("")+
+    '</ol></section>';
+}
+async function loadStyleDNA(project=state.projectId||"", filters={}) {
+  if(state.styleDNARequest===project)return;
+  state.styleDNARequest=project;
+  try{
+    const query=new URLSearchParams({project,...filters});
+    const data=await api("/api/editorial-knowledge?"+query);
+    if((state.projectId||"")===project){
+      state.styleDNA={project,data,filters};
+      if(state.view==="style")render();
+    }
+  }catch(error){
+    notice(error.message,true);
+    if(state.view==="style")$("content").innerHTML='<button onclick="loadStyleDNA()">Retry loading Style DNA</button>';
+  }finally{
+    state.styleDNARequest=null;
+  }
+}
+function filterStyleDNA(){
+  return loadStyleDNA(state.projectId||"",{q:$("style-query").value,editor:$("style-filter-editor").value,
+    status:$("style-filter-status").value});
+}
+async function changeStyleDNA(change){
+  await act(async()=>{
+    await post("/api/editorial-knowledge",{...change,revision:state.styleDNA.data.revision,project:state.projectId});
+    state.styleCorrection=null;
+    await loadStyleDNA(state.projectId||"",state.styleDNA.filters);
+    notice("Style DNA saved");
+  },{preserve:true});
+}
+function addStyleEditor(){return changeStyleDNA({action:"editor",name:$("style-new-editor").value});}
+function reviewStyleEntry(button){
+  const {knowledgeId:id,knowledgeAction:action}=button.dataset;
+  if(action==="undo")return changeStyleDNA({id,action:"undo"});
+  if(action!=="correct")return changeStyleDNA({id,action:"status",status:action});
+  state.styleCorrection={project:state.projectId||"",entry:state.styleDNA.data.entries.find(row=>row.id===id)};
+  render();$("style-field").focus();
+}
+function learnFromChange(button){
+  const row=state.styleDNA.data.changes[Number(button.dataset.index)];
+  state.styleCorrection={project:state.projectId||"",change:row.id,entry:{field:"note",value:row.action}};
+  render();$("style-field").focus();
+}
+function useStyleReference(button){
+  const editor=button.dataset.editor;
+  const reference=Number(button.dataset.reference);
+  const source=state.styleDNA.data.editors.find(row=>row.name===editor).references[reference];
+  state.styleCorrection={project:state.projectId||"",reference,referenceEditor:editor,
+    entry:{field:"shot_seconds",value:source.observations.median_shot_seconds,editor}};
+  render();$("style-field").focus();
+}
+function saveStyleEntry(){
+  const draft=state.styleCorrection||{};
+  const field=$("style-field").value;
+  const raw=$("style-value").value;
+  const value=field==="shot_seconds"?Number(raw):field==="duck_music"?(raw.trim().toLowerCase()==="true"?true:raw.trim().toLowerCase()==="false"?false:raw):raw;
+  return changeStyleDNA({action:draft.entry?.id?"correct":"add",id:draft.entry?.id,field,value,
+    direction:$("style-direction").value,editor:$("style-entry-editor").value,context:$("style-context").value,
+    note:$("style-note").value,change:draft.change,reference:draft.reference,reference_editor:draft.referenceEditor,
+    content_types:[...document.querySelectorAll('input[name="style-content"]:checked')].map(input=>input.value)});
+}
+async function saveStyleEditors(){
+  await act(async()=>{
+    await api("/api/projects/"+state.projectId+"/knowledge-editors",{method:"PUT",
+      headers:{"Content-Type":"application/json"},body:JSON.stringify({editors:
+        [...document.querySelectorAll('input[name="style-project-editor"]:checked')].map(input=>input.value)})});
+    notice("Editor selection saved");
+  });
+}
+async function styleReferenceImport(format){
+  await act(async()=>{
+    const editor=$("style-reference-editor").value;
+    let input={editor,format,asset:$("style-reference-asset").value};
+    if(format!=="video"){
+      const file=$("style-reference-file").files[0];
+      if(!file || file.size>2500000)throw new Error("Choose a timeline file under 2.5 MB");
+      const content=await file.text();
+      input=file.name.toLowerCase().endsWith(".edl")?
+        {editor,format:"edl",edl:content,reels:JSON.parse($("style-reference-reels").value),fps:Number($("style-reference-fps").value)}:
+        {editor,format:"studio",timeline:JSON.parse(content)};
+    }
+    const result=await post("/api/projects/"+state.projectId+"/style-reference",input);
+    if(result.job){state.styleDNA=null;nav("queue");notice("Reference analysis queued");}
+    else {await loadStyleDNA();notice("Reference saved for review");}
+  },{preserve:true});
+}

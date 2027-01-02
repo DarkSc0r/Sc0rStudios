@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.6.0-alpha.1
+
+### New functionality
+
+- Style DNA adds a searchable local library for techniques, preferences, good decisions and mistakes. Approve, reject, disable, correct, or undo a review. Export a structured feedback file when you choose.
+- Maintain individual editor profiles. Import a Studio timeline or a cuts-only CMX EDL with mapped reels, or estimate visible cuts from an imported finished video. The workspace distinguishes measured timeline decisions, estimated scene changes, and unknown intent.
+- Timeline edits, narration changes, and experiment decisions offer evidence you can turn into suggestions. They require your approval before they act as preferences. Select which human editors apply to a project. The generated plan records which approved guidance matched its content and intent.
+- Create and preview a restrained-picture or readable-caption alternative in the Editing Workspace. Accepting it creates an undoable revision. Rejecting it leaves the original draft active.
+- Add editable picture dissolves using real source handles. A narration take that is slightly too long can fit its available region with up to 10% tempo adjustment while preserving pitch.
+
+### Fixes
+
+- Source preview can identify a decoded waveform window with no signal. Export flags true peaks near full scale. Embedded audio stops at the individual stream’s end when that duration is known.
+
+### Test this update
+
+1. Open **Style DNA**. Add two editors, record different preferences, and approve only the ones you want available. Choose an applicable content type and optional context words. Select editors for a project, then produce a draft and review **Production influence**. Conflicting editor preferences do not get averaged.
+2. In **Editing Workspace**, use **Export timeline JSON** to create a compatible reference. Import it into an editor profile with the referenced assets in that project. For a CMX EDL, map reels to imported asset IDs and select its frame rate. A finished video can instead be analyzed as an estimate.
+3. Make a draft edit and use **Learn from this change** in Style DNA. Add a reason, save the suggestion, and approve it separately if you want Studio to use it. Export feedback JSON to review the recorded provenance.
+4. Create an alternative in **Editing Workspace**, preview the original and alternative, accept it, and use Undo. For a dissolve, use adjacent plain clips with footage beyond the outgoing trim and enter a dissolve duration on the incoming clip.
+5. Check a narration take just over its available shot length in an edited preview. Longer takes stay pending so you can extend the shot or move the take.
+
+### Known limitations
+
+Finished video scene-change analysis is sampled for long references and cannot identify creative intent, original footage, or exact multitrack settings on its own. CMX support is cuts-only, while Studio timelines can carry explicit picture treatments and audio regions. Automatic narration fitting is limited to modest speed-up. Creative assessment remains with the creator.
+
 ## 0.5.0-alpha.1
 
 ### New functionality

@@ -296,6 +296,7 @@ def probe(path: Path) -> dict:
             "audio_streams": len(audio),
             "audio_tracks": [{"ordinal": index, "stream_index": stream.get("index"),
                               "codec": stream.get("codec_name"), "channels": stream.get("channels"),
+                              "duration": stream_duration(stream),
                               "title": stream.get("tags", {}).get("title", "")}
                              for index, stream in enumerate(audio)],
             "format": raw.get("format", {}).get("format_name", ""),
@@ -353,7 +354,7 @@ def inferred_start(path: Path) -> str | None:
 def file_metadata(path: Path, operation: str, calculate):
     before = path.stat()
     identity = [str(path.resolve()), before.st_size, before.st_mtime_ns, before.st_ctime_ns,
-                operation, ["audio-tracks-v1", str(FFPROBE)] if operation == "probe" else ""]
+                operation, ["audio-tracks-v2", str(FFPROBE)] if operation == "probe" else ""]
     key = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
     with closing(sqlite3.connect(DB, timeout=20)) as db:
         cached = db.execute("SELECT data FROM file_metadata WHERE cache_key=?", (key,)).fetchone()

@@ -35,6 +35,16 @@ def score_clip(clip,brief,member=None,sequence_size=0):
         priorities["entertainment"]*=1.5
     priorities=creative_brief.normalize(priorities)
     technique,intensity,reason=creative_techniques.choose(clip,brief,sequence_size=sequence_size)
+    preferred = {row["value"] for row in brief.get("knowledge",[]) if row["field"]=="technique" and row["direction"]=="prefer"}
+    if "punch_in" in preferred and verified and clip.get("human_annotation") and not speech and (
+            creative_brief.words(clip.get("confirmed_observation")) & {"detail","interface","readout","diagram"}):
+        technique,reason = "punch_in","Approved zoom makes a creator-confirmed detail easier to see"
+    elif "montage" in preferred and sequence_size>=3 and not speech and verified:
+        technique,reason = "montage","Approved montage matches several supported stages"
+    disabled = {row["value"] for row in brief.get("knowledge",[]) if row["field"]=="technique" and row["direction"]=="avoid"}
+    if technique in disabled:
+        technique = "straight_cut"
+        reason = "A reviewed knowledge entry disabled the proposed technique for this production"
     return {"candidate_id":clip["id"],"asset_id":clip["asset_id"],"start":clip["start"],"end":clip["end"],
             "editorial_score":round(sum(proof[key]*priorities[key] for key in priorities)+.12*relevance,4),
             "detection_confidence":clip.get("confidence"),"category_scores":proof,"priorities":priorities,

@@ -7,22 +7,26 @@ from . import repository as repo, telemetry
 from .resources import LockBusy, lock
 from .tasks import TERMINAL, run, validate_task, write_json
 
-CATALOG = "Sc0rDev/sc0rdev/audio_workstream.json"
+CATALOG = {"audio":("audio05-","Sc0rDev/sc0rdev/audio_workstream.json"),
+           "style":("style06-","Sc0rDev/sc0rdev/style_workstream.json")}
 FILES = frozenset({
     "studio/commentary.py", "studio/core.py", "studio/cut_model.py", "studio/cut_playback.py",
     "studio/draft_audio.py", "studio/draft_captions.py", "studio/workspace_render.py",
+    "studio/editorial_knowledge.py","studio/style_learning.py","studio/style_import.py",
+    "studio/creative_brief.py","studio/adaptive_editor.py","studio/cut_drafts.py",
 })
 
 
-def scopes(root, revision):
-    rows = json.loads(repo.git(root,"show",revision+":"+CATALOG))
+def scopes(root, revision, lane="audio"):
+    prefix,catalog=CATALOG[lane]
+    rows = json.loads(repo.git(root,"show",revision+":"+catalog))
     if not isinstance(rows,list) or len(rows)>32:
         raise ValueError("Invalid audio implementation catalog")
     result = []
     seen = set()
     for stage in rows:
         key,path = stage["id"],stage["file"]
-        if key in seen or not key.startswith("audio05-") or path not in FILES or not set(stage["context"])<=FILES:
+        if key in seen or not key.startswith(prefix) or path not in FILES or not set(stage["context"])<=FILES:
             raise ValueError("Audio workstream contract exceeds reviewed scope")
         seen.add(key)
         task = {"id":key,"role":"Sc0rDev","risk":"low","objective":stage["objective"],
@@ -39,14 +43,14 @@ def scopes(root, revision):
     return result
 
 
-def watch(root, base, config, *, follow=False):
+def watch(root, base, config, *, follow=False, lane="audio"):
     root = root.resolve()
     base = base.resolve()
     if base.is_relative_to(root):
         raise ValueError("Keep local task state outside Studio source")
     base.mkdir(parents=True,exist_ok=True)
     revision = repo.git(root,"rev-parse","HEAD").strip()
-    contracts = scopes(root,revision)
+    contracts = scopes(root,revision,lane)
     with lock(base/"feature-workstream.lock"), telemetry.session(base,"feature-workstream") as update:
         previous = None
         while True:
@@ -77,5 +81,5 @@ def watch(root, base, config, *, follow=False):
             previous = report
             if not follow:
                 return report
-            update("Waiting for eligible audio work")
+            update("Waiting for eligible "+lane+" work")
             time.sleep(20)

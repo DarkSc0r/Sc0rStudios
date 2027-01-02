@@ -52,7 +52,14 @@ def request_job(project_id, action, payload):
         draft = cut_drafts.load(project_id,kind)
         if not draft or draft["revision"]!=payload.get("revision"):
             raise cut_drafts.DraftConflict("Reload the current draft before rendering")
-        request = {"revision":draft["revision"],"kind":kind,"cut":{**draft["cut"],"portrait":kind!="episode",
+        cut = draft["cut"]
+        experiment = payload.get("experiment")
+        if experiment is not None:
+            variant = draft.get("experiment")
+            if action!="draft_preview" or not variant or variant["id"]!=experiment:
+                raise ValueError("Choose the current experiment for a preview")
+            cut = variant["cut"]
+        request = {"revision":draft["revision"],"kind":kind,"experiment":experiment,"cut":{**cut,"portrait":kind!="episode",
                                                         "portrait_crop":payload.get("portrait_crop") is True},
                    "mix_approved_music":payload.get("mix_approved_music") is True,
                    "follow_picture_audio":payload.get("follow_picture_audio") is True,
@@ -124,7 +131,8 @@ def execute(job, payload, progress, stopped):
             start,duration = proxy["start"],proxy["duration"]
             peaks = core.file_metadata(Path(source["path"]),f"waveform-v1:{stream}:{start}:{duration}",
                                        lambda path:cut_playback.waveform(path,start,duration,stream=stream))
-        data = {"proxy":proxy["id"],"start":proxy["start"],"duration":proxy["duration"],"peaks":peaks}
+        has_signal = bool(peaks and any(p != 0 for p in peaks))
+        data = {"proxy":proxy["id"],"start":proxy["start"],"duration":proxy["duration"],"peaks":peaks,"has_signal":has_signal}
     else:
         from . import cut_model, draft_audio, draft_repair, music
         cut = payload["cut"]
@@ -151,7 +159,7 @@ def execute(job, payload, progress, stopped):
                                      audio_allowed=audio_allowed,progress=progress,stopped=stopped,
                                      music_project=music_project,creator_takes=creator_takes)
         revision = payload["revision"]
-        repaired = draft_repair.trim_holds(cut,report["freeze_ranges"]) if not (linked or narration) else None
+        repaired = draft_repair.trim_holds(cut,report["freeze_ranges"]) if not (linked or narration or payload.get("experiment")) else None
         if repaired:
             progress(.94,"Checking a bounded frozen-footage repair")
             try:
